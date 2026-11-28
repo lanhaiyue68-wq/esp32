@@ -3,6 +3,9 @@ import Foundation
 import UIKit
 
 /// 188: one voice note, video, picture, file or link read in a chat, opened and looked at before it is reported.
+/// 203: the pasteboard's text as read off the main thread (XiaoLanMediaRead.paneReadPasteboard).
+final class PasteSlot: @unchecked Sendable { let lock = NSLock(); var done = false; var text: String? }
+
 struct MediaJob {
     var app: XiaoLanOrders.App
     var side: Int
@@ -125,6 +128,13 @@ extension AppModel {
             guard let l = await paneMediaChat(job, after: now()) else { return nil }
             if XiaoLanMediaFind.shows(l.rows, job.newest) {
                 DebugLog.write("watch: \(job.app.rawValue): \(job.chat): its newest line found again\(attempt >= 2 ? " after a drag" : "") (N54)")
+                return l
+            }
+            // 203 (Echo 202 11-29 00:37: a voice note, a video, a 名片 and an article sent at once — the newest line read when
+            // the voice's job began, my own 「…G6：引用回复」, pushed off the top by them; at the bottom the voice note was
+            // there, 「not on the window」, never opened): after the drags toward the bottom, its own kind there is the bottom
+            if attempt >= 2, XiaoLanMediaFind.mediaQuoteSpot(l.rows, WatchOCR.Pixels(l.crop), quote: job.text) != nil {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): at the bottom after a drag, its \(job.kind.rawValue) there (N54)")
                 return l
             }
             last = l
@@ -986,6 +996,36 @@ extension AppModel {
     /// message: an address is never copied off the OCR), the address taken from that copy, and Safari opened on it by
     /// Echo. Nothing is read unless the pasteboard took a new copy. iOS asks the first time (「允许粘贴」); after that
     /// 设置 › Echo › 从其他 App 粘贴 shows, set to 允许 (it is not listed before the first ask).
+    /// 203: the pasteboard's text read off the main thread, iOS's paste question (when it shows) answered 允许粘贴 meanwhile
+    /// (the owner's rule: iOS's permission windows on the iPad are allowed); nil after 15 s.
+    func paneReadPasteboard() async -> String? {
+        let slot = PasteSlot()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let s = UIPasteboard.general.string
+            slot.lock.lock(); slot.text = s; slot.done = true; slot.lock.unlock()
+        }
+        var answered = false
+        for _ in 0..<50 {
+            slot.lock.lock(); let done = slot.done, text = slot.text; slot.lock.unlock()
+            if done { return text }
+            if !answered, await paneAllowPaste() { answered = true }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        DebugLog.write("watch: the copy not read in 15 s (iOS's paste question not answered)")
+        return nil
+    }
+
+    /// 203: iOS's 「允许粘贴」 on the screen clicked, on the pointer seen there. True when clicked.
+    func paneAllowPaste() async -> Bool {
+        guard let frame = feed.frame else { return false }
+        let pieces = await CandidatePicker.rowsOffMain(in: frame, top: 0.1, bottom: 0.95).joined()
+        guard let allow = pieces.first(where: { p in
+            ["允许粘贴", "允許貼上", "允许粘贴。", "AllowPaste"].contains(p.text.filter { !$0.isWhitespace })
+        }) else { return false }
+        DebugLog.write("watch: iOS asks to paste the copy; 允许粘贴 clicked (the owner's rule: allow)")
+        return await paneSeenTap(CGPoint(x: allow.box.midX, y: allow.box.midY), half: (0.08, 0.012))
+    }
+
     private func paneMediaCopyToSafari(_ job: MediaJob, _ chat: PaneLook, _ piece: CandidatePicker.Piece, url: String) async -> (seen: String?, why: String?) {
         let failed = "点了网址没有打开（\(url)）"
         let pressed = XiaoLanPanes.onScreen(CGPoint(x: piece.box.midX, y: piece.box.midY), in: chat.rect)
@@ -1009,7 +1049,10 @@ extension AppModel {
             copied = await MainActor.run { UIPasteboard.general.changeCount } != before
         }
         guard copied else { return (nil, failed + "，复制网址没成功") }
-        let copiedText = await MainActor.run { UIPasteboard.general.string }
+        // 203 (Echo 202 11-29 01:40, user: 「小蘭想從微信粘貼這個。你要給他點一下允許」: iOS's 「"小蓝"想从"微信"粘贴 / 允许粘贴」
+        // stops the thread that reads the copy till it is answered — read on the main thread, Echo stood still, the
+        // board with it, and nothing could click it): read off the main thread, the question answered meanwhile
+        let copiedText = await paneReadPasteboard()
         guard let copiedText else {
             return (nil, failed + "，复制了但小蓝读不到剪贴板（iPad 设置 › Echo › 从其他 App 粘贴 › 允许）")
         }

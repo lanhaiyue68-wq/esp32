@@ -319,6 +319,34 @@ enum Vision {
 
     /// 184 (C15a): the pointer in one frame, whichever it is: the red arrow (指针控制 › 颜色) or the disk 辅助触控 turns it
     /// into (ringPointer). The frame is decoded once. Nil: neither near `near`; the caller falls back to a nudge.
+    /// 203 (user 11-29: 「那這個難不成你就解決不了嗎？」 — the Home Screen's red and pink wallpaper, the pointer never told on
+    /// it): the red pointer in `after` near `near`, unless the frame before shows a red patch on the very same spot — the
+    /// screen's own red (a wallpaper, an icon) stays put; the pointer that moved does not.
+    static func movedPointer(_ before: Data, _ after: Data, near: CGPoint, window: Double) -> CGPoint? {
+        guard let seen = seenPointer(after, near: near, window: window) else { return nil }
+        if let was = seenPointer(before, near: seen, window: 0.01),
+           hypot(Double(was.x - seen.x), Double(was.y - seen.y)) < 0.0025 { return nil }
+        return seen
+    }
+
+    /// 203: the share of a frame in the pointer's red (a coarse grid): much of it (a red wallpaper) and a red patch seen
+    /// in one frame alone is not to be trusted.
+    static func redCover(_ jpeg: Data) -> Double {
+        guard let img = image(jpeg) else { return 0 }
+        let w = img.width, h = img.height
+        let px = rgba(img, w, h)
+        var n = 0, red = 0
+        for y in stride(from: 0, to: h, by: 8) {
+            for x in stride(from: 0, to: w, by: 8) {
+                let i = (y * w + x) * 4
+                let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+                n += 1
+                if r > 180 && g < 120 && b < 130 && r - g > 90 { red += 1 }
+            }
+        }
+        return n > 0 ? Double(red) / Double(n) : 0
+    }
+
     static func seenPointer(_ jpeg: Data, near: CGPoint? = nil, window: Double = 1, top: Double = 0.03) -> CGPoint? {
         guard let img = image(jpeg) else { return nil }
         let w = img.width, h = img.height
@@ -467,7 +495,16 @@ enum Vision {
                 }
             }
             let bw = Double((maxX - minX + 1) * s), bh = Double((maxY - minY + 1) * s), n = Double(count * s * s)
-            guard (22 * k...80 * k).contains(bw), (28 * k...95 * k).contains(bh), (250 * k * k...2000 * k * k).contains(n),
+            // 203 (Echo 202 11-29 00:48: WeCom's PDF card icon — a red square, a white glyph in its middle — taken for the
+            // pointer at (0.833, 0.078) again and again; every move reckoned from there, a long press landed blind and the
+            // screen changed): an outline is red over at most 0.6 of its box (the pointer ~0.36, a ring ~0.38), an icon
+            // of red with a white mark in it ~0.8
+            // 203 (Echo 202 11-29 01:21: WeCom's ••• at (0.961, 0.052) never clicked, 「pointer not seen there」; by hand
+            // the move there ran on to 0.983, the ring at the screen's edge): a ring cut by the screen's side, narrower
+            let cut = minX == 0 || maxX == gw - 1
+            guard ((cut ? 12 : 22) * k...80 * k).contains(bw), (28 * k...95 * k).contains(bh),
+                  ((cut ? 150 : 250) * k * k...2000 * k * k).contains(n),
+                  n <= 0.6 * bw * bh,
                   !mask[((minY + maxY) / 2) * gw + (minX + maxX) / 2] else { continue }  // hollow: the grey fill inside
             let p = CGPoint(x: (Double((tip % gw) * s) + 2 * k) / Double(w), y: (Double((tip / gw) * s) + 2 * k) / Double(h))
             let d = near.map { hypot(Double(p.x - $0.x), Double(p.y - $0.y)) } ?? 0

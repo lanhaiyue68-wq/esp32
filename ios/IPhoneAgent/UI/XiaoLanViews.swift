@@ -293,6 +293,8 @@ struct XiaoLanSettingsTab: View {
             Form {
                 Section {
                     Toggle("接個人微信的指令", isOn: $serverOn)
+                    // 200 (user 11-28: 「你怎麽還是亂動個微啊」); 203 (user 11-29: 「我沒看到啊」 — it sat under 企業微信's header): here
+                    Toggle("暫停守候個人微信（不看、不點、不叫回）", isOn: $wechatOff)
                     if serverOn {
                         TextField("伺服器位址，例如 http://192.168.31.85:18971/zwt", text: $serverURL)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
@@ -304,8 +306,6 @@ struct XiaoLanSettingsTab: View {
                     Text("改了位址要重新開始守候才會用新的。")
                 }
                 Section {
-                    // 200 (user 11-28: 「你怎麽還是亂動個微啊」)
-                    Toggle("暫停守候個人微信（不看、不點、不叫回）", isOn: $wechatOff)
                     Toggle("接企業微信的指令", isOn: $weworkOn)
                     if weworkOn {
                         TextField("伺服器位址，例如 http://192.168.31.85:18970/qiwei", text: $weworkURL)

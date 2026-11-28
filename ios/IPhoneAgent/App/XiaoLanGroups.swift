@@ -130,7 +130,9 @@ import UIKit
 
     /// 198 (218 pictures): an app's album opened from ＋ › 照片 (WeChat's foot: 预览 原图 发送).
     static func photoAlbum(_ rows: [[Piece]]) -> Bool {
-        find(rows, ["原图", "原圖"], band: 0.8...1) != nil && find(rows, ["预览", "預覽"], band: 0.8...1) != nil
+        // 203 (Echo 202 11-29 01:20: WeCom's album, the photos allowed whole, showed 「预览 标注 … 发送」 at its foot, no 原图;
+        // taken for no album, 「＋面板的「照片」没打开相册」): 预览 with any of 原图, 标注, 发送
+        find(rows, ["预览", "預覽"], band: 0.8...1) != nil && find(rows, ["原图", "原圖", "标注", "標註", "发送", "發送"], band: 0.8...1) != nil
     }
 
     /// 198 (218 pictures): the album's 「发送(1)」 — one chosen, no other count — at its foot; nil otherwise.
@@ -790,6 +792,49 @@ extension AppModel {
         return gone
     }
 
+    /// 203 (Echo 202 11-29 00:59, WeChat: the page dot clicked, the panel not turned — 「＋面板里没找到「文件」」; WeCom's dot
+    /// sits 0.01 over its window's foot, a click there 01:11 fell past it onto Echo's window behind. Tried by hand 01:16
+    /// on WeCom: the pointer seen in the panel, then the quick press-and-arc of the rows' slide (186) turned it, the
+    /// windows unchanged. 201's drag that narrowed WeChat's window most likely began at its edge, the pointer reckoned
+    /// 0.05–0.06 off): the panel turned by that drag from its first row of labels, three quarters across (a quarter
+    /// back) — never pressed where the pointer is not seen (revealRowActions) — and the window's size checked after;
+    /// changed, nothing more is done.
+    func paneTurnPanel(_ panel: PaneLook, next: Bool) async -> (look: PaneLook?, why: String) {
+        let labels = ["照片", "拍摄", "视频通话", "位置", "红包", "礼物", "转账", "收藏", "文件", "个人名片", "语音输入",
+                      "发起收款", "应用", "语音通话", "文档", "日程", "快速会议"]
+        guard let row = labels.compactMap({ XiaoLanGroups.find(panel.rows, [$0], exact: true, band: 0.5...0.97).map { Double($0.y) } }).min() else {
+            return (nil, "＋面板的图标没读到，没有翻页")
+        }
+        let start = XiaoLanPanes.onScreen(CGPoint(x: next ? 0.75 : 0.25, y: row), in: panel.rect)
+        do {
+            try await pointer.revealRowActions(Double(start.x), Double(start.y), room: 0.4 * Double(panel.rect.width), scroll: false,
+                                               rightward: !next)
+        } catch {
+            return (nil, "＋面板没翻页：\(error.localizedDescription)")
+        }
+        let after = await groupSettled(panel)
+        if abs(Double(after.rect.width - panel.rect.width)) > 0.01 || abs(Double(after.rect.minX - panel.rect.minX)) > 0.01 {
+            DebugLog.write("watch: the window's size changed after the ＋ panel's drag: \(panel.rect) → \(after.rect); stopped")
+            return (nil, "翻＋面板后窗口大小变了，已停下（请检查窗口）")
+        }
+        DebugLog.write("watch: the ＋ panel dragged to its \(next ? "next" : "first") page")
+        return (after, "")
+    }
+
+    /// 203 (Echo 202 11-29 01:05: WeCom's first 照片 asked 「允许"企业微信"访问照片图库？ 选择照片 / 允许完全访问 / 不允许」 over both
+    /// windows; not answered, the album never came and every WeCom order after it failed; the owner's rule: iOS's
+    /// permission windows on the iPad are allowed): its 允许完全访问 clicked, on the pointer seen there. True when clicked.
+    func paneAllowPhotos() async -> Bool {
+        guard let frame = feed.frame else { return false }
+        let pieces = await CandidatePicker.rowsOffMain(in: frame, top: 0.2, bottom: 0.95).joined()
+        guard pieces.contains(where: { p in ["访问照片", "訪問照片", "照片图库", "照片圖庫", "取用照片"].contains { p.text.contains($0) } }),
+              let allow = pieces.first(where: { p in
+                  ["允许完全访问", "允許完全取用", "允许访问所有照片", "允許取用所有照片"].contains(p.text.filter { !$0.isWhitespace })
+              }) else { return false }
+        DebugLog.write("watch: iOS asks for the photos; 允许完全访问 clicked (the owner's rule: allow)")
+        return await paneSeenTap(CGPoint(x: allow.box.midX, y: allow.box.midY), half: (0.08, 0.012))
+    }
+
     /// From a group's chat to its page (•••).
     private func groupInfo(_ chat: PaneLook, _ app: XiaoLanOrders.App) async -> PaneLook? {
         // 197 (N93, Echo 197 11-28: WeChat's ＋ clicked 0.012 off its middle, beside the icon): these icons ±0.0095 across
@@ -1335,11 +1380,10 @@ extension AppModel {
            XiaoLanGroups.find(panel.rows, ["照片", "拍摄"], exact: true, band: 0.5...0.97) != nil {
             // 202 (Echo 201 11-28 21:03 and 21:15: the panel dragged sideways in one quick stroke never turned, and WeChat's
             // window came out narrower both times, the pointer left on 红包): no drag — its page dot clicked
-            guard let next = WatchOCR.Pixels(panel.crop).map({ XiaoLanGroups.pageDots($0) })?.last else {
-                return (false, "＋面板的翻页点没找到，没有拖动（免得拉动窗口），没有发")
-            }
-            _ = await paneTap(next, in: panel.rect, wide: 0.008, tall: 0.006)
-            panel = await groupSettled(panel)
+            // 203: its dot clicked turned nothing (WeChat) and sits by the window's foot (WeCom): the panel's drag, seen
+            let turned = await paneTurnPanel(panel, next: true)
+            guard let t = turned.look else { return (false, turned.why) }
+            panel = t
         }
         guard let fileItem = XiaoLanGroups.find(panel.rows, ["文件"], exact: true, band: 0.5...0.97) else { return (false, "＋面板里没找到「文件」") }
         var picker: PaneLook
@@ -1400,16 +1444,17 @@ extension AppModel {
         var p = panel
         if XiaoLanGroups.find(p.rows, ["照片"], exact: true, band: 0.5...0.97) == nil,
            XiaoLanGroups.find(p.rows, ["文件", "个人名片"], exact: true, band: 0.5...0.97) != nil {
-            // 202: back to page 1 by its dot, no drag (as page 2 above)
-            guard let first = WatchOCR.Pixels(p.crop).map({ XiaoLanGroups.pageDots($0) })?.first else {
-                return (false, "＋面板的翻页点没找到，没有拖动（免得拉动窗口），没有发")
-            }
-            _ = await paneTap(first, in: p.rect, wide: 0.008, tall: 0.006)
-            p = await groupSettled(p)
+            // 203: back to page 1 by the panel's drag the other way (paneTurnPanel)
+            let turned = await paneTurnPanel(p, next: false)
+            guard let t = turned.look else { return (false, turned.why) }
+            p = t
         }
-        guard let photos = XiaoLanGroups.find(p.rows, ["照片"], exact: true, band: 0.5...0.97),
-              let album = await groupStep(p, XiaoLanGroups.panelTile(photos), "照片", wide: 0.035, tall: 0.012, until: { XiaoLanGroups.photoAlbum($0.rows) })
-        else { return (false, "＋面板的「照片」没打开相册") }
+        guard let photos = XiaoLanGroups.find(p.rows, ["照片"], exact: true, band: 0.5...0.97) else { return (false, "＋面板里没找到「照片」") }
+        var opened = await groupStep(p, XiaoLanGroups.panelTile(photos), "照片", wide: 0.035, tall: 0.012, until: { XiaoLanGroups.photoAlbum($0.rows) })
+        if opened == nil, await paneAllowPhotos() {  // 203: iOS asked for the photos first
+            opened = await paneLook(p.side, after: now(), tries: 6, until: { XiaoLanGroups.photoAlbum($0.rows) })
+        }
+        guard let album = opened, XiaoLanGroups.photoAlbum(album.rows) else { return (false, "＋面板的「照片」没打开相册") }
         let ring = XiaoLanGroups.newestRing(album.rows)
         guard let chosen = await groupStep(album, ring, "the newest photo's ring", wide: 0.015, tall: 0.008, until: { XiaoLanGroups.photoSend($0.rows) != nil }),
               let send = XiaoLanGroups.photoSend(chosen.rows) else {

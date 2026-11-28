@@ -415,7 +415,7 @@ extension AppModel {
                 return false
             }
             log(String(format: "辅助触控's button seen at (%.3f, %.3f)", at.x, at.y))
-            guard await paneSeenTap(at, half: (0.035, 0.025)) else { log("its button not clicked"); return false }
+            guard await paneSeenTap(at, half: (0.035, 0.025), blindOK: true) else { log("its button not clicked"); return false }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             icons = await dock()
         }
@@ -424,11 +424,11 @@ extension AppModel {
         // the right): WeChat first, then WeCom, which only clicked where the Dock shows it now
         guard let wechat = icons.wechat else { log("WeChat's icon not seen in the Dock"); return false }
         log(String(format: "the Dock's WeChat at (%.3f, %.3f)", wechat.x, wechat.y))
-        guard await paneSeenTap(wechat, half: (0.03, 0.025)) else { log("WeChat's icon not clicked"); return false }
+        guard await paneSeenTap(wechat, half: (0.03, 0.025), blindOK: true) else { log("WeChat's icon not clicked"); return false }
         try? await Task.sleep(nanoseconds: 1_200_000_000)
         guard let wework = await dock().wework else { log("WeCom's icon not seen in the Dock after WeChat's"); return false }
         log(String(format: "the Dock's WeCom at (%.3f, %.3f)", wework.x, wework.y))
-        guard await paneSeenTap(wework, half: (0.03, 0.025)) else { log("WeCom's icon not clicked"); return false }
+        guard await paneSeenTap(wework, half: (0.03, 0.025), blindOK: true) else { log("WeCom's icon not clicked"); return false }
         // 189 (N14): the pointer off the Dock (no click), so it does not stay up over the windows' bottoms
         // 202 (user 11-28: 「你為什麼每一次點過企業微信過後，就立馬上去到那兩個框中間，就相當於屏幕中間的位置」): (0.5, 0.45)
         // is the gap between the two windows, their edges (where a window is dragged and sized): the pointer waits
@@ -531,7 +531,11 @@ extension AppModel {
     /// 184 (Echo 183, 11-26: the pointer seen 0.007 off the menu's bare spot, and 0.026 off in a search box 0.44 wide,
     /// counted as unseen; nothing was ever clicked): seen anywhere within `half` of the spot (the button's own size) is
     /// enough.
-    func paneSeenTap(_ s: CGPoint, half: (x: Double, y: Double)) async -> Bool {
+    /// 203: `blindOK` (the Dock's icons and 辅助触控's button only): not seen there — the Home Screen's red and pink wallpaper
+    /// takes the red pointer in (Echo 202 11-29 00:52, every bringing back after Safari failed: 「its button not clicked」,
+    /// 「WeChat's icon not clicked」) — it is clicked where it is reckoned when it was seen a short way before (its
+    /// reckoned units since ≤ 3000): a big icon in a row of icons, nothing there undone by a click.
+    func paneSeenTap(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool = false) async -> Bool {
         let at = String(format: "%.3f, %.3f", s.x, s.y)
         pointer.aimHalf = half  // 188 (B44): a first stop on the button is clicked, not corrected toward its middle
         defer { pointer.aimHalf = nil }
@@ -544,6 +548,10 @@ extension AppModel {
         if !seen, let p = try? await pointer.lookFor(Double(s.x), Double(s.y)),
            abs(Double(p.x - s.x)) <= max(half.x, 0.008), abs(Double(p.y - s.y)) <= max(half.y, 0.008) {
             DebugLog.write(String(format: "watch: tap at (%@) by a window's top: pointer seen at (%.3f, %.3f), on the button", at, p.x, p.y))
+            seen = true
+        }
+        if !seen, blindOK, CommandChannel.padUnseenUnits <= 3000 {
+            DebugLog.write("watch: tap at (\(at)): pointer not seen (a red wallpaper?), seen a short way before (\(CommandChannel.padUnseenUnits) units); clicked where reckoned")
             seen = true
         }
         guard seen else {
@@ -1844,6 +1852,22 @@ extension AppModel {
                 focused = true
                 if let again = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) {
                     (look, low) = (again, again.rows)
+                }
+                // 203 (Echo 202 11-29 01:05, WeCom: a voice note quoted, no keyboard came — WeCom raises one after quoting a
+                // card, not a voice note — and 「小蓝输入法没有打出字」 three times): no keyboard of any kind a moment after,
+                // the field tapped as with no quote (its quote bar stays)
+                func noKeys() -> Bool {
+                    !keyboardBridge.onScreen() && !CandidatePicker.ourKeyboardShown(rows: low) && XiaoLanPanes.keyboardTop(low) == nil
+                }
+                if noKeys() {
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                    if let again = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) {
+                        (look, low) = (again, again.rows)
+                    }
+                    if noKeys() {
+                        DebugLog.write("watch: \(app.rawValue): quoted in \(chat), no keyboard came; its field tapped")
+                        focused = false
+                    }
                 }
             } else {
                 // 193 (N72's own: the quote's search put 小藍's keyboard down, the line still not found): the field is

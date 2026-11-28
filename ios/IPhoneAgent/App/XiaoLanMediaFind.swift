@@ -559,7 +559,8 @@ enum XiaoLanMediaFind {
         if let last = words.last, ["个人名片", "個人名片"].contains(last.t.filter { !$0.isWhitespace }) {
             // 202 (Echo 201 11-28 21:00: WeCom's card read 「•微信 方舱科技」): its 「@微信」 tag is no part of the name
             let name = words.dropLast().map { $0.t }.joined(separator: " ")
-                .replacingOccurrences(of: #"^[•·@＠]?\s*微信\s*"#, with: "", options: .regularExpression)
+                // 203 (Echo 202 11-29 01:05: the tag read 「●微信」 and 「喝微信」): any one mark before it
+                .replacingOccurrences(of: #"^.?\s*微信\s*"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
             return name.isEmpty || words.count > 4 || name.count > 40 ? nil : "[名片] \(name)"
         }
@@ -606,7 +607,7 @@ enum XiaoLanMediaFind {
             let quoted = inside.contains { quoteHead($0.text) && onQuote($0.box, px) }
             guard let line = cardLine(inside.map { (text: $0.text, height: Double($0.box.height)) },
                                       spanHeight: span.upperBound - span.lowerBound, quoted: quoted,
-                                      picture: colourPicture(px, in: span, from: left)),
+                                      picture: colourPicture(px, in: span, from: left) || pictureBlock(px, in: span, from: left)),
                   let head = inside.first else { continue }
             lines.append(WatchOCR.Piece(text: line, box: CGRect(x: Double(head.box.minX), y: Double(head.box.minY), width: 0.08, height: 0.02),
                                         kind: .theirs))
@@ -627,6 +628,24 @@ enum XiaoLanMediaFind {
             }
         }
         return n > 0 && Double(colour) / Double(n) >= 0.15
+    }
+
+    /// 203 (Echo 202 11-29 00:37: a 公众号 card whose picture was a dark photo of a chip — little colour — not told for a
+    /// card, its words reported as a plain line, never opened): a block of picture at the bubble's right, of any colour —
+    /// 0.06 of the window across or more of columns that are 35 % or more not white over the bubble's height (words are
+    /// thinner: a column through lines of text ~20 %).
+    static func pictureBlock(_ px: WatchOCR.Pixels, in span: ClosedRange<Double>, from left: Double) -> Bool {
+        var run = 0, best = 0
+        for x in stride(from: max(left + 0.3, 0.5), to: 0.9, by: 0.005) {
+            var n = 0, filled = 0
+            for y in stride(from: span.lowerBound + 0.005, to: span.upperBound - 0.005, by: 0.003) {
+                let (r, g, b) = px.rgb(x, y)
+                n += 1
+                if (r * 3 + g * 6 + b) / 10 < 200 || max(r, g, b) - min(r, g, b) > 30 { filled += 1 }
+            }
+            if n > 0, Double(filled) / Double(n) >= 0.35 { run += 1; best = max(best, run) } else { run = 0 }
+        }
+        return Double(best) * 0.005 >= 0.06
     }
 
     /// 198: the title a card's line names (「[链接] 标题」 with no address), nil for any other line.

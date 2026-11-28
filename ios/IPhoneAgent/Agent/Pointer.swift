@@ -170,7 +170,9 @@ import Foundation
         await screen.settled(quiet: 0.15, least: 0.2, most: 0.8)
         let s = CommandChannel.padSpan
         let near = CGPoint(x: Double(pos.x) / Double(max(1, s.w)), y: Double(pos.y) / Double(max(1, s.h)))
-        guard let frame = screen.frame, let seen = Vision.seenPointer(frame, near: near, window: 0.2),
+        // 203: only near where it is reckoned (a nudge drifts it a few px; a red thing farther off is not it)
+        // 203: a screen much in red (a red wallpaper) is not looked at for it — a patch of it near would be taken
+        guard let frame = screen.frame, Vision.redCover(frame) < 0.03, let seen = Vision.seenPointer(frame, near: near, window: 0.08),
               CommandChannel.padSends == sends else { return }
         if hypot(Double(seen.x - near.x), Double(seen.y - near.y)) > 0.004 {
             log(String(format: "idle nudge: pointer seen at (%.3f, %.3f), reckoned at (%.3f, %.3f); taken as seen",
@@ -1169,7 +1171,8 @@ import Foundation
     /// 184: on an iPad the red pointer (指针控制 › 颜色) is found in the frame itself first; the change between frames after.
     static func sighting(_ before: Data, _ after: Data, near: CGPoint) -> CGPoint? {
         guard CommandChannel.onPad() else { return Vision.arrival(before, after, near: near) }
-        return Vision.seenPointer(after, near: near, window: 0.5) ?? Vision.arrow(before, after, near: near, top: padTopMask)
+        // 203: a red patch that did not move is the screen's own (a red wallpaper, an icon); then the change between frames
+        return Vision.movedPointer(before, after, near: near, window: 0.5) ?? Vision.arrow(before, after, near: near, top: padTopMask)
     }
 
     /// 184: the band at an iPad's top where the pointer is not looked for: its status bar (~3 %), not an iPhone's 6 %,
@@ -1556,7 +1559,8 @@ import Foundation
     /// 182 (Echo 181, 11-26, 290 three times: the drag went from where the pointer was thought to be and opened the
     /// row above or below; the check on the named row then found no 删除 and nothing was deleted): the pointer is first
     /// seen on the row, as a tap's is; not seen there, nothing is dragged.
-    func revealRowActions(_ x: Double, _ y: Double, room: Double, scroll: Bool) async throws {
+    /// 203: `rightward` drags the other way (the ＋ panel back to its first page, XiaoLanGroups.paneTurnPanel).
+    func revealRowActions(_ x: Double, _ y: Double, room: Double, scroll: Bool, rightward: Bool = false) async throws {
         try await oneAtATime {
             try await point(x, y, aim: true, rehome: pos == nil)
             guard aimSaw else { throw DeviceError(message: "没看到游标停在那一行上，没有滑") }
@@ -1571,7 +1575,7 @@ import Foundation
             // the board the same day: pace 12, press, at once an eased arc of 8 steps, release, nothing moved after it —
             // 不再关注 / 不显示 / 删除 came out): the press and the stroke go out back to back, quick, then up at once.
             let units = max(1, Int((min(max(room, 0.02), 0.16) * Double(span.w)).rounded()))
-            let steps = Self.rowSwipeSteps(units)
+            let steps = Self.rowSwipeSteps(units).map { rightward ? (dx: -$0.dx, dy: $0.dy) : $0 }
             _ = try? await device.send("pace 12")
             try await device.send("press")
             do { try await device.send("stroke " + steps.map { "\($0.dx) \($0.dy)" }.joined(separator: " ")) } catch {

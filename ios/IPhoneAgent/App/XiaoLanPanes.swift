@@ -883,12 +883,18 @@ import UIKit
     /// bottom: of a screen that does not go on from the history only what follows the last line read before, or mine,
     /// can be new (and not read before itself).
     static func unseen(_ lines: [WatchReport.Line], known: Set<String>) -> [WatchReport.Line] {
-        let last = lines.lastIndex { $0.mine || readBefore($0.text, known: known) }
+        // 203: with no place to go on from, a media line read before by its words still marks where reading ended (an
+        // old picture at the bottom is not new again)
+        let last = lines.lastIndex { $0.mine || readBefore($0.text, known: known) || (WatchOCR.mediaLine($0.text) && known.contains(plain($0.text))) }
         let after = last.map { Array(lines[($0 + 1)...]) } ?? lines
         return after.filter { !readBefore($0.text, known: known) }
     }
 
     static func readBefore(_ text: String, known: Set<String>) -> Bool {
+        // 203 (Echo 202 11-29 00:37: a new video's 「[视频] 0:03」 the same words as an older one's, taken for read and never
+        // reported; any 「[图片]」 after the first the same): a line made for a message with no words is no words of its
+        // own — never 「read before」 by them; its place says whether it is new
+        if WatchOCR.mediaLine(text) { return false }
         let t = plain(text)
         if known.contains(t) { return true }
         guard t.count >= 6 else { return false }

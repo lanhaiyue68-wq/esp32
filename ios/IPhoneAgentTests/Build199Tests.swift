@@ -179,6 +179,11 @@ import UIKit
         XCTAssertNil(XiaoLanMediaFind.cardLine(card, spanHeight: 0.12, quoted: false), "no picture, sizes too close: no card")
         XCTAssertEqual(XiaoLanMediaFind.cardLine([("•微信", 0.014), ("方舱科技", 0.020), ("个人名片", 0.014)], spanHeight: 0.1, quoted: false),
                        "[名片] 方舱科技")
+        // 203 (Echo 202 11-29 01:05): the tag read 「●微信」 and 「喝微信」
+        XCTAssertEqual(XiaoLanMediaFind.cardLine([("●微信 A001太和", 0.018), ("个人名片", 0.014)], spanHeight: 0.1, quoted: false),
+                       "[名片] A001太和")
+        XCTAssertEqual(XiaoLanMediaFind.cardLine([("喝微信 A001太和", 0.018), ("个人名片", 0.014)], spanHeight: 0.1, quoted: false),
+                       "[名片] A001太和")
     }
 
     /// 202 (Echo 201 11-28 21:14): the line to forward or quote is never a grey quote box's words under a later reply.
@@ -319,6 +324,99 @@ import UIKit
                                    WatchOCR.Piece(text: "9Wet", box: box.offsetBy(dx: -0.1, dy: -0.1), kind: .theirs)], px)
         XCTAssertEqual(out.first { $0.text.hasPrefix("[视频]") }?.kind, .theirs)
         XCTAssertEqual(out.first { $0.text == "9Wet" }?.kind, .other)
+    }
+
+    /// 203 (Echo 202 11-29 00:48): WeCom's PDF icon — a red square with a white glyph in it — is no pointer; the pointer's
+    /// hollow outline still is.
+    func testPdfIconIsNoPointer() throws {
+        let size = CGSize(width: 960, height: 1280)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func shot(_ draw: (CGContext) -> Void) throws -> Data {
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                draw(ctx.cgContext)
+            }
+            return try XCTUnwrap(image.jpegData(compressionQuality: 0.9))
+        }
+        let red = UIColor(red: 236 / 255, green: 67 / 255, blue: 60 / 255, alpha: 1).cgColor
+        let pdf = try shot { c in
+            c.setFillColor(red)
+            c.fill(CGRect(x: 780, y: 90, width: 44, height: 46))   // ~1700 red px: inside the size bounds, hollow in its middle
+            c.setFillColor(UIColor.white.cgColor)
+            c.fill(CGRect(x: 798, y: 100, width: 8, height: 26))   // its glyph's strokes, over the middle
+            c.fill(CGRect(x: 790, y: 116, width: 24, height: 6))
+        }
+        XCTAssertNil(Vision.redPointer(pdf))
+        let pointer = try shot { c in
+            c.setFillColor(red)
+            c.fill(CGRect(x: 300, y: 600, width: 40, height: 52))
+            c.setFillColor(UIColor(white: 0.6, alpha: 1).cgColor)
+            c.fill(CGRect(x: 306, y: 606, width: 28, height: 40))
+        }
+        XCTAssertNotNil(Vision.redPointer(pointer))
+        // 203: a red ring on the same spot in the frame before is the screen's own (a wallpaper's), not the pointer that moved
+        XCTAssertNil(Vision.movedPointer(pointer, pointer, near: CGPoint(x: 0.33, y: 0.49), window: 0.5))
+        let blank = try shot { _ in }
+        XCTAssertNotNil(Vision.movedPointer(blank, pointer, near: CGPoint(x: 0.33, y: 0.49), window: 0.5))
+        XCTAssertLessThan(Vision.redCover(pointer), 0.03)
+        let wallpaper = try shot { c in c.setFillColor(red); c.fill(CGRect(x: 0, y: 870, width: 960, height: 410)) }
+        XCTAssertGreaterThan(Vision.redCover(wallpaper), 0.2)
+        // the ring cut by the screen's right side (a move to WeCom's ••• ran on to 0.983)
+        let cut = try shot { c in
+            c.setFillColor(red)
+            c.fill(CGRect(x: 944, y: 60, width: 16, height: 40))
+            c.setFillColor(UIColor(white: 0.6, alpha: 1).cgColor)
+            c.fill(CGRect(x: 950, y: 66, width: 10, height: 28))
+        }
+        XCTAssertNotNil(Vision.redPointer(cut))
+    }
+
+    /// 203 (Echo 202 11-29): 「蓝海乐」 read 「监海乐」 is still 蓝海乐 (聊天详情, WeCom's list and search); a short name with any
+    /// other character off is not.
+    func testShortNameWithBlueReadAsWatch() {
+        XCTAssertTrue(WatchReport.sameName("监海乐", "蓝海乐"))
+        XCTAssertNotNil(XiaoLanGroups.memberName([[CandidatePicker.Piece(text: "监海乐", box: CGRect(x: 0.1, y: 0.175, width: 0.1, height: 0.016))]], "蓝海乐"))
+        XCTAssertFalse(WatchReport.sameName("测验群", "测试群"))
+        XCTAssertFalse(WatchReport.sameName("监海", "蓝山"))
+    }
+
+    /// 203 (Echo 202 11-29 00:37): a new video's 「[视频] 0:03」, the same words as an older one's, is not 「read before」;
+    /// with no place to go on from, an old one at the bottom still marks where reading ended.
+    func testMediaLineNotReadBeforeByItsWords() {
+        typealias L = WatchReport.Line
+        let known: Set<String> = [XiaoLanSelf.plain("[视频] 0:03"), XiaoLanSelf.plain("你好你好")]
+        XCTAssertFalse(XiaoLanSelf.readBefore("[视频] 0:03", known: known))
+        XCTAssertTrue(XiaoLanSelf.readBefore("你好你好", known: known))
+        XCTAssertTrue(XiaoLanSelf.unseen([L(sender: "蓝海乐", text: "你好你好", mine: false),
+                                          L(sender: "蓝海乐", text: "[视频] 0:03", mine: false)], known: known).isEmpty)
+    }
+
+    /// 203 (Echo 202 11-29 00:37): a card's dark picture at the bubble's right is a picture; lines of words there are not.
+    func testDarkPictureBlockInACard() throws {
+        let size = CGSize(width: 400, height: 800)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func px(_ draw: (CGContext) -> Void) throws -> WatchOCR.Pixels {
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                draw(ctx.cgContext)
+            }
+            return try XCTUnwrap(image.jpegData(compressionQuality: 0.9).flatMap { WatchOCR.Pixels($0) })
+        }
+        let span = 0.30...0.42
+        let card = try px { c in
+            c.setFillColor(UIColor(white: 0.15, alpha: 1).cgColor)
+            c.fill(CGRect(x: 268, y: 250, width: 52, height: 60))   // the picture: 0.67–0.80 across
+        }
+        XCTAssertTrue(XiaoLanMediaFind.pictureBlock(card, in: span, from: 0.2))
+        let words = try px { c in
+            c.setFillColor(UIColor(white: 0.45, alpha: 1).cgColor)
+            for row in 0..<4 { for k in 0..<14 { c.fill(CGRect(x: 200 + k * 9, y: 248 + row * 22, width: 6, height: 5)) } }
+        }
+        XCTAssertFalse(XiaoLanMediaFind.pictureBlock(words, in: span, from: 0.2))
     }
 
     func testPlusPanelTopIsOverItsTiles() throws {

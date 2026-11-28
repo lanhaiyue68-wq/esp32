@@ -973,11 +973,18 @@ enum WatchReport {
 
     /// The same chat name as read by the text recognizer: exact, or a name of four or more characters with one
     /// character misread (主人蓝海乐 read as 主人监海乐). Shorter names must match exactly: 测试群 is not 测验群.
+    /// 203 (Echo 202 11-29 00:58 and 01:03: 「蓝海乐」 read 「监海乐」 on WeChat's 聊天详情 and in WeCom's list and search — 跟圈
+    /// failed, and 「企业微信里搜不到「蓝海乐」」): a shorter name whose one difference is a misreading seen this way is the
+    /// same name; no other pair (测试群 is still not 测验群).
+    static let misreadPairs: Set<[Character]> = [["监", "蓝"], ["蓝", "监"], ["監", "藍"], ["藍", "監"]]
+
     static func sameName(_ a: String, _ b: String) -> Bool {
         if a == b { return true }
         let x = Array(a), y = Array(b)
-        guard x.count == y.count, x.count >= 4 else { return false }
-        return zip(x, y).filter { $0 != $1 }.count <= 1
+        guard x.count == y.count else { return false }
+        let diffs = zip(x, y).filter { $0 != $1 }
+        if x.count >= 4 { return diffs.count <= 1 }
+        return x.count >= 2 && diffs.count == 1 && misreadPairs.contains([diffs[0].0, diffs[0].1])
     }
 
     /// The text recognizer is given a band wider than the title row (navigationChat keeps only what sits in it): on
