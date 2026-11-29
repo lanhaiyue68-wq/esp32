@@ -1508,7 +1508,9 @@ extension AppModel {
         let plusAt = CGPoint(x: app == .wework ? 0.935 : 0.925, y: field.y)
         var shown: PaneLook? = chat
         if panelTop == nil {
-            shown = await groupStep(chat, plusAt, "＋ (input bar)", wide: 0.025, tall: 0.012, until: { XiaoLanGroups.plusPanel($0.rows) })
+            // 210 (Echo 210 11-30 00:41, WeChat: the ＋ clicked with the pointer seen 0.008 off — inside the 0.012 taken — its
+            // click by the button's rim, and no panel): a round button 0.02 across, landed within 0.007 of its middle
+            shown = await groupStep(chat, plusAt, "＋ (input bar)", wide: 0.018, tall: 0.007, until: { XiaoLanGroups.plusPanel($0.rows) })
         } else {
             DebugLog.write("watch: \(app.rawValue): \(order.chat): the ＋ panel already open; used as it is")
         }

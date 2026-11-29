@@ -1564,11 +1564,12 @@ extension AppModel {
             if kinds[i] == nil, let px = quotePx {
                 quoted = XiaoLanMediaFind.quoteUnder(look.rows, line: m.text,
                                                      rank: messages[(i + 1)...].filter { $0.text == m.text }.count,
+                                                     pictureHead: app == .wework,  // 211: WeCom's quote of a picture
                                                      isBox: { XiaoLanMediaFind.onQuote($0, px) })  // 193: WeCom's box too
                 // 209 (Echo 208 11-29 21:02, WeCom: the quote's 「蓝海乐：」 joined to the question): the question without it
                 if quoted == nil, let bare = XiaoLanMediaFind.questionAfterHead(m.text),
                    let q = XiaoLanMediaFind.quoteUnder(look.rows, line: bare, rank: messages[(i + 1)...].filter { $0.text == m.text }.count,
-                                                       isBox: { XiaoLanMediaFind.onQuote($0, px) }) {
+                                                       pictureHead: app == .wework, isBox: { XiaoLanMediaFind.onQuote($0, px) }) {
                     DebugLog.write("watch: \(app.rawValue): \(name): 「\(m.text.prefix(24))」 read with its quote's writer at its front; the question 「\(bare.prefix(20))」")
                     (quoted, question) = (q, bare)
                 }
@@ -2309,6 +2310,16 @@ extension AppModel {
         // without it): the confirmation is looked for first, whatever the row shows.
         var after = await paneLook(look.side, after: now(), tries: 3) {
             XiaoLanPanes.confirmDelete($0.rows) != nil || XiaoLanPanes.gone(chat, $0.rows)
+        }
+        // 210 (Echo 210 11-30 00:46, WeCom: 删除 clicked, the row read gone under the dimming before the alert showed —
+        // 「deleted」 said, and 「此聊天记录将会从所有设备中删除 取消 / 删除」 left up over the list): the alert looked for once
+        // more on a still screen before the row is taken as gone
+        if let a = after, XiaoLanPanes.confirmDelete(a.rows) == nil {
+            await feed.settled(quiet: 0.4, least: 0.6, most: 2.0)
+            if let again = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }),
+               XiaoLanPanes.confirmDelete(again.rows) != nil {
+                after = again
+            }
         }
         if let a = after, let confirm = XiaoLanPanes.confirmDelete(a.rows) {
             DebugLog.write("watch: \(app.rawValue): the confirmation (\(app == .wework ? "the alert's 删除" : "清空记录同时不显示聊天"))")

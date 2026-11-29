@@ -206,7 +206,7 @@ enum WatchOCR {
         var open: (kind: Kind, text: String, top: Double, bottom: Double, height: Double)?
         func close() {
             if let o = open {
-                var text = withoutUIWords(o.text)
+                var text = XiaoLanMediaFind.dotMisread(withoutUIWords(o.text))  // 211
                 if let card = XiaoLanMediaFind.fileCardLine(text) { text = card }  // 204: a file card the same as it comes in
                 if !text.isEmpty {
                     lines.append(WatchReport.Line(sender: o.kind == .mine ? "我" : (sender.isEmpty ? name : sender), text: text,
@@ -267,7 +267,9 @@ enum WatchOCR {
     /// a mark or two: 「¥1条新消息」); a line that only mentions new messages in a sentence is longer.
     static func newMessagesChip(_ text: String) -> Bool {
         let t = text.filter { !$0.isWhitespace }
-        return t.range(of: #"^[^\p{Han}0-9]{0,3}[0-9]{1,3}\+?[条條則则]新(消息|訊息)$"#, options: .regularExpression) != nil
+        // 211 (Echo 210 11-30 01:00, WeCom: 「↓ 7条新消息」 read 「会7条新消息」 — its arrow a character — and taken for a line
+        // of mine): one character of any kind before the count
+        return t.range(of: #"^.?[^\p{Han}0-9]{0,2}[0-9]{1,3}\+?[条條則则]新(消息|訊息)$"#, options: .regularExpression) != nil
     }
 
     /// 165: where to tap to type in a chat, with no model: in the white field just under the input bar's top (iPad

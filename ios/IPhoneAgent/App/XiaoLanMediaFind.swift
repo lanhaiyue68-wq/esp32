@@ -200,6 +200,13 @@ enum XiaoLanMediaFind {
         ["W", "X", "P", "PDF", "PPT", "XLS", "DOC", "ZIP", "TXT", "RAR"].contains(text.filter { !$0.isWhitespace }.uppercased())
     }
 
+    /// 211 (Echo 210 11-30, WeChat 「…金（1）-paf202KB未下载」, WeCom 「…（1）-pdf222K」: a card's 「.」 read 「-」 — no file's
+    /// name, the card a line of words, its file never opened): the dot put back between a 「(1)」 and its extension.
+    static func dotMisread(_ text: String) -> String {
+        text.replacingOccurrences(of: #"([）)])\s*[-·。，,]\s*((?i:pdf|paf|pdt|docx|doc|xlsx|xls|xis|pptx|ppt|txt|zip|rar|wps))"#,
+                                  with: "$1.$2", options: .regularExpression)
+    }
+
     /// 192 (B28): a file card's size line alone — 「12KB未下载」, 「486KB 未下载」, 「15K」, 「1.2MB 已下载」.
     static func fileSizeLine(_ text: String) -> Bool {
         let t = text.filter { !$0.isWhitespace }
@@ -575,7 +582,7 @@ enum XiaoLanMediaFind {
             videos.append(p.box)
         }
         let blocks = pictureBlocks(px, pieces: pieces, top: top, bottom: bottom)
-        let pictures = blocks.filter { b in !videos.contains { v in b.insetBy(dx: -0.02, dy: -0.02).contains(CGPoint(x: v.midX, y: v.midY)) } }
+        let pictures = blocks.filter { b in !videos.contains { v in b.insetBy(dx: -0.05, dy: -0.05).contains(CGPoint(x: v.midX, y: v.midY)) } }
         for b in pictures {
             let label = channelsAuthor(pieces, in: b).map { "[视频号] \($0)" } ?? "[图片]"  // 192 (N43)
             out.append(WatchOCR.Piece(text: label, box: CGRect(x: Double(b.minX), y: Double(b.minY), width: 0.08, height: 0.02), kind: .theirs))
@@ -841,6 +848,12 @@ enum XiaoLanMediaFind {
         if chatWordsShare(pieces.filter { $0.kind == .theirs || $0.kind == .mine }, in: r) >= 0.25 { return false }
         if lenient { return true }  // 210
         if bubbleShare(px, r) < 0.5 { return true }
+        // 211 (Echo 210 11-30 00:52, WeChat: a screenshot of a page of specs sent, 「基本参数」 its chat-sized title — 0.11 of
+        // it in chat-sized words, over the 0.1 a white picture may hold — taken for a bubble of words; its print reported as
+        // five messages 「素4N口INeeC」, 「基本参数 新入KIEVIA…」, and the picture never looked at): a white block none of whose
+        // words sit on a bubble's own white (its paper a grey) is a picture; a bubble's or a card's words sit on the white
+        // (0.69–0.77 measured there)
+        if Double(r.height) >= 0.1, chatWordsShare(pieces.filter { $0.kind == .theirs || $0.kind == .mine }, in: r) < 0.05 { return true }
         return Double(r.height) >= 0.1 && chatWordsShare(pieces, in: r) < 0.1
     }
 
@@ -853,7 +866,7 @@ enum XiaoLanMediaFind {
             return abs(Double(p.box.midX) - 0.5) > 0.06 && Double(p.box.height) < 0.016
         }.map(\.box)
         return pictureBlocks(px, pieces: pieces, top: top, bottom: bottom, lenient: lenient).filter { b in
-            !lengths.contains { v in b.insetBy(dx: -0.02, dy: -0.02).contains(CGPoint(x: v.midX, y: v.midY)) }
+            !lengths.contains { v in b.insetBy(dx: -0.05, dy: -0.05).contains(CGPoint(x: v.midX, y: v.midY)) }
         }
     }
 
@@ -1219,6 +1232,12 @@ enum XiaoLanMediaFind {
         return Double(plainColour) / Double(n)
     }
 
+    /// 211 (measured on the iPad 11-30 01:24: WeCom's quote of a picture clicked took the chat to that picture, its middle
+    /// 0.48 of the window down — the chat's middle — tinted orange for a second): the block whose middle is nearest `y`.
+    static func nearest(_ blocks: [CGRect], y: Double) -> CGRect? {
+        blocks.min { abs(Double($0.midY) - y) < abs(Double($1.midY) - y) }
+    }
+
     /// Of the same things top to bottom, the one `rank` from the bottom (0: the lowest); fewer, the lowest.
     static func pick<T>(_ items: [T], rank: Int) -> T? {
         guard !items.isEmpty else { return nil }
@@ -1230,6 +1249,14 @@ enum XiaoLanMediaFind {
     static func voiceSpots(_ rows: [[Piece]], seconds: Int? = nil) -> [CGPoint] {
         pieces(rows).filter { p in voiceSeconds(p.text).map { s in seconds.map { $0 == s } ?? true } ?? false }
             .map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
+
+    /// 211 (Echo 210 11-30 00:52, WeChat: a new 2" note, its 「转文字」 button beside it, its length not read — 「没找到语音的
+    /// 泡泡」, though the chat's bottom had been told by that button): a note found by its own 「转文字」 (WeChat's, by a note
+    /// not turned into words yet), `rank` from the bottom — its bubble at the button's height, at the bubble's start (every
+    /// note's bubble starts by the avatar, 0.17 of the window; a 2" note's ends 0.37, the button 0.5).
+    static func voiceByButton(_ rows: [[Piece]], rank: Int) -> CGPoint? {
+        pick(voiceButtons(rows).filter { Double($0.x) > 0.3 }, rank: rank).map { CGPoint(x: 0.26, y: Double($0.y)) }
     }
 
     static func voiceButtons(_ rows: [[Piece]]) -> [CGPoint] {
@@ -1877,7 +1904,9 @@ enum XiaoLanMediaFind {
     /// words are `line` — its words without 「name：」, and its first line's middle (a click there opens what it quotes:
     /// a link's message to its full text, a file to its page). `isBox`: off a bubble (the quote's grey).
     /// `rank`: which of the lines with these words, from the bottom (two 「这里面讲了什么」 asked about two messages).
-    static func quoteUnder(_ rows: [[Piece]], line: String, rank: Int = 0, isBox: (CGRect) -> Bool) -> (text: String, at: CGPoint)? {
+    /// `pictureHead` (211, WeCom's): a quote over the line may be a picture's — its 「name：」 over a thumbnail (quoteAbove).
+    static func quoteUnder(_ rows: [[Piece]], line: String, rank: Int = 0, pictureHead: Bool = false,
+                           isBox: (CGRect) -> Bool) -> (text: String, at: CGPoint)? {
         let ps = pieces(rows)
         let want = plain(line)
         guard want.count >= 2, let top = pick(ps.filter({ p in
@@ -1894,7 +1923,7 @@ enum XiaoLanMediaFind {
             }
             bottom = Double(p.box.maxY)  // another line of the bubble
         }
-        guard let head else { return quoteAbove(ps, line: top, isBox: isBox) }
+        guard let head else { return quoteAbove(ps, line: top, pictureHead: pictureHead, isBox: isBox) }
         var text = head.text, last = head
         for p in ps where Double(p.box.minY) > Double(head.box.maxY) - 0.004 {
             if Double(p.box.minY) - Double(last.box.maxY) > 0.012 { break }
@@ -1925,7 +1954,12 @@ enum XiaoLanMediaFind {
     /// 193 (N60, WeCom on the iPad 11-27 18:25: 「这里面是什么东西」 quoting 「账户交易明细(1).xls」 — WeCom puts the quote in
     /// the question's own bubble, a grey box over its words: 「蓝海乐：」 / 「Ⓧ 账户交易明细（1）.xIs」 / 「这里面是什么东西」): the
     /// quote over the line, the grey box's lines up to its 「name：」, and where to click it (its line under the name).
-    static func quoteAbove(_ ps: [Piece], line top: Piece, isBox: (CGRect) -> Bool) -> (text: String, at: CGPoint)? {
+    /// 211 (Echo 210 11-30 01:00, WeCom: 「这是什么东西」 quoting a picture — 「蓝海乐：」 on the box, the picture's thumbnail
+    /// under it (no words), then the question, 0.087 of the window under the name — taken for a line of words, the picture
+    /// never looked at and the question answered with another message's account): with `pictureHead` (WeCom's), a 「name：」
+    /// alone on the box up to 0.12 over the line is a picture's quote — its writer given back, its thumbnail (between the
+    /// two, at the box's left) the place to click.
+    static func quoteAbove(_ ps: [Piece], line top: Piece, pictureHead: Bool = false, isBox: (CGRect) -> Bool) -> (text: String, at: CGPoint)? {
         let above = ps.filter { p in
             Double(p.box.maxY) <= Double(top.box.minY) + 0.004 && Double(top.box.minY) - Double(p.box.minY) < 0.12
                 && Double(p.box.minX) >= Double(top.box.minX) - 0.015 && Double(p.box.minX) - Double(top.box.minX) < 0.09
@@ -1933,7 +1967,13 @@ enum XiaoLanMediaFind {
         var box: [Piece] = []
         var lowest = Double(top.box.minY)
         for p in above {
-            if lowest - Double(p.box.maxY) > 0.03 { break }
+            if lowest - Double(p.box.maxY) > 0.03 {
+                if pictureHead, box.isEmpty, lowest - Double(p.box.maxY) <= 0.12, isBox(p.box), quotedKind(p.text) == .image {
+                    return (p.text.trimmingCharacters(in: .whitespaces),
+                            CGPoint(x: Double(p.box.minX) + 0.04, y: (Double(p.box.maxY) + lowest) / 2))
+                }
+                break
+            }
             guard isBox(p.box) else { break }
             box.insert(p, at: 0)
             lowest = Double(p.box.minY)
@@ -1945,6 +1985,17 @@ enum XiaoLanMediaFind {
         let body = String(text[text.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
         let click = box.count > 1 ? box[1] : head
         return body.isEmpty ? nil : (body, CGPoint(x: Double(click.box.midX), y: Double(click.box.midY)))
+    }
+
+    /// 211: a quote of a link's card — its icon (read 「♪」, 「♫」, 「🔗」) or 「[链接]」 before its title, no address — and its title.
+    static func cardQuoteTitle(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard url(in: t) == nil else { return nil }
+        for mark in ["[链接]", "♪", "♫", "🔗", "♩"] where t.hasPrefix(mark) {
+            let title = t.dropFirst(mark.count).trimmingCharacters(in: .whitespaces)
+            return title.count >= 4 ? title : nil
+        }
+        return nil
     }
 
     /// 193 (measured on the iPad 11-27 19:54, normal light: a bubble of theirs is white, 254–255, on WeChat and WeCom
@@ -1996,6 +2047,9 @@ enum XiaoLanMediaFind {
     /// What a quote quotes: a kind of message read by opening it; a file's name read loosely (「研判，pdf」, 「研判 .pdf」).
     static func quotedKind(_ text: String) -> Kind? {
         if let k = kind(of: text) { return k }
+        // 211 (Echo 210 11-30 00:56, WeChat: 「这里说的是什么」 quoting an article's card — its quote 「♪不用敲一行代码！…」, the
+        // link's icon read 「♪」 — taken for a quote of words, the article never opened): a card's quote is a link's
+        if cardQuoteTitle(text) != nil { return .link }
         // 198 (Echo 197 11-28 05:30: WeChat's quote of a picture reads its writer only, 「蓝海乐:」 — the thumbnail beside
         // it has no words — so 「这是什么」 and 「这又是什么」 went without the pictures they asked about): a writer and
         // nothing after is a picture's quote (clicked, it opens in the viewer)

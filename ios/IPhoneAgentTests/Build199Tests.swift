@@ -750,6 +750,17 @@ import UIKit
         XCTAssertEqual(lines.map(\.text), ["全新行车记录仪.docx"])
         XCTAssertTrue(XiaoLanMediaFind.fileIconLetters("W"))
         XCTAssertTrue(XiaoLanMediaFind.appShareLink("https://v.douyin.com/M5h32iiTJ9"))
+        // 211: a card's 「.」 read 「-」; WeCom's chip with its arrow read as a character; a card's quote
+        XCTAssertEqual(XiaoLanMediaFind.dotMisread("闲钱投资大管家-同业存…金（1）-paf202KB未下载"), "闲钱投资大管家-同业存…金（1）.paf202KB未下载")
+        XCTAssertEqual(XiaoLanMediaFind.dotMisread("三个标准快速识别真假理财（1）-pdf222K"), "三个标准快速识别真假理财（1）.pdf222K")
+        XCTAssertEqual(XiaoLanMediaFind.dotMisread("闲钱投资大管家-同业存"), "闲钱投资大管家-同业存", "a name's own dash")
+        XCTAssertNotNil(XiaoLanMediaFind.fileName(XiaoLanMediaFind.dotMisread("三个标准快速识别真假理财（1）-pdf222K")))
+        XCTAssertTrue(WatchOCR.newMessagesChip("会7条新消息"))
+        XCTAssertTrue(WatchOCR.newMessagesChip("↓1条新消息"))
+        XCTAssertFalse(WatchOCR.newMessagesChip("明天会有7条新消息吗"))
+        XCTAssertEqual(XiaoLanMediaFind.cardQuoteTitle("♪不用敲一行代码！手把手教你用WorkBuddy…."), "不用敲一行代码！手把手教你用WorkBuddy….")
+        XCTAssertEqual(XiaoLanMediaFind.quotedKind("♪不用敲一行代码！手把手教你用WorkBuddy…."), .link)
+        XCTAssertNil(XiaoLanMediaFind.cardQuoteTitle("今天吃什么"))
         // 210: an article's foot (its green 「+关注」 where WeChat's chosen tab is) is no list's tab bar
         func foot(_ ts: [String]) -> [[CandidatePicker.Piece]] {
             ts.enumerated().map { i, t in [CandidatePicker.Piece(text: t, box: CGRect(x: 0.1 + Double(i) * 0.2, y: 0.97, width: 0.08, height: 0.015))] }
@@ -792,6 +803,34 @@ import UIKit
         XCTAssertNil(F.quoteUnder(weCom, line: "蓝海乐： 这里面是什么", isBox: isBox), "as read, joined: not found")
         let doc = try XCTUnwrap(F.quoteUnder(weCom, line: "这里面是什么", isBox: isBox))
         XCTAssertEqual(F.quotedKind(doc.text), .file)
+        // 211 (Echo 210 11-30 01:00, WeCom): 「蓝海乐：」 on the box, the picture's thumbnail under it, the question 0.087 under
+        // the name — a picture's quote, its thumbnail clicked; only for WeCom's
+        let wkPicture = [p("1.53复制打开抖音，看看【江", 0.17, 0.55), p("蓝海乐：", 0.205, 0.728, 0.12), p("这是什么东西", 0.18, 0.815, 0.25)]
+        let onBox: (CGRect) -> Bool = { $0.minY > 0.7 && $0.minY < 0.75 }
+        let pic = try XCTUnwrap(F.quoteUnder(wkPicture, line: "这是什么东西", pictureHead: true, isBox: onBox))
+        XCTAssertEqual(F.quotedKind(pic.text), .image)
+        XCTAssertEqual(Double(pic.at.x), 0.245, accuracy: 0.001)
+        XCTAssertEqual(Double(pic.at.y), 0.7815, accuracy: 0.001, "between the name and the question")
+        XCTAssertNil(F.quoteUnder(wkPicture, line: "这是什么东西", isBox: onBox), "WeChat's: no picture over its line")
+        XCTAssertNil(F.quoteUnder([p("蓝海乐：在吗", 0.205, 0.728, 0.12), p("这是什么东西", 0.18, 0.815, 0.25)], line: "这是什么东西",
+                                  pictureHead: true, isBox: onBox), "a name with words after it, that far over: no quote")
+        XCTAssertNil(F.quoteUnder([p("蓝海乐：", 0.205, 0.65, 0.12), p("这是什么东西", 0.18, 0.815, 0.25)], line: "这是什么东西",
+                                  pictureHead: true, isBox: { $0.minY < 0.7 }), "too far over")
+        // the quoted picture, brought to the chat's middle, the one nearest it
+        let blocks = [CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.12), CGRect(x: 0.1, y: 0.4, width: 0.3, height: 0.15),
+                      CGRect(x: 0.1, y: 0.7, width: 0.3, height: 0.1)]
+        XCTAssertEqual(F.nearest(blocks, y: 0.48), blocks[1])
+        XCTAssertNil(F.nearest([], y: 0.48))
+        // 211: a note found by its own 「转文字」 when its length is not read; a converted note (no button) is none
+        func r1(_ t: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.03, y: y - 0.01, width: 0.06, height: 0.02))]
+        }
+        let notes = [r1("小）2", 0.263, 0.6), r1("转文字", 0.506, 0.6)]
+        XCTAssertTrue(F.voiceSpots(notes, seconds: 2).isEmpty, "its 「\"」 not read")
+        let byButton = try XCTUnwrap(F.voiceByButton(notes, rank: 0))
+        XCTAssertEqual(Double(byButton.x), 0.26, accuracy: 0.001)
+        XCTAssertEqual(Double(byButton.y), 0.6, accuracy: 0.001)
+        XCTAssertNil(F.voiceByButton([r1("小）2\"", 0.263, 0.6), r1("哈嘍哈嘍。", 0.3, 0.65)], rank: 0))
     }
 
     /// 208 (Echo 208 11-29 20:43, WeCom: the album's photo opened whole by a missed ring; the owner: 「直接點右下角的發送」):

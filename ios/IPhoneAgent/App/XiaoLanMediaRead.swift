@@ -126,6 +126,9 @@ extension AppModel {
                 do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: false) } catch { break }
             }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+            // 211 (Echo 210 11-30 00:52, WeChat: the drag's bounce — the chat at its bottom already — still moving as it was
+            // looked at): after a drag, the window still first
+            if attempt >= 2 { await feed.settled(quiet: 0.4, least: 0.3, most: 2.0) }
             guard let l = await paneMediaChat(job, after: now()) else { return nil }
             if XiaoLanMediaFind.shows(l.rows, job.newest) {
                 DebugLog.write("watch: \(job.app.rawValue): \(job.chat): its newest line found again\(attempt >= 2 ? " after a drag" : "") (N54)")
@@ -316,7 +319,14 @@ extension AppModel {
                                                        px: WatchOCR.Pixels(look.crop)) {
             return ("语音转文字：\(words)", nil)
         }
-        guard let bubble = XiaoLanMediaFind.pick(XiaoLanMediaFind.voiceSpots(look.rows, seconds: XiaoLanMediaFind.noteSeconds(job.text)), rank: job.rank) else {
+        // 211: none by its length read, WeChat's by its own 「转文字」 (XiaoLanMediaFind.voiceByButton)
+        func noteOn(_ rows: [[CandidatePicker.Piece]]) -> CGPoint? {
+            if let s = XiaoLanMediaFind.pick(XiaoLanMediaFind.voiceSpots(rows, seconds: XiaoLanMediaFind.noteSeconds(job.text)), rank: job.rank) { return s }
+            guard job.app == .wechat, let s = XiaoLanMediaFind.voiceByButton(rows, rank: job.rank) else { return nil }
+            DebugLog.write("watch: wechat: \(job.chat): the note's length not read; found by its 「转文字」")
+            return s
+        }
+        guard let bubble = noteOn(look.rows) else {
             return (nil, "没找到语音的泡泡")
         }
         // 192 (N47, Echo 191 11-27 16:21: WeChat's 「转文字」 beside the older of two notes was clicked, on target, twice,
@@ -330,8 +340,7 @@ extension AppModel {
                 DebugLog.write("watch: wechat: \(job.chat): 「转文字」 beside the note clicked, no words in 3 s; its menu tried (N47)")
             }
         }
-        guard let chat = await paneMediaChat(job, after: now()),
-              let spot = XiaoLanMediaFind.pick(XiaoLanMediaFind.voiceSpots(chat.rows, seconds: XiaoLanMediaFind.noteSeconds(job.text)), rank: job.rank) else {
+        guard let chat = await paneMediaChat(job, after: now()), let spot = noteOn(chat.rows) else {
             return (nil, "没找到语音的泡泡")
         }
         let s = XiaoLanPanes.onScreen(spot, in: chat.rect)
@@ -461,7 +470,8 @@ extension AppModel {
     /// fills the window, larger than the thumbnail, its words readable (measured 11-27 on both apps); looked at by the
     /// model, its words read, then closed by one click on its bare part (learned per device). Not found, or not opened:
     /// the chat as it shows goes to the model instead, nothing clicked.
-    private func paneMediaImage(_ job: MediaJob, _ first: PaneLook) async -> (seen: String?, why: String?) {
+    /// `near` (211): the picture is the one whose middle is nearest that height of the window (a quote's jump), not by rank.
+    private func paneMediaImage(_ job: MediaJob, _ first: PaneLook, near: Double? = nil) async -> (seen: String?, why: String?) {
         let thumb = "这是聊天窗口的截图。只说明最下面（最新）那张别人发来的图片的内容，不要复述聊天文字。"
         // the window the picture was looked for on (its block, when found, is a place on that window)
         func fromThumbnail(_ why: String, _ look: PaneLook, _ block: CGRect? = nil) async -> (seen: String?, why: String?) {
@@ -489,6 +499,7 @@ extension AppModel {
             if strict.isEmpty, !blocks.isEmpty {
                 DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the picture found only leniently (a white picture full of print?)")
             }
+            if let near { return XiaoLanMediaFind.nearest(blocks, y: near) }  // 211
             return XiaoLanMediaFind.pick(blocks, rank: job.rank)
         }
         var look = first
@@ -746,18 +757,30 @@ extension AppModel {
     /// anything else to its own viewer — read as that message would be, then back on the chat.
     private func paneMediaQuoted(_ job: MediaJob, _ look: PaneLook) async -> (seen: String?, why: String?) {
         let px = WatchOCR.Pixels(look.crop)
-        guard let q = XiaoLanMediaFind.quoteUnder(look.rows, line: job.question, rank: job.questionRank, isBox: { box in
+        guard let q = XiaoLanMediaFind.quoteUnder(look.rows, line: job.question, rank: job.questionRank,
+                                                  pictureHead: job.app == .wework, isBox: { box in
             guard let px else { return false }
             return XiaoLanMediaFind.onQuote(box, px)  // 193: WeCom's box (248) too
         }) else { return (nil, "没在聊天里找到这句引用的那条") }
         DebugLog.write("watch: \(job.app.rawValue): \(job.chat): 「\(job.question.prefix(20))」 quotes a \(job.kind.rawValue) 「\(q.text.prefix(30))」; its quote clicked")
         // 193 (measured 11-27 19:55): WeCom's quote takes the chat to the message it quotes, opening nothing
-        if job.app == .wework, job.kind == .file || job.kind == .link, let r = await paneMediaQuotedJump(job, look, quote: q) {
+        // 211: a picture's quote too (measured 11-30 01:22: it takes the chat to the picture, opening nothing)
+        if job.app == .wework, job.kind == .file || job.kind == .link || job.kind == .image,
+           let r = await paneMediaQuotedJump(job, look, quote: q) {
             await paneMediaEnsureChat(job)
             return r
         }
         let r: (seen: String?, why: String?)
         switch job.kind {
+        case .link where XiaoLanMediaFind.cardQuoteTitle(job.text) != nil:
+            // 211 (Echo 210 11-30 00:56, WeChat: an article's card quoted): the quote clicked opens the article; read as the
+            // card's page
+            let title = XiaoLanMediaFind.cardQuoteTitle(job.text) ?? ""
+            guard await paneTap(XiaoLanPanes.onText(q.at, in: look.rect), in: look.rect, wide: 0.05, tall: 0.008),
+                  let opened = await paneLook(job.side, after: now(), tries: 8, until: { !self.isJobChat($0, job) }), !isJobChat(opened, job) else {
+                return (nil, "点了引用的卡片，没有打开（「\(title.prefix(20))」）")
+            }
+            r = await paneMediaPage(job, opened, url: "", card: title)
         case .link:
             r = await paneMediaFolded(job, look, more: q.at, url: XiaoLanMediaFind.url(in: job.text) ?? "")
         case .file:
@@ -818,6 +841,12 @@ extension AppModel {
             } else {
                 r = (nil, "跳到了引用的那条，但没找到「\(q.text.prefix(20))」的文件卡片")
             }
+        } else if job.kind == .image {
+            // 211 (measured on the iPad 11-30 01:22–01:24: the quoted picture brought to the chat's middle, tinted orange for
+            // about a second): once its tint is gone, the picture nearest the chat's middle opened as an image's job would
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            let still = await paneMediaChat(job, after: now()) ?? jumped
+            r = await paneMediaImage(quoted, still, near: 0.48)
         } else {
             r = await paneMediaLink(quoted, jumped)
         }
