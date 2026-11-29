@@ -296,6 +296,16 @@ import UIKit
         return prev[y.count] <= most
     }
 
+    /// 211: an alert asking whether to leave an editor (WeCom's 群公告: 「退出本次编辑？ 继续编辑 / 退出」; WeChat's: 「保留此次
+    /// 编辑？ 不保留 / 保留」) — where to leave it keeping nothing; nil: none.
+    static func leaveEditing(_ rows: [[Piece]]) -> CGPoint? {
+        let ps = Array(rows.joined()).filter { Double($0.box.midY) > 0.2 }
+        func at(_ w: String) -> CGPoint? { ps.first { bare($0.text) == w }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) } }
+        if ps.contains(where: { bare($0.text).contains("继续编辑") }) { return at("退出") }
+        if ps.contains(where: { bare($0.text).contains("保留此次编辑") }) { return at("不保留") }
+        return nil
+    }
+
     /// 198 (226): the grey 「你撤回了一条消息」 lines on the window (WeChat's, WeCom's, Traditional too), counted.
     /// 211 (Echo 210 11-30 02:04, the night's test: the recall done — 「你撤回了一条消息 重新编辑」 under the pointer, which had
     /// clicked 撤回 just there — its words covered by the pointer, 「not seen」, the spot clicked once more and 「结果不明」
@@ -799,6 +809,14 @@ extension AppModel {
             guard let l = await paneFind(app, &state) else { return nil }
             if XiaoLanPanes.plusMenu(l.rows) { await paneCloseMenu(l); continue }  // the ＋ menu: closed, none of its rows
             if let c = XiaoLanPanes.cancelButton(l.rows), Double(c.x) > 0.5 { await paneCloseSearch(l.side); continue }  // a search
+            // 211 (Echo 210 11-30 02:17, the night's test: 群公告's 发布 not clicked, the backs on its editor brought 「退出本次
+            // 编辑？ 继续编辑 / 退出」 and stopped there — the next WeCom order 「没有回到会话列表」): an editor's leave alert left
+            // by 退出 (nothing of it published)
+            if let leave = XiaoLanGroups.leaveEditing(l.rows) {
+                DebugLog.write("watch: group: an editor's leave alert up; left without keeping it")
+                _ = await groupStep(l, leave, "退出本次编辑 (退出)", wide: 0.04, tall: 0.01, until: { XiaoLanGroups.leaveEditing($0.rows) == nil })
+                continue
+            }
             if l.view == .list { return l }
             // a chat, a group's page, a picker: its back, 取消 or ✕ at the top left
             guard await paneBackClick(l, app.rawValue) else { return nil }

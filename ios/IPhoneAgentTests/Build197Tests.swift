@@ -483,6 +483,10 @@ import UIKit
         XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("重新编辑", 0.6, 0.75, w: 0.1)]), 2)
         XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("你撤回了一条消息", 0.45, 0.75, w: 0.2), p("重新编辑", 0.6, 0.75, w: 0.1)]), 2)
         XCTAssertNotNil(XiaoLanGroups.recallConfirm([p("取消", 0.3, 0.6), p("撤回", 0.7, 0.6)]))
+        // 211: 群公告's leave alert left by 退出; 退出 alone is no alert
+        XCTAssertEqual(XiaoLanGroups.leaveEditing([p("退出本次编辑？", 0.5, 0.42), p("继续编辑", 0.33, 0.48), p("退出", 0.66, 0.48)])
+            .map { Double($0.x) } ?? 0, 0.66, accuracy: 0.001)
+        XCTAssertNil(XiaoLanGroups.leaveEditing([p("退出", 0.66, 0.48)]))
         XCTAssertNil(XiaoLanGroups.recallConfirm([p("撤回", 0.7, 0.6)]))
     }
 
