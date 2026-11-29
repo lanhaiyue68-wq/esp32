@@ -706,9 +706,9 @@ import UIKit
         }
         XCTAssertTrue(XiaoLanMediaFind.jumpRefused(rows(["不支持跳转外部应用", "该网页请求跳转到外部应用，不支持此操作"])))
         XCTAssertFalse(XiaoLanMediaFind.jumpRefused(rows(["打开抖音看精彩视频"])))
-        XCTAssertTrue(XiaoLanMediaFind.pageLoading(rows(["在看", "问大圆"])), "hardly any words")
-        XCTAssertTrue(XiaoLanMediaFind.pageLoading(rows(["正在加载…"] + (1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
-        XCTAssertFalse(XiaoLanMediaFind.pageLoading(rows((1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
+        XCTAssertTrue(XiaoLanMediaFind.pageStillLoading(rows(["在看", "问大圆"])), "hardly any words")
+        XCTAssertTrue(XiaoLanMediaFind.pageStillLoading(rows(["正在加载…"] + (1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
+        XCTAssertFalse(XiaoLanMediaFind.pageStillLoading(rows((1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
         XCTAssertTrue(XiaoLanMediaFind.goOnDialog(rows(["即将打开公众号“翔哥AI实", "战日记”的内容", "取消", "允许"])))
         XCTAssertFalse(XiaoLanMediaFind.goOnDialog(rows(["关于翔哥", "我是"])))
         XCTAssertFalse(XiaoLanMediaFind.goOnDialog(rows(["一张截图里的字", "取消", "别的字", "允许"])), "the two words anywhere in a picture")

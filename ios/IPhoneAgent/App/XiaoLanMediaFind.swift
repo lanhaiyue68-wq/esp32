@@ -475,8 +475,8 @@ enum XiaoLanMediaFind {
     }
 
     /// 208 (Echo 207 11-29, WeCom: an article looked at while it loaded — a spinner and 「在看」 told for its content): a page
-    /// still loading — a loading word on it, or hardly any words.
-    static func pageLoading(_ rows: [[Piece]]) -> Bool {
+    /// still loading — a loading word on it, or hardly any words. (pageLoading is Safari's: its address bar's own word.)
+    static func pageStillLoading(_ rows: [[Piece]]) -> Bool {
         if rows.joined().contains(where: { p in ["加载中", "正在加载", "loading"].contains { p.text.lowercased().contains($0) } }) { return true }
         return pageText(rows, from: 0.04, most: 500).count < 60
     }

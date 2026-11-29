@@ -967,7 +967,7 @@ extension AppModel {
         // 208 (Echo 207 11-29, WeCom: an article looked at 2.5 s after its click, still loading — its spinner told for
         // its content): a page with hardly any words, or a loading word, looked at again each second, 8 s more at most
         var waited = 0
-        while waited < 8, XiaoLanMediaFind.pageLoading(shown.rows), !XiaoLanMediaFind.jumpRefused(shown.rows),
+        while waited < 8, XiaoLanMediaFind.pageStillLoading(shown.rows), !XiaoLanMediaFind.jumpRefused(shown.rows),
               !XiaoLanMediaFind.linkBlocked(shown.rows), !XiaoLanMediaFind.appOnlyPage(shown.rows),
               XiaoLanMediaFind.pageVideoSpot(shown.rows) == nil {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -975,7 +975,7 @@ extension AppModel {
             if let again = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) { shown = again }
         }
         if waited > 0 {
-            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the page looked at again for \(waited) s while it loaded (\(XiaoLanMediaFind.pageLoading(shown.rows) ? "still few words" : "its words in"))")
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the page looked at again for \(waited) s while it loaded (\(XiaoLanMediaFind.pageStillLoading(shown.rows) ? "still few words" : "its words in"))")
         }
         // 208 (Echo 207 11-29 17:52: 「不支持跳转外部应用」 read and told for Douyin's page; the owner 11-29: 「企微的鏈接點進去
         // 顯示不支持跳轉，你點一下返回他就看到了，一般點進去是有個自動二次跳轉」; walked on the iPad 11-29 22:0x: Douyin's page
