@@ -463,6 +463,15 @@ extension AppModel {
         else { return await fromThumbnail("not opened", look, block) }
         try? await Task.sleep(nanoseconds: 800_000_000)  // the full picture loads
         let shown = await paneLooks(after: now(), side: job.side).first { $0.side == job.side } ?? viewer
+        // 208 (Echo 207 11-29 18:14: a share's bubble clicked for the picture, an article opened with WeChat's 「即将打开
+        // 公众号…」 取消 / 允许 over it, and three backs that never reached the chat): a dialog to go on is no picture's —
+        // cancelled, backed out of, the picture told from the chat
+        if XiaoLanMediaFind.goOnDialog(shown.rows) {
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the click on the picture opened a dialog, no picture (\(String(format: "%.3f, %.3f", block.midX, block.midY))); cancelled, back")
+            await paneMediaCancelSheet(job)
+            await paneMediaBack(job)
+            return await fromThumbnail("opened no picture", look)
+        }
         if let author, XiaoLanMediaFind.channelsPlayer(shown.rows, author: author) {
             return await paneMediaChannels(job, shown, author: author)
         }
@@ -807,6 +816,18 @@ extension AppModel {
         }
         guard let page = opened else { return await paneMediaCopyToSafari(job, chat, piece, url: url) }
         let r = await paneMediaPage(job, page, url: url)
+        // 208: WeCom's browser refused the page's jump: back to the chat, the message copied (WeCom's 「复制」), Safari
+        if r.why == wecomJumpRefused {
+            await paneMediaBack(job)
+            if let again = await paneMediaChat(job, after: now()),
+               let line = XiaoLanMediaFind.linkLine(again.rows, text: job.text, rank: job.rank) {
+                let s = await paneMediaCopyToSafari(job, again, line, url: url)
+                await paneMediaEnsureChat(job)
+                return s
+            }
+            await paneMediaEnsureChat(job)
+            return (nil, "企业微信不支持跳转外部应用，回到聊天后没找到网址（\(url)）")
+        }
         await paneMediaEnsureChat(job)
         return r
     }
@@ -876,8 +897,20 @@ extension AppModel {
     /// Douyin's address there is blue, a link, and opens its page; Kuaishou's is black, plain words, and a click on it
     /// only closes the text: then WeChat's own copy of the message goes to Safari.
     private func paneMediaFolded(_ job: MediaJob, _ chat: PaneLook, more: CGPoint, url: String) async -> (seen: String?, why: String?) {
-        guard await paneTap(more, in: chat.rect, wide: 0.006, tall: 0.005),
-              let opened = await paneLook(job.side, after: now(), tries: 6, until: { !self.isJobChat($0, job) }), !isJobChat(opened, job) else {
+        // 208 (Echo 207 11-29 17:48–17:53, WeChat's Douyin share, 「更多」 at (0.365, 0.786) clicked three times: landed
+        // (0.358, 0.786) it opened; landed 0.007 and 0.008 under it nothing did — the usual landing is within 0.008, and
+        // the words' link is about as tall as their letters): landed within 0.004 up or down; nothing opened, once more
+        var opened: PaneLook?
+        for attempt in 0..<2 where opened == nil {
+            pointer.aimTightly(0.006, 0.004)
+            guard await paneTap(more, in: chat.rect, wide: 0.006, tall: 0.004) else { break }
+            if let l = await paneLook(job.side, after: now(), tries: 6, until: { !self.isJobChat($0, job) }), !isJobChat(l, job) {
+                opened = l
+            } else if attempt == 0 {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): 「更多」 clicked, its full text not open; once more")
+            }
+        }
+        guard let opened else {
             return (nil, "点了「更多」，全文没有打开")
         }
         try? await Task.sleep(nanoseconds: 500_000_000)
@@ -922,6 +955,24 @@ extension AppModel {
         // 192 (N41; user 11-27: 「可能離開微信打開第三方這種…你都要點取消」): that sheet first
         if await paneMediaCancelLeave(job), let again = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) {
             shown = again
+        }
+        // 208 (Echo 207 11-29, WeCom: an article looked at 2.5 s after its click, still loading — its spinner told for
+        // its content): a page with hardly any words, or a loading word, looked at again each second, 8 s more at most
+        var waited = 0
+        while waited < 8, XiaoLanMediaFind.pageLoading(shown.rows), !XiaoLanMediaFind.jumpRefused(shown.rows),
+              !XiaoLanMediaFind.linkBlocked(shown.rows), !XiaoLanMediaFind.appOnlyPage(shown.rows),
+              XiaoLanMediaFind.pageVideoSpot(shown.rows) == nil {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            waited += 1
+            if let again = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) { shown = again }
+        }
+        if waited > 0 {
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the page looked at again for \(waited) s while it loaded (\(XiaoLanMediaFind.pageLoading(shown.rows) ? "still few words" : "its words in"))")
+        }
+        // 208 (Echo 207 11-29 17:52): WeCom's browser refusing Douyin's jump to its app → back, copied, Safari (paneMediaLink)
+        if job.app == .wework, card == nil, XiaoLanMediaFind.jumpRefused(shown.rows) {
+            DebugLog.write("watch: wework: \(job.chat): WeCom's browser would not go on to the app (「不支持跳转外部应用」); the link goes to Safari")
+            return (nil, wecomJumpRefused)
         }
         // 188 (user 11-27: 「出現現在這個畫面就複製下來去瀏覽器看」): WeChat would not open it → Safari
         if job.app == .wechat, card == nil, XiaoLanMediaFind.linkBlocked(shown.rows) {
@@ -1378,3 +1429,6 @@ extension AppModel {
     }
 }
 #endif
+
+/// 208: paneMediaPage's word to paneMediaLink that WeCom's browser refused the page's jump to its app.
+private let wecomJumpRefused = "企业微信不支持跳转外部应用"

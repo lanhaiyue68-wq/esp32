@@ -199,6 +199,14 @@ enum XiaoLanMediaFind {
     static func fileSizeLine(_ text: String) -> Bool {
         let t = text.filter { !$0.isWhitespace }
         return t.range(of: #"^\d+(\.\d+)?[KMG]B?(未下载|已下载|已过期|未下載|已下載)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || misreadSize(t)
+    }
+
+    /// 208 (Echo 207 11-29 17:44, WeChat: a .doc card's 「173KB 未下载」 read 「172Vロ土下歩」 — no size, no state — reported
+    /// as a message of its own, and read right four minutes later and reported again): a card's size line misread — short,
+    /// its digits first, then a letter (K misread) and a few marks.
+    static func misreadSize(_ t: String) -> Bool {
+        t.count <= 10 && t.range(of: #"^\d{2,}(\.\d+)?[A-Za-z][^\d\s]{0,6}$"#, options: .regularExpression) != nil
     }
 
     /// A file card's own words: its name, and at most its size and 「未下载」 (「6原生家庭创伤治愈.docx」, 「伤治愈.docx13K」);
@@ -223,12 +231,14 @@ enum XiaoLanMediaFind {
         let states = ["对方上传中", "上传中", "未下载", "已下载", "下载中", "已过期", "发送中", "上傳中", "未下載", "已下載", "下載中", "已過期"]
         let hadState = states.contains { rest.contains($0) }
         for w in states { rest = rest.replacingOccurrences(of: w, with: "") }
-        let size = rest.range(of: #"\d+(\.\d+)?[KMG]B?"#, options: [.regularExpression, .caseInsensitive]).map { String(rest[$0]) }
-        guard size != nil || hadState else { return nil }
-        if let size { rest = rest.replacingOccurrences(of: size, with: "") }
         rest = rest.replacingOccurrences(of: #"(PDF|DOCX?|XLSX?|PPTX?|TXT|ZIP|RAR)"#, with: "", options: [.regularExpression, .caseInsensitive])
-        guard rest.count <= 1 else { return nil }
-        return size.map { "\(name) \($0)" } ?? name
+        let size = rest.range(of: #"\d+(\.\d+)?[KMG]B?"#, options: [.regularExpression, .caseInsensitive]).map { String(rest[$0]) }
+        // 208: its size misread (「172Vロ土下歩」 for 「173KB未下载」) is the card's all the same
+        guard size != nil || hadState || misreadSize(rest) else { return nil }
+        if let size { rest = rest.replacingOccurrences(of: size, with: "") }
+        guard rest.count <= 1 || misreadSize(rest) else { return nil }
+        // 208: the name alone — a size read right once and wrong the next made two lines of one card
+        return name
     }
 
     /// The newest file card's name; `hint` (the line or preview) picks the card when several show.
@@ -451,6 +461,22 @@ enum XiaoLanMediaFind {
     }
 
     /// WeChat's page for a link it will not open: 「如需浏览，请长按网址复制后使用浏览器访问」 (measured 11-27, a Douyin link).
+    /// 208 (Echo 207 11-29 17:52, WeCom: Douyin's share opened in WeCom's own browser, which showed 「不支持跳转外部应用 /
+    /// 该网页请求跳转到外部应用，不支持此操作」 — 29 characters read and told for the page): WeCom refusing the page's jump.
+    static func jumpRefused(_ rows: [[Piece]]) -> Bool {
+        rows.joined().contains { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            return t.contains("不支持跳转外部应用") || t.contains("请求跳转到外部应用")
+        }
+    }
+
+    /// 208 (Echo 207 11-29, WeCom: an article looked at while it loaded — a spinner and 「在看」 told for its content): a page
+    /// still loading — a loading word on it, or hardly any words.
+    static func pageLoading(_ rows: [[Piece]]) -> Bool {
+        if rows.joined().contains(where: { p in ["加载中", "正在加载", "loading"].contains { p.text.lowercased().contains($0) } }) { return true }
+        return pageText(rows, from: 0.04, most: 500).count < 60
+    }
+
     static func linkBlocked(_ rows: [[Piece]]) -> Bool {
         rows.joined().contains { p in
             let t = p.text.filter { !$0.isWhitespace }
@@ -786,8 +812,20 @@ enum XiaoLanMediaFind {
     /// chat itself went to the model) mostly white and tall, with next to no chat-sized words in it (a link's card, white
     /// too, has its title in them).
     static func isPicture(_ px: WatchOCR.Pixels, _ r: CGRect, pieces: [WatchOCR.Piece]) -> Bool {
+        // 208 (Echo 207 11-29 17:49 and 18:14, WeChat: an image's job clicked a link's card — its cover picture took its
+        // white under half — and a share's bubble; the article they opened was told for the picture; measured on that
+        // chat: the cards' and the share's chat-sized words 0.66–0.77 of their height, the phone screenshot's 0): words
+        // of a chat's size over a quarter of it, and it is a message of words
+        let words = chatWordsShare(pieces, in: r)
+        if words >= 0.25 { return false }
         if bubbleShare(px, r) < 0.5 { return true }
-        return Double(r.height) >= 0.1 && chatWordsShare(pieces, in: r) < 0.1
+        return Double(r.height) >= 0.1 && words < 0.1
+    }
+
+    /// 208: a dialog over the window asking to go on (WeChat's 「即将打开公众号…的内容」 取消 / 允许) — no picture viewer.
+    static func goOnDialog(_ rows: [[Piece]]) -> Bool {
+        let t = rows.joined().map { $0.text.filter { !$0.isWhitespace } }
+        return t.contains { $0.contains("即将打开") } || (t.contains("允许") && t.contains("取消"))
     }
 
     /// The share of a block's height under words of a chat's size (0.013 of the window tall or more; a page's print in
@@ -1061,24 +1099,33 @@ enum XiaoLanMediaFind {
 
     /// The message's extent from `start`: right of the avatar until the chat's grey, down until three rows of it.
     static func block(_ px: WatchOCR.Pixels, from start: Double, bottom: Double) -> CGRect? {
-        let y = start + 0.015
         // 192 (N48/N43, Echo 191 11-27 16:23: on the iPad's WeChat window the avatar ends right at 0.14, so the block
         // began on its edge, 0 wide, and no picture was ever found): past the avatar, then the gap, to the message
-        var x = 0.06
-        while x < 0.3, !isBackground(px.rgb(x, y)) { x += 0.005 }
-        while x < 0.6, isBackground(px.rgb(x, y)) { x += 0.005 }
-        guard x < 0.6 else { return nil }
-        let left = x
-        var right = x, grey = 0
-        while x < 0.86 {
-            if isBackground(px.rgb(x, y)) {
-                grey += 1
-                if grey >= 3 { break }
-            } else {
-                (grey, right) = (0, x)
+        func across(_ y: Double) -> (left: Double, right: Double)? {
+            var x = 0.06
+            while x < 0.3, !isBackground(px.rgb(x, y)) { x += 0.005 }
+            while x < 0.6, isBackground(px.rgb(x, y)) { x += 0.005 }
+            guard x < 0.6 else { return nil }
+            let left = x
+            var right = x, grey = 0
+            while x < 0.86 {
+                if isBackground(px.rgb(x, y)) {
+                    grey += 1
+                    if grey >= 3 { break }
+                } else {
+                    (grey, right) = (0, x)
+                }
+                x += 0.005
             }
-            x += 0.005
+            return (left, right)
         }
+        // 208 (Echo 207 11-29 17:49, WeChat: a phone's screenshot sent, its top a WeChat page's grey — the chat's own grey —
+        // so its row under the avatar's top began 0.1 inside it, 0.105 wide, too narrow for a picture; a card was clicked
+        // for it): its edges across two rows, the widest
+        guard let a = across(start + 0.015) else { return nil }
+        let b = start + 0.035 < bottom ? across(start + 0.035) : nil
+        let left = min(a.left, b?.left ?? a.left), right = max(a.right, b?.right ?? a.right)
+        var grey = 0
         let mid = (left + right) / 2
         var yy = start, filled = start
         grey = 0
@@ -1544,6 +1591,16 @@ enum XiaoLanMediaFind {
 
     /// 189 (N32): a link's address as compared: lowercased, no scheme, no 「www.」, letters and digits only; nil when
     /// the line holds no address.
+    /// 208 (Echo 207 11-29 17:48–17:53, WeChat: one Douyin share, folded — no address showing — read 「…现在多」, 「…现在.更乡」
+    /// and 「…现在.更多」, each taken for a link not read before, opened and reported, three times): a link with no address
+    /// read is known by its words before the fold.
+    static func foldKey(_ line: String) -> String? {
+        var t = line.replacingOccurrences(of: "[链接]", with: "").filter { !$0.isWhitespace }
+        for tail in ["更多", "更乡", "多"] where t.hasSuffix(tail) { t.removeLast(tail.count); break }
+        let key = t.filter { $0.isLetter || $0.isNumber }
+        return key.count >= 10 ? "fold" + String(key.prefix(30)) : nil
+    }
+
     static func linkKey(_ line: String) -> String? {
         guard var u = url(in: line)?.lowercased() else { return nil }
         for head in ["https://", "http://", "www."] where u.hasPrefix(head) { u.removeFirst(head.count) }

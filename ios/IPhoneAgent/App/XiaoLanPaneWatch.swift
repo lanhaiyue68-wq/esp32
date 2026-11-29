@@ -1566,7 +1566,8 @@ extension AppModel {
             // link of this chat read in the last 30 minutes, give or take two letters, is not opened again
             // 202 (Echo 201 11-28 21:15: a 公众号 card read again 13 minutes on, reported twice): a card by its title too
             if kind == .link, let key = XiaoLanMediaFind.linkKey(m.text)
-                ?? XiaoLanMediaFind.cardTitle(m.text).map({ "card" + XiaoLanGroups.bare($0) }) {
+                ?? XiaoLanMediaFind.cardTitle(m.text).map({ "card" + XiaoLanGroups.bare($0) })
+                ?? XiaoLanMediaFind.foldKey(m.text) {  // 208
                 let chatKey = "\(app.rawValue)|\(name)"
                 let recent = (state.linksSeen[chatKey] ?? []).filter { t - $0.at < 1800 }
                 if recent.contains(where: { XiaoLanMediaFind.sameLink($0.key, key) }) {

@@ -966,9 +966,21 @@ extension AppModel {
         // 205 (Echo 204 11-29 14:56, WeCom: 「未设置群名」 clicked 0.006 under its middle — within ±0.012 — took no click,
         // twice, and the new group was dissolved; the clicks that opened it, 11-28 and 11-29, were within 0.004): WeCom's
         // name is clicked within ±0.005 of its middle
-        if app == .wework { pointer.aimTightly(0.008, 0.004) }  // 205: the landing itself held within 0.004 down (Pointer.tightHalf)
-        guard let page = await groupStep(info, at, "the name's page", wide: 0.2, tall: app == .wework ? 0.005 : 0.012,
-                                         until: { XiaoLanGroups.find($0.rows, titles, band: 0...0.2) != nil }) else {
+        // 207 (Echo 205–207 11-29, WeCom's new group, every click on 「未设置群名」 logged: seen at 0.095–0.100 of the screen
+        // its page opened, five of five; at 0.105–0.106 nothing, four of four — the words' middle 0.099; 207's ±0.004 about
+        // the middle never settled, the corrections going round it): its upper half aimed at (0.006 over the middle),
+        // landing within 0.006; nothing opened, higher still once more
+        var page: PaneLook?
+        let opened: (PaneLook) -> Bool = { XiaoLanGroups.find($0.rows, titles, band: 0...0.2) != nil }
+        if app == .wework {
+            for (lift, note) in [(0.007, "the name's page"), (0.014, "the name's page (higher)")] where page == nil {
+                pointer.aimTightly(0.008, 0.006)
+                page = await groupStep(info, CGPoint(x: at.x, y: at.y - lift), note, wide: 0.2, tall: 0.006, until: opened)
+            }
+        } else {
+            page = await groupStep(info, at, "the name's page", wide: 0.2, tall: 0.012, until: opened)
+        }
+        guard let page else {
             return (nil, "群名的修改页没有打开")
         }
         try? await Task.sleep(nanoseconds: 400_000_000)
@@ -1565,6 +1577,20 @@ extension AppModel {
         if card.map({ XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) == nil }) ?? true {
             await feed.settled(quiet: 0.6, least: 1.0, most: 3.0)
             card = await paneLook(sent.side, after: now(), tries: 4) { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }
+        }
+        // 207 (Echo 207 11-29 18:34, WeCom: the file sent, its card in view, and ten looks at its side read no
+        // card — the second time in three runs): every window looked at, and what was read said when none shows it
+        if card.map({ XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) == nil }) ?? true {
+            let all = await paneLooks(after: now())
+            if let any = all.first(where: { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }) {
+                DebugLog.write("watch: \(app.rawValue): 「\(name)」 found on side \(any.side), not \(sent.side)")
+                card = any
+            } else {
+                for l in all {
+                    let low = l.rows.joined().filter { Double($0.box.midY) > 0.4 }.map(\.text).joined(separator: " | ")
+                    DebugLog.write("watch: \(app.rawValue): no 「\(stem)」 on side \(l.side) \(l.rect): \(low.prefix(240))")
+                }
+            }
         }
         guard let card, XiaoLanGroups.find(card.rows, [stem], band: 0.1...0.95) != nil else {
             return (false, OrderOutcome.unknownMark + "选了文件，但聊天里没看到「\(name)」")

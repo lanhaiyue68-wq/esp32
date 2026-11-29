@@ -1585,12 +1585,16 @@ import Foundation
             if curve {
                 let far = max(1, Int((min(max(room, 0.02), most) * Double(span.w)).rounded()))
                 let by = (x: rightward ? far : -far, y: 0)
-                // 206 (Echo 206 11-29 18:10: 「pointer position lost; nothing dragged」 — the pointer was seen on the spot, its
-                // place not kept): from where it was just seen, the spot aimed at
-                let from = pos ?? (dx(x), dy(y))
-                guard let stroke = PadCurve.stroke(from: (x: from.0, y: from.1), by: by, span: (w: span.w, h: span.h)) else {
-                    throw DeviceError(message: "the drag would leave the screen; nothing dragged")
+                // 206 (Echo 206 11-29 18:10: 「pointer position lost; nothing dragged」); 207 (Echo 207 18:35: the place kept
+                // after the aim made the drag's end fall off the screen, 「the drag would leave the screen」): from the spot
+                // the pointer was just seen on — the one aimed at; a curve that cannot be fitted there goes as a curve all
+                // the same (PadCurve.strokeAnywhere: its bow its own, its place not needed)
+                let from = (dx(x), dy(y))
+                guard let stroke = PadCurve.stroke(from: (x: from.0, y: from.1), by: by, span: (w: span.w, h: span.h))
+                        ?? PadCurve.strokeAnywhere(by: by, span: (w: span.w, h: span.h)) else {
+                    throw DeviceError(message: "no drag to make")
                 }
+                log(String(format: "panel drag from (%.3f, %.3f) by %ld units, a curve", x, y, by.x))
                 try await device.send("press")
                 do { try await device.send(stroke) } catch {
                     pos = nil
@@ -1649,6 +1653,12 @@ import Foundation
     /// 143's single sentences: all 16 swipes still went to the corner, for a list is scrolled from the margin (AgentLoop's
     /// safeSwipe: x 40) and the margin counted as an edge. Up and down at a side margin is no edge gesture (the back
     /// gesture goes sideways): only sideways swipes keep away from the sides.
+    /// 208: an iPad drag that starts inside the screen (not a system edge gesture, not a drawing, not the quick flick)
+    /// is pressed only once the pointer is seen on its start.
+    static func seenBeforeDrag(_ start: CGPoint, drawing: Bool, quick: Bool, pad: Bool) -> Bool {
+        pad && !drawing && !quick && (0.04...0.96).contains(Double(start.x)) && (0.04...0.96).contains(Double(start.y))
+    }
+
     static func swipeHops(from a: CGPoint, to b: CGPoint) -> Bool {
         let xs: ClosedRange<Double> = abs(Double(b.x - a.x)) < 0.1 ? 0.03...0.97 : 0.08...0.92
         return [a, b].allSatisfy { xs.contains(Double($0.x)) && (0.12...0.9).contains(Double($0.y)) }
@@ -1681,7 +1691,21 @@ import Foundation
         // after it too. A swipe inside the screen starts straight from where the pointer rests (its start needs no
         // aim: a list moves wherever it is pressed).
         let start = CGPoint(x: Double(points[0].x), y: Double(points[0].y))
-        if !drawing, hold || quick, Self.swipeHops(from: start, to: points[points.count - 1]), !viaBorders(start.x, start.y),
+        if Self.seenBeforeDrag(start, drawing: drawing, quick: quick, pad: CommandChannel.onPad()) {
+            // 208 (Echo 207 11-29 20:2x, a long article read by 24 drags, each started at the estimate alone: the thumb's
+            // bow and the estimate's error added up till the pointer sat on the screen's left edge, and the last drags
+            // pressed on WeChat's window corner and made the window smaller; the owner: 「記住這個錯誤」): on the iPad
+            // a drag inside the screen is pressed only where the pointer is seen on its start — aimed at, every time;
+            // not seen there, nothing is dragged
+            try await point(start.x, start.y, aim: true, rehome: startFromHome)
+            guard aimSaw else {
+                pos = nil
+                throw DeviceError(message: "the pointer was not seen on the drag's start; nothing dragged")
+            }
+            pos = (dx(Double(start.x)), dy(Double(start.y)))
+            lastClick = nil
+            log(String(format: "drag from (%.3f, %.3f): the pointer seen there first", start.x, start.y))
+        } else if !drawing, hold || quick, Self.swipeHops(from: start, to: points[points.count - 1]), !viaBorders(start.x, start.y),
            let last = lastClick, let p = pos, hops < Self.swipeHopLimit(startY: Double(start.y)),
            Self.canHop(last, units: p, link: device.links, at: Date().timeIntervalSince1970) {
             let (ux, uy) = hopUnits(from: last, to: start.x, start.y, units: p)

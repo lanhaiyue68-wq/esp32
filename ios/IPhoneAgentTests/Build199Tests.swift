@@ -580,9 +580,21 @@ import UIKit
     /// stay words.
     func testFileCardLineTheSameAsItComes() {
         let F = XiaoLanMediaFind.self
-        XCTAssertEqual(F.fileCardLine("神撩术（简单版）.pdfPDF2MB对方上传中"), "神撩术（简单版）.pdf 2MB")
-        XCTAssertEqual(F.fileCardLine("神撩术（简单版）.pdf2MB未下载"), "神撩术（简单版）.pdf 2MB")
-        XCTAssertEqual(F.fileCardLine("6原生家庭创伤治愈.docx 12KB未下载"), "6原生家庭创伤治愈.docx 12KB")
+        XCTAssertEqual(F.fileCardLine("神撩术（简单版）.pdfPDF2MB对方上传中"), "神撩术（简单版）.pdf")
+        XCTAssertEqual(F.fileCardLine("神撩术（简单版）.pdf2MB未下载"), "神撩术（简单版）.pdf")
+        XCTAssertEqual(F.fileCardLine("6原生家庭创伤治愈.docx 12KB未下载"), "6原生家庭创伤治愈.docx")
+        // 208: a folded share with no address known by its words, however its fold is read
+        let k1 = F.foldKey("8.99复制打开抖音，看看【静子的作品】现在多"), k2 = F.foldKey("8.99复制打开抖音，看看【静静子的作品】现在.更乡")
+        let k3 = F.foldKey("8.99复制打开抖音，看看【静静子的作品】现在.更多")
+        XCTAssertNotNil(k1)
+        XCTAssertTrue(F.sameLink(k1!, k2!) && F.sameLink(k2!, k3!))
+        XCTAssertFalse(F.sameLink(k1!, F.foldKey("3.00复制打开抖音，看看【李富饶求关注作品】冬天了送条红围脖")!))
+        // 208: a size misread, and a name wrapped over two lines
+        XCTAssertEqual(F.fileCardLine("全新樱花树热水器(1).doc172Vロ土下歩"), "全新樱花树热水器(1).doc")
+        XCTAssertEqual(F.fileCardLine("全新樱花树热水器(1).doc173KB未下载"), "全新樱花树热水器(1).doc")
+        XCTAssertTrue(F.fileSizeLine("172Vロ土下歩"))
+        XCTAssertFalse(F.fileSizeLine("2026年就要来了"))
+        XCTAssertFalse(F.fileSizeLine("12点见"))
         XCTAssertNil(F.fileCardLine("看看a.pdf"), "no size or state: someone's words")
         XCTAssertNil(F.fileCardLine("【模拟服务器】收到：6原生家庭创伤治愈.docx13K"))
     }
@@ -667,5 +679,56 @@ import UIKit
         let fixed = XiaoLanPanes.dragEnds(CGPoint(x: 0.85, y: 0.5), CGPoint(x: 0.15, y: 0.5), random: { $0.upperBound })
         XCTAssertEqual(Double(fixed.a.x), 0.91, accuracy: 0.0001)
         XCTAssertEqual(Double(fixed.b.x), 0.154, accuracy: 0.0001, "0.91 − 0.7 × 1.08")
+    }
+
+    /// 208 (Echo 207 11-29: a long article read by drags at the estimate alone, the pointer drifting to the screen's
+    /// edge and a window made smaller): an iPad drag inside the screen starts only where the pointer is seen.
+    func testSeenBeforeDrag() {
+        XCTAssertTrue(Pointer.seenBeforeDrag(CGPoint(x: 0.3, y: 0.6), drawing: false, quick: false, pad: true))
+        XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.98, y: 0.5), drawing: false, quick: false, pad: true), "an edge gesture")
+        XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.5, y: 0.99), drawing: false, quick: false, pad: true), "home")
+        XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.3, y: 0.6), drawing: true, quick: false, pad: true), "a drawing")
+        XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.3, y: 0.6), drawing: false, quick: true, pad: true), "the quick flick")
+        XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.3, y: 0.6), drawing: false, quick: false, pad: false), "the phone")
+    }
+
+    /// 208: WeCom refusing a page's jump; a page still loading; WeChat's dialog to go on.
+    func testJumpRefusedLoadingAndDialog() {
+        func rows(_ ts: [String]) -> [[CandidatePicker.Piece]] {
+            ts.enumerated().map { i, t in [CandidatePicker.Piece(text: t, box: CGRect(x: 0.1, y: 0.2 + Double(i) * 0.04, width: 0.6, height: 0.02))] }
+        }
+        XCTAssertTrue(XiaoLanMediaFind.jumpRefused(rows(["不支持跳转外部应用", "该网页请求跳转到外部应用，不支持此操作"])))
+        XCTAssertFalse(XiaoLanMediaFind.jumpRefused(rows(["打开抖音看精彩视频"])))
+        XCTAssertTrue(XiaoLanMediaFind.pageLoading(rows(["在看", "问大圆"])), "hardly any words")
+        XCTAssertTrue(XiaoLanMediaFind.pageLoading(rows(["正在加载…"] + (1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
+        XCTAssertFalse(XiaoLanMediaFind.pageLoading(rows((1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
+        XCTAssertTrue(XiaoLanMediaFind.goOnDialog(rows(["即将打开公众号“翔哥AI实", "战日记”的内容", "取消", "允许"])))
+        XCTAssertFalse(XiaoLanMediaFind.goOnDialog(rows(["关于翔哥", "我是"])))
+    }
+
+    /// 208 (Echo 207 11-29 17:49, WeChat: a phone's screenshot with a grey top found 0.1 inside it, too narrow, and a card
+    /// clicked for it): a block's edges across two rows; chat-sized words over a quarter of a block, and it is no picture.
+    func testBlockEdgesAndWordsNoPicture() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 800), format: format).image { ctx in
+            UIColor(white: 237 / 255, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 800))
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 6, y: 200, width: 44, height: 40))  // their avatar
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 70, y: 200, width: 180, height: 200))  // the picture
+            UIColor(white: 237 / 255, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 70, y: 200, width: 60, height: 18))  // its top-left as grey as the chat
+        }
+        let px = try XCTUnwrap(image.jpegData(compressionQuality: 0.9).flatMap { WatchOCR.Pixels($0) })
+        let r = try XCTUnwrap(XiaoLanMediaFind.block(px, from: 0.25, bottom: 0.93))
+        XCTAssertEqual(Double(r.minX), 0.175, accuracy: 0.011, "its left edge, not 0.325 inside it")
+        XCTAssertGreaterThan(Double(r.width), 0.4)
+        XCTAssertTrue(XiaoLanMediaFind.isPicture(px, r, pieces: []))
+        let words = (0..<4).map { i in
+            WatchOCR.Piece(text: "他只用了Codex", box: CGRect(x: 0.2, y: 0.27 + Double(i) * 0.04, width: 0.3, height: 0.022), kind: .other)
+        }
+        XCTAssertFalse(XiaoLanMediaFind.isPicture(px, r, pieces: words), "a card's words")
     }
 }
