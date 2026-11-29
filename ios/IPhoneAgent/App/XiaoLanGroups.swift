@@ -35,6 +35,17 @@ import UIKit
             .map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }
 
+    /// 210 (Echo 209 11-30 23:04, WeCom: the docx sent, its card in the chat read 「EChoTest218.docx」, and 「EchoTest218」
+    /// not found in it — 「结果不明」, though it had gone): a file's name in the rows, whatever case its letters were read in.
+    static func findFile(_ rows: [[Piece]], _ stem: String, band: ClosedRange<Double> = 0...1) -> CGPoint? {
+        let want = bare(stem).lowercased()
+        guard !want.isEmpty else { return nil }
+        return rows.joined()
+            .filter { band.contains(Double($0.box.midY)) && bare($0.text).lowercased().contains(want) }
+            .min { $0.box.midY < $1.box.midY }
+            .map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
+
     /// Where 小藍's bar or a keyboard starts (1: none): nothing at or under it is the page's.
     /// 198 (218): a file's name without its extension, bare (the picker's grid shows 「EchoTest218」 for 「EchoTest218.pdf」).
     static func fileStem(_ name: String) -> String {
@@ -1470,8 +1481,12 @@ extension AppModel {
         // itself down), the field looked for once more when not found
         chat = await groupSettled(chat)
         for attempt in 0..<2 {
-            let keyboard = XiaoLanPanes.keyboardTop(chat.rows) != nil || keyboardBridge.onScreen()
+            var keyboard = XiaoLanPanes.keyboardTop(chat.rows) != nil || keyboardBridge.onScreen()
                 || CandidatePicker.ourKeyboardShown(rows: chat.rows)
+            // 210 (Echo 209 11-30 22:58: 小藍's keyboard left up across the screen's foot — under the window, none of the
+            // chat's rows — and 「没找到输入栏」 2.5 s in, while the watch's own check, which looks at the whole screen
+            // (paneMediaKeyboardDown), found it 30 s on): the whole screen looked at too
+            if !keyboard, let frame = feed.frame { keyboard = await CandidatePicker.keyboardUpOffMain(in: frame) }
             if keyboard {
                 if !keyboardBridge.onScreen(), !CandidatePicker.ourKeyboardShown(rows: chat.rows) { _ = await showLanAgentKeyboard() }
                 _ = await keyboardBridge.type("", enter: false, within: 2, dismiss: true)
@@ -1581,19 +1596,19 @@ extension AppModel {
             }
             sent = s
         }
-        var card = await paneLook(sent.side, after: now(), tries: 6) { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }
+        var card = await paneLook(sent.side, after: now(), tries: 6) { XiaoLanGroups.findFile($0.rows, stem, band: 0.1...0.95) != nil }
         // 205 (Echo 205 11-29 17:39, WeCom: the file went out at the icon's click, its card in the chat a moment later,
         // but the six looks were taken as the picker slid away and read no card — 「结果不明」): not seen, the window
         // looked at again once it has stopped
-        if card.map({ XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) == nil }) ?? true {
+        if card.map({ XiaoLanGroups.findFile($0.rows, stem, band: 0.1...0.95) == nil }) ?? true {
             await feed.settled(quiet: 0.6, least: 1.0, most: 3.0)
-            card = await paneLook(sent.side, after: now(), tries: 4) { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }
+            card = await paneLook(sent.side, after: now(), tries: 4) { XiaoLanGroups.findFile($0.rows, stem, band: 0.1...0.95) != nil }
         }
         // 207 (Echo 207 11-29 18:34, WeCom: the file sent, its card in view, and ten looks at its side read no
         // card — the second time in three runs): every window looked at, and what was read said when none shows it
-        if card.map({ XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) == nil }) ?? true {
+        if card.map({ XiaoLanGroups.findFile($0.rows, stem, band: 0.1...0.95) == nil }) ?? true {
             let all = await paneLooks(after: now())
-            if let other = all.first(where: { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }) {
+            if let other = all.first(where: { XiaoLanGroups.findFile($0.rows, stem, band: 0.1...0.95) != nil }) {
                 DebugLog.write("watch: \(app.rawValue): 「\(name)」 found on side \(other.side), not \(sent.side)")
                 card = other
             } else {
@@ -1603,7 +1618,7 @@ extension AppModel {
                 }
             }
         }
-        guard let card, XiaoLanGroups.find(card.rows, [stem], band: 0.1...0.95) != nil else {
+        guard let card, XiaoLanGroups.findFile(card.rows, stem, band: 0.1...0.95) != nil else {
             return (false, OrderOutcome.unknownMark + "选了文件，但聊天里没看到「\(name)」")
         }
         DebugLog.write("watch: \(app.rawValue): \(order.chat): 「\(name)」 sent")

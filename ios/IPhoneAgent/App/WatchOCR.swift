@@ -166,7 +166,7 @@ enum WatchOCR {
     /// place at the window's top, was taken for a banner: the back waited 5 s and WeCom's order with it, 25.5 s): a line
     /// on a bubble of mine (green, WeCom's blue) is no banner's, with the window's picture at hand.
     static func bannerPiece(_ pieces: [CandidatePicker.Piece], px: Pixels? = nil) -> CandidatePicker.Piece? {
-        pieces.first { p in
+        let messageLine = pieces.first { p in
             if let px, kind(p.box, px) == .mine { return false }
             return (0.03...0.14).contains(Double(p.box.midY)) && Double(p.box.minX) < 0.3 && p.text.count >= 4
                 && (p.text.contains(":") || p.text.contains("："))
@@ -175,6 +175,14 @@ enum WatchOCR {
                     !(t.box == p.box && t.text == p.text) && (0.012...0.05).contains(Double(p.box.midY - t.box.midY))
                         && abs(Double(t.box.minX - p.box.minX)) <= 0.04
                 }
+        }
+        if let messageLine { return messageLine }
+        // 210 (Echo 209 11-30 23:14, WeCom: Echo's own notification down over the window's top — 「…去。请看一下这个聊天，
+        // 需要的话 / 手动回复。」, no colon — its words read as the chat's title, and a chat 「去。请看一下这个聊天，需要话」
+        // made up and reported): a banner's own time, 「现在」 or 「刚刚」, by the window's top right
+        return pieces.first { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            return ["现在", "現在", "刚刚", "剛剛"].contains(t) && (0.01...0.13).contains(Double(p.box.midY)) && Double(p.box.minX) > 0.7
         }
     }
     /// 188 (B45): under a banner the window is still read, its top (the banner's band) left out: the new lines are at

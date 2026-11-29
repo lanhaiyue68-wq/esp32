@@ -472,6 +472,12 @@ enum XiaoLanMediaFind {
     /// WeChat's page for a link it will not open: 「如需浏览，请长按网址复制后使用浏览器访问」 (measured 11-27, a Douyin link).
     /// 208 (Echo 207 11-29 17:52, WeCom: Douyin's share opened in WeCom's own browser, which showed 「不支持跳转外部应用 /
     /// 该网页请求跳转到外部应用，不支持此操作」 — 29 characters read and told for the page): WeCom refusing the page's jump.
+    /// 210: an address of an app's share — its page jumps on to the app (WeCom refuses it: 「不支持跳转外部应用」).
+    static func appShareLink(_ url: String) -> Bool {
+        let u = url.lowercased()
+        return ["douyin.com", "iesdouyin", "kuaishou", "chenzhongtech", "xhslink", "xiaohongshu", "weibo", "bilibili", "b23.tv"].contains { u.contains($0) }
+    }
+
     static func jumpRefused(_ rows: [[Piece]]) -> Bool {
         rows.joined().contains { p in
             let t = p.text.filter { !$0.isWhitespace }
@@ -789,12 +795,12 @@ enum XiaoLanMediaFind {
     /// A message beside someone's avatar (the window's left strip) that is a block of picture rather than a bubble of
     /// words: at least 0.12 wide and 0.06 tall, under half of it a bubble's plain colour (white, WeChat's green, WeCom's
     /// blue). Its top is level with the avatar's, under the sender's name in a group.
-    static func pictureBlocks(_ px: WatchOCR.Pixels, pieces: [WatchOCR.Piece], top: Double, bottom: Double) -> [CGRect] {
+    static func pictureBlocks(_ px: WatchOCR.Pixels, pieces: [WatchOCR.Piece], top: Double, bottom: Double, lenient: Bool = false) -> [CGRect] {
         var blocks: [CGRect] = []
         func consider(_ start: Double, cut: Bool) {
             guard let r = block(px, from: start, bottom: bottom), r.width >= 0.12, r.height >= 0.06,
                   !cut || (Double(r.minX) < 0.25 && Double(r.maxX) < 0.78),
-                  isPicture(px, r, pieces: pieces), !blocks.contains(where: { $0.intersects(r) }) else { return }
+                  isPicture(px, r, pieces: pieces, lenient: lenient), !blocks.contains(where: { $0.intersects(r) }) else { return }
             blocks.append(r)
         }
         // 192 (N43, Echo 191 11-27 15:45: the 视频号 card at the window's top, its avatar scrolled off, was never found):
@@ -820,7 +826,9 @@ enum XiaoLanMediaFind {
     /// 11-27 16:23: a photo of a white form — a portrait, a barcode, small print — taken for a white bubble, so the
     /// chat itself went to the model) mostly white and tall, with next to no chat-sized words in it (a link's card, white
     /// too, has its title in them).
-    static func isPicture(_ px: WatchOCR.Pixels, _ r: CGRect, pieces: [WatchOCR.Piece]) -> Bool {
+    /// 210 `lenient` (an image's job, its line already 「[图片]」): only a message of words is none — a white picture full of
+    /// print (WeCom 11-30 23:14: a phone's product list, 0.58 white, its names chat-sized) is one all the same.
+    static func isPicture(_ px: WatchOCR.Pixels, _ r: CGRect, pieces: [WatchOCR.Piece], lenient: Bool = false) -> Bool {
         // 208 (Echo 207 11-29 17:49 and 18:14, WeChat: an image's job clicked a link's card — its cover picture took its
         // white under half — and a share's bubble; the article they opened was told for the picture; measured on that
         // chat: the cards' and the share's chat-sized words 0.66–0.77 of their height, the phone screenshot's 0): words
@@ -831,6 +839,7 @@ enum XiaoLanMediaFind {
         // the block (chatWordsShare), and only words on a bubble's own colour (a card's, a share's) make it a message —
         // a poster's big letters sit on its picture
         if chatWordsShare(pieces.filter { $0.kind == .theirs || $0.kind == .mine }, in: r) >= 0.25 { return false }
+        if lenient { return true }  // 210
         if bubbleShare(px, r) < 0.5 { return true }
         return Double(r.height) >= 0.1 && chatWordsShare(pieces, in: r) < 0.1
     }
@@ -838,12 +847,12 @@ enum XiaoLanMediaFind {
     /// 208 review (Echo 207 11-29 17:49: the image's job took the video's thumbnail over it — the lowest 「picture」 in
     /// view, the phone's screenshot not found — and the video's frame was told for the image): the pictures an image's
     /// job may open — pictureBlocks without the videos' thumbnails (their length on them, as the chat's lines tell them).
-    static func photoBlocks(_ px: WatchOCR.Pixels, pieces: [WatchOCR.Piece], top: Double, bottom: Double) -> [CGRect] {
+    static func photoBlocks(_ px: WatchOCR.Pixels, pieces: [WatchOCR.Piece], top: Double, bottom: Double, lenient: Bool = false) -> [CGRect] {
         let lengths = pieces.filter { p in
             guard let s = clockSeconds(p.text), s > 0 else { return false }
             return abs(Double(p.box.midX) - 0.5) > 0.06 && Double(p.box.height) < 0.016
         }.map(\.box)
-        return pictureBlocks(px, pieces: pieces, top: top, bottom: bottom).filter { b in
+        return pictureBlocks(px, pieces: pieces, top: top, bottom: bottom, lenient: lenient).filter { b in
             !lengths.contains { v in b.insetBy(dx: -0.02, dy: -0.02).contains(CGPoint(x: v.midX, y: v.midY)) }
         }
     }

@@ -749,6 +749,17 @@ import UIKit
         let lines = WatchOCR.lines(card, title: "蓝海乐").lines
         XCTAssertEqual(lines.map(\.text), ["全新行车记录仪.docx"])
         XCTAssertTrue(XiaoLanMediaFind.fileIconLetters("W"))
+        XCTAssertTrue(XiaoLanMediaFind.appShareLink("https://v.douyin.com/M5h32iiTJ9"))
+        XCTAssertFalse(XiaoLanMediaFind.appShareLink("https://mp.weixin.qq.com/s/abc"))
+        // 210: a banner with no colon — Echo's own, a private chat's — known by its own 「现在」 at the window's top right
+        let banner = [CandidatePicker.Piece(text: "去。请看一下这个聊天，需要的话", box: CGRect(x: 0.05, y: 0.02, width: 0.6, height: 0.02)),
+                      CandidatePicker.Piece(text: "现在", box: CGRect(x: 0.86, y: 0.015, width: 0.06, height: 0.015))]
+        XCTAssertTrue(WatchOCR.bannerShown(banner))
+        XCTAssertFalse(WatchOCR.bannerShown([CandidatePicker.Piece(text: "现在", box: CGRect(x: 0.45, y: 0.3, width: 0.06, height: 0.015))]), "a chat's own time line")
+        // 210: a sent file's card found whatever case its name was read in (WeCom read 「EChoTest218.docx」)
+        let sent = [[CandidatePicker.Piece(text: "EChoTest218.docx", box: CGRect(x: 0.6, y: 0.5, width: 0.2, height: 0.02))]]
+        XCTAssertNotNil(XiaoLanGroups.findFile(sent, "EchoTest218", band: 0.1...0.95))
+        XCTAssertNil(XiaoLanGroups.find(sent, ["EchoTest218"], band: 0.1...0.95), "as before: by its letters' case")
         XCTAssertFalse(XiaoLanMediaFind.fileIconLetters("Wow"))
     }
 
@@ -840,6 +851,7 @@ import UIKit
         let strip = CGRect(x: 0.175, y: 0.25, width: 0.125, height: 0.25)
         XCTAssertGreaterThan(XiaoLanMediaFind.chatWordsShare(lines(.theirs, x: 0.195, w: 0.55), in: strip), 0.3)
         XCTAssertFalse(XiaoLanMediaFind.isPicture(px, strip, pieces: lines(.theirs, x: 0.195, w: 0.55)))
+        XCTAssertFalse(XiaoLanMediaFind.isPicture(px, strip, pieces: lines(.theirs, x: 0.195, w: 0.55), lenient: true), "a card leniently too")
         // a video's thumbnail (its length on it) is a picture block, and none an image's job may open
         let length = WatchOCR.Piece(text: "0:06", box: CGRect(x: 0.55, y: 0.45, width: 0.06, height: 0.012), kind: .other)
         XCTAssertEqual(XiaoLanMediaFind.pictureBlocks(px, pieces: [length], top: 0.09, bottom: 0.93).count, 1)

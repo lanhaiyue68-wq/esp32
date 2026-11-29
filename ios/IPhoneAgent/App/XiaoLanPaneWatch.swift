@@ -833,11 +833,24 @@ extension AppModel {
             }
             guard await paneTap(hit.at, in: look.rect, tall: Self.rowTall) else { return }
             // 193 (N58): a title that only says 「对方正在输入…」 is the chat clicked
-            let opened = await paneLook(look.side, after: now()) { l in
+            var opened = await paneLook(look.side, after: now()) { l in
                 if case .chat(let t) = l.view {
                     return WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: hit.name) || XiaoLanPanes.typingTitle(t)
                 }
                 return false
+            }
+            // 210 (Echo 209 11-30 23:14, WeCom: a banner over the window's top as the chat opened — its words read as the
+            // title, a chat 「去。请看一下这个聊天，需要话」 made up, read and reported): waited out, 5 s at most, looked at again
+            if let o = opened, WatchOCR.bannerShown(Array(o.rows.joined()), px: WatchOCR.Pixels(o.crop)) {
+                DebugLog.write("watch: \(app.rawValue): \(hit.name): a banner over the window's top as it opened; looked at again once it goes")
+                var waited = 0.0
+                while waited < 5 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    waited += 0.5
+                    guard let l = await paneLooks(side: look.side).first(where: { $0.side == look.side }) else { break }
+                    opened = l
+                    if !WatchOCR.bannerShown(Array(l.rows.joined()), px: WatchOCR.Pixels(l.crop)) { break }
+                }
             }
             guard let chat = opened, case .chat(let shownTitle) = chat.view else {
                 DebugLog.write("watch: \(app.rawValue): \(hit.name) did not open (title not seen)")
