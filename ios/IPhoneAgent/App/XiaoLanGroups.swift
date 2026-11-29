@@ -1820,12 +1820,14 @@ extension AppModel {
                 }) else {
                     // neither a picture's viewer nor a post's page (a video playing, a link's page): back, kept as seen
                     if let here = await paneLooks(side: album.side).first(where: { $0.side == album.side }),
-                       XiaoLanGroups.posts(here.rows, nil).isEmpty { _ = await paneBackClick(here, "wechat") }
+                       XiaoLanGroups.posts(here.rows, nil).isEmpty { _ = await followBack(here) }
                     entries.append(["fp": XiaoLanOrders.fingerprint(friend + "\n" + p.date + "\n" + p.text), "text": p.text,
                                     "summary": p.picture == nil ? "打不开（\(p.date)）" : "视频或打不开的图片（\(p.date)）",
                                     "time": p.date, "locateText": p.text.isEmpty ? p.date : p.text, "isVideo": p.picture != nil,
                                     "isLink": false, "imageCount": 0, "imageUrls": [String]()])
-                    if let back = await paneLook(album.side, after: now(), tries: 5, until: { !XiaoLanGroups.posts($0.rows, nil).isEmpty }) { album = back }
+                    guard let back = await paneLook(album.side, after: now(), tries: 5, until: { !XiaoLanGroups.posts($0.rows, nil).isEmpty }),
+                          !XiaoLanGroups.posts(back.rows, nil).isEmpty else { why = "没回到朋友圈，停下"; break screensLoop }  // 211
+                    album = back
                     continue
                 }
                 var text = p.text, time = p.date, count = 0, urls: [String] = []
@@ -1838,7 +1840,7 @@ extension AppModel {
                     shots += 1
                 } else if let d = XiaoLanGroups.postDetail(open.rows, friend: friend) {
                     (text, time) = (d.text.isEmpty ? text : d.text, d.time)
-                    _ = await paneBackClick(open, "wechat")
+                    _ = await followBack(open)  // 211
                 }
                 let key = XiaoLanOrders.fingerprint(friend + "\n" + time + "\n" + text)
                 if newest.count < 3 { newest.append(key) }
@@ -1853,7 +1855,10 @@ extension AppModel {
                                         "imageCount": count, "imageUrls": urls]
                 if count > 0 { e["imagesComplete"] = urls.count == count }
                 entries.append(e)
-                if let back = await paneLook(album.side, after: now(), tries: 5, until: { !XiaoLanGroups.posts($0.rows, nil).isEmpty }) { album = back }
+                // 211: not back on the album, no post of it is clicked for on whatever shows (a viewer's own click)
+                guard let back = await paneLook(album.side, after: now(), tries: 5, until: { !XiaoLanGroups.posts($0.rows, nil).isEmpty }),
+                      !XiaoLanGroups.posts(back.rows, nil).isEmpty else { why = "没回到朋友圈，停下"; break screensLoop }
+                album = back
                 await groupPause()
             }
             guard !last else { why = why.isEmpty ? "读了\(screens)屏" : why; break }
@@ -1896,8 +1901,27 @@ extension AppModel {
             if let jpeg = await Task.detached(operation: { XiaoLanMedia.trimmed(crop) }).value,
                let url = await XiaoLanMedia.upload(jpeg, moments: m, host: chatTool.host) { urls.append(url) }
         }
-        _ = await paneBackClick(look, "wechat")
+        _ = await followBack(look)  // 211
         return (count, urls)
+    }
+
+    /// 211 (Echo 210 11-30 01:40, the night's test: a picture post's viewer, its bars hidden after the swipes — WeChat hides
+    /// them — and its back clicked: the click only showed the bars, the viewer stayed; the next screen's drag and the
+    /// order's five backs all went to the viewer, each showing or hiding its bars; the watch's own backs later left WeChat
+    /// on 聊天详情): back from a post to the album — clicked again while no post shows (a viewer's hidden bars take one
+    /// click to show), three at most; nil: not back.
+    private func followBack(_ from: PaneLook) async -> PaneLook? {
+        var here = from
+        for k in 0..<3 {
+            _ = await paneBackClick(here, "wechat")
+            if let back = await paneLook(here.side, after: now(), tries: 5, until: { !XiaoLanGroups.posts($0.rows, nil).isEmpty }),
+               !XiaoLanGroups.posts(back.rows, nil).isEmpty { return back }
+            guard k < 2, let l = await paneLooks(after: now(), side: here.side).first(where: { $0.side == here.side }) else { break }
+            DebugLog.write("watch: follow: not back on the album after a back (\(XiaoLanPanes.titleLine(l.rows))); once more")
+            here = l
+        }
+        DebugLog.write("watch: follow: not back on the album after three backs")
+        return nil
     }
 
     /// 515 爬楼: a chat read up screen by screen, each line with the time of the time line over it, down to `minutes` back

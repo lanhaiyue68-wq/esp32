@@ -976,9 +976,12 @@ extension AppModel {
                     let backs = state.titlelessBacks[look.side] ?? (n: 0, at: -Double.infinity)
                     // 209 (Echo 208 11-29 21:00: an article scrolled to its end, its bar hidden — the first back only took it
                     // to its top; the next came 3 minutes on, WeCom's jobs between): again 10 s after a back, not a minute
-                    if t - since >= 30, backs.n < 3, t - backs.at >= 10 {
+                    // 211 (Echo 210 11-30 01:41: a 朋友圈 picture left open — its three backs took it to the album, the profile,
+                    // then 聊天详情, one short of the chat, and WeChat was left there unwatched): six at most, a page further
+                    // back each time
+                    if t - since >= 30, backs.n < 6, t - backs.at >= 10 {
                         state.titlelessBacks[look.side] = (backs.n + 1, t)
-                        DebugLog.write("watch: side \(look.side) on a page that is no chat for \(Int(t - since)) s; back by its arrow (try \(backs.n + 1) of 3)")
+                        DebugLog.write("watch: side \(look.side) on a page that is no chat for \(Int(t - since)) s; back by its arrow (try \(backs.n + 1) of 6)")
                         _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
                     }
                 }
@@ -1092,9 +1095,9 @@ extension AppModel {
                 let since = state.titleless[look.side] ?? t
                 state.titleless[look.side] = since
                 let backs = state.titlelessBacks[look.side] ?? (n: 0, at: -Double.infinity)
-                guard t - since >= 20, backs.n < 3, t - backs.at >= 10 else { return }  // 209: 10 s after a back, not a minute
+                guard t - since >= 20, backs.n < 6, t - backs.at >= 10 else { return }  // 209: 10 s after a back; 211: six
                 state.titlelessBacks[look.side] = (backs.n + 1, t)
-                DebugLog.write("watch: side \(look.side) on a page with no title for \(Int(t - since)) s (a link's page left open?); back by its arrow (try \(backs.n + 1) of 3)")
+                DebugLog.write("watch: side \(look.side) on a page with no title for \(Int(t - since)) s (a link's page left open?); back by its arrow (try \(backs.n + 1) of 6)")
                 _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
                 return
             }
