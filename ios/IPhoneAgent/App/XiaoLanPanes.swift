@@ -499,6 +499,19 @@ import UIKit
         return nil
     }
 
+    /// 205 (user 11-29: 「起點隨機，弧度隨機，長度隨機，只有終點是對的」; every drag set off from one fixed spot — reading a
+    /// page down, thirty times from the window's middle): a drag's two ends (window fractions) as they go this time —
+    /// both moved together by up to ±0.06 across and ±0.03 down, the drag up to a twelfth longer or shorter, kept
+    /// inside the window (0.08–0.92 across, 0.12–0.9 down). Its curve is the pointer's own (PadCurve).
+    static func dragEnds(_ a: CGPoint, _ b: CGPoint,
+                         random: (ClosedRange<Double>) -> Double = { Double.random(in: $0) }) -> (a: CGPoint, b: CGPoint) {
+        func inside(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: min(max(x, 0.08), 0.92), y: min(max(y, 0.12), 0.9)) }
+        let start = inside(Double(a.x) + random(-0.06...0.06), Double(a.y) + random(-0.03...0.03))
+        let k = random(0.92...1.08)
+        let end = inside(Double(start.x) + Double(b.x - a.x) * k, Double(start.y) + Double(b.y - a.y) * k)
+        return (start, end)
+    }
+
     /// List entries that are no one's chat (WeChat's, and WeCom's own news, team and tools).
     static let notChats: Set<String> = WatchChatOpen.notChats.union(
         ["行业资讯", "行業資訊", "企业微信团队", "企業微信團隊", "企业微信", "通知", "审批", "審批", "打卡", "日程", "会议", "會議",

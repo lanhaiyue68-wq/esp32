@@ -120,8 +120,9 @@ extension AppModel {
         var last = look
         for attempt in 0..<4 {
             if attempt >= 2 {
-                let a = XiaoLanPanes.onScreen(CGPoint(x: 0.6, y: 0.7), in: last.rect)
-                let b = XiaoLanPanes.onScreen(CGPoint(x: 0.6, y: 0.3), in: last.rect)
+                let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.6, y: 0.7), CGPoint(x: 0.6, y: 0.3))  // 205: from another spot each time
+                let a = XiaoLanPanes.onScreen(ends.a, in: last.rect)
+                let b = XiaoLanPanes.onScreen(ends.b, in: last.rect)
                 do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: false) } catch { break }
             }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -408,8 +409,9 @@ extension AppModel {
             }
             XiaoLanSpots.missed(.playerClose, app: .wework, width: width)
         } else {
-            let a = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.35), in: rect)
-            let b = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.75), in: rect)
+            let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.35), CGPoint(x: 0.5, y: 0.75))  // 205
+            let a = XiaoLanPanes.onScreen(ends.a, in: rect)
+            let b = XiaoLanPanes.onScreen(ends.b, in: rect)
             do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: false) } catch {
                 DebugLog.write("watch: wechat: the player not dragged down: \(error.localizedDescription)")
             }
@@ -620,8 +622,9 @@ extension AppModel {
         var parts = [XiaoLanMediaFind.pieces(shown.rows, top: top, bottom: 0.97)]
         var look = shown
         for _ in 0..<4 {
-            let a = XiaoLanPanes.onScreen(CGPoint(x: 0.8, y: 0.55), in: look.rect)
-            let b = XiaoLanPanes.onScreen(CGPoint(x: 0.4, y: 0.55), in: look.rect)
+            let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.8, y: 0.55), CGPoint(x: 0.4, y: 0.55))  // 205
+            let a = XiaoLanPanes.onScreen(ends.a, in: look.rect)
+            let b = XiaoLanPanes.onScreen(ends.b, in: look.rect)
             do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: false) } catch { break }
             try? await Task.sleep(nanoseconds: 900_000_000)
             guard let next = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) else { break }
@@ -647,8 +650,9 @@ extension AppModel {
         var look = first, screens = 1, end = false, idle = 0
         while screens < most, have.joined().count < chars {
             let before = WatchOCR.Pixels(look.crop).map(XiaoLanMediaFind.signature) ?? []
-            let a = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.75), in: look.rect)
-            let b = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.3), in: look.rect)
+            let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.75), CGPoint(x: 0.5, y: 0.3))  // 205: from another spot each time
+            let a = XiaoLanPanes.onScreen(ends.a, in: look.rect)
+            let b = XiaoLanPanes.onScreen(ends.b, in: look.rect)
             do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch { break }
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard let next = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) else { break }

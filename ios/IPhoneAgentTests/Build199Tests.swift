@@ -644,4 +644,23 @@ import UIKit
             XCTAssertEqual(Double(x), -1700, accuracy: 300)
         }
     }
+
+    /// 205 (user 11-29: 「起點隨機…長度隨機」): a drag sets off from another spot each time, as long as asked give or
+    /// take a twelfth, straight up and down staying so, inside the window.
+    func testDragEndsVary() {
+        var starts = Set<String>()
+        for _ in 0..<40 {
+            let e = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.75), CGPoint(x: 0.5, y: 0.3))
+            XCTAssertEqual(Double(e.a.x), 0.5, accuracy: 0.0601)
+            XCTAssertEqual(Double(e.a.y), 0.75, accuracy: 0.0301)
+            XCTAssertEqual(Double(e.b.x), Double(e.a.x), accuracy: 0.0001, "up and down stays up and down")
+            XCTAssertEqual(Double(e.a.y - e.b.y), 0.45, accuracy: 0.45 * 0.0801)
+            for p in [e.a, e.b] { XCTAssertTrue((0.08...0.92).contains(Double(p.x)) && (0.12...0.9).contains(Double(p.y))) }
+            starts.insert(String(format: "%.3f,%.3f", Double(e.a.x), Double(e.a.y)))
+        }
+        XCTAssertGreaterThan(starts.count, 30, "never the one spot")
+        let fixed = XiaoLanPanes.dragEnds(CGPoint(x: 0.85, y: 0.5), CGPoint(x: 0.15, y: 0.5), random: { $0.upperBound })
+        XCTAssertEqual(Double(fixed.a.x), 0.91, accuracy: 0.0001)
+        XCTAssertEqual(Double(fixed.b.x), 0.154, accuracy: 0.0001, "0.91 − 0.7 × 1.08")
+    }
 }

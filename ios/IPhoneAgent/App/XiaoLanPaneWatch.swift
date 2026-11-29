@@ -685,6 +685,9 @@ extension AppModel {
             // 202 (Echo 201 11-28 21:03: the arrow clicked at (0.015, 0.041) — within 187's ±0.02 / ±0.012 — and WeChat's
             // window came out narrower: iPadOS's window buttons, three dots at a window's top left (~0.02 down), are just
             // over the arrow): aimed a little lower and right, clicked only 0.050–0.060 down, never up toward the dots
+            // 205 (measured 11-29 16:12 on WeChat's arrow, at (0.030, 0.051), to see whether this could be wider: clicks
+            // seen at (0.019, 0.061) and (0.044, 0.061) went back; at (0.033, 0.066), (0.029, 0.072) and (0.062, 0.058)
+            // nothing): the arrow takes a click to about 0.061 down and 0.05 across — what is taken here already
             let aimAt = CGPoint(x: arrow.x + 0.003, y: arrow.y + 0.004)
             let direct = await paneSeenTap(aimAt, half: (0.012, 0.005))
             pointer.hopFromSeen = nil
@@ -778,8 +781,9 @@ extension AppModel {
         guard recent.count < 3, t - (recent.last ?? -Double.infinity) > 15 else { return }
         state.pulled[look.side] = recent + [t]
         DebugLog.write("watch: \(app.rawValue): its title says \(unread) unread, no row marked in view; the list pulled down a little")
-        let a = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.35), in: look.rect)
-        let b = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.43), in: look.rect)
+        let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.35), CGPoint(x: 0.5, y: 0.43))  // 205: from another spot each time
+        let a = XiaoLanPanes.onScreen(ends.a, in: look.rect)
+        let b = XiaoLanPanes.onScreen(ends.b, in: look.rect)
         do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch {
             DebugLog.write("watch: \(app.rawValue): the pull failed: \(error.localizedDescription)")
         }

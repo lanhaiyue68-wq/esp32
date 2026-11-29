@@ -856,11 +856,14 @@ extension AppModel {
         }
         // 204 (Echo 203 11-29 02:17, WeChat: dragged 0.75 → 0.42 of the window — 0.4 asked, cut to 0.16 of the screen — and
         // the page sprang back, a page turning only past half its width): 0.85 → 0.25 of the window
-        let start = XiaoLanPanes.onScreen(CGPoint(x: next ? 0.85 : 0.15, y: row), in: panel.rect)
+        // 205 (user 11-29: 「起點隨機…長度隨機」): from 0.80–0.88 of the window (back: 0.12–0.20), 0.56–0.64 of it across —
+        // past half the page each time, never the same drag twice
+        let from = next ? Double.random(in: 0.80...0.88) : Double.random(in: 0.12...0.20)
+        let start = XiaoLanPanes.onScreen(CGPoint(x: from, y: row + Double.random(in: -0.006...0.006)), in: panel.rect)
         do {
             // 205 (user 11-29: 「翻頁也要用貝塞爾曲綫」): dragged along one Bezier curve (the row's quick flick is 290's alone)
-            try await pointer.revealRowActions(Double(start.x), Double(start.y), room: 0.6 * Double(panel.rect.width), scroll: false,
-                                               rightward: !next, most: 0.32, curve: true)
+            try await pointer.revealRowActions(Double(start.x), Double(start.y), room: Double.random(in: 0.56...0.64) * Double(panel.rect.width),
+                                               scroll: false, rightward: !next, most: 0.32, curve: true)
         } catch {
             return (nil, "＋面板没翻页：\(error.localizedDescription)")
         }
@@ -1635,7 +1638,8 @@ extension AppModel {
 
     /// A slow drag in a window (window fractions), its pointer's curve as every move's.
     private func groupDrag(_ l: PaneLook, from a: CGPoint, to b: CGPoint) async {
-        let s = XiaoLanPanes.onScreen(a, in: l.rect), e = XiaoLanPanes.onScreen(b, in: l.rect)
+        let ends = XiaoLanPanes.dragEnds(a, b)  // 205: from another spot each time
+        let s = XiaoLanPanes.onScreen(ends.a, in: l.rect), e = XiaoLanPanes.onScreen(ends.b, in: l.rect)
         try? await pointer.swipe(Double(s.x), Double(s.y), Double(e.x), Double(e.y), hold: true)
     }
 
