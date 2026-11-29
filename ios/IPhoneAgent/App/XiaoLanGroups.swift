@@ -975,7 +975,7 @@ extension AppModel {
         if app == .wework {
             for (lift, note) in [(0.007, "the name's page"), (0.014, "the name's page (higher)")] where page == nil {
                 pointer.aimTightly(0.008, 0.006)
-                page = await groupStep(info, CGPoint(x: at.x, y: at.y - lift), note, wide: 0.2, tall: 0.006, until: opened)
+                page = await groupStep(info, CGPoint(x: Double(at.x), y: Double(at.y) - lift), note, wide: 0.2, tall: 0.006, until: opened)
             }
         } else {
             page = await groupStep(info, at, "the name's page", wide: 0.2, tall: 0.012, until: opened)
@@ -1582,9 +1582,9 @@ extension AppModel {
         // card — the second time in three runs): every window looked at, and what was read said when none shows it
         if card.map({ XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) == nil }) ?? true {
             let all = await paneLooks(after: now())
-            if let any = all.first(where: { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }) {
-                DebugLog.write("watch: \(app.rawValue): 「\(name)」 found on side \(any.side), not \(sent.side)")
-                card = any
+            if let other = all.first(where: { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }) {
+                DebugLog.write("watch: \(app.rawValue): 「\(name)」 found on side \(other.side), not \(sent.side)")
+                card = other
             } else {
                 for l in all {
                     let low = l.rows.joined().filter { Double($0.box.midY) > 0.4 }.map(\.text).joined(separator: " | ")

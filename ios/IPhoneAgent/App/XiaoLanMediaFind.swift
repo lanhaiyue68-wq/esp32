@@ -206,7 +206,11 @@ enum XiaoLanMediaFind {
     /// as a message of its own, and read right four minutes later and reported again): a card's size line misread — short,
     /// its digits first, then a letter (K misread) and a few marks.
     static func misreadSize(_ t: String) -> Bool {
-        t.count <= 10 && t.range(of: #"^\d{2,}(\.\d+)?[A-Za-z][^\d\s]{0,6}$"#, options: .regularExpression) != nil
+        guard t.count <= 12 else { return false }
+        if t.range(of: #"^\d{2,}(\.\d+)?[A-Za-z][^\d\s]{0,6}$"#, options: .regularExpression) != nil { return true }
+        // 208 review (198's 「….xIsO1VD土下キ」 and 208's 「172Vロ土下歩」: WeChat's small grey 「未下载」 read as 「土下キ」,
+        // 「土下歩」): those tails are the card's state, however its size was read
+        return ["土下", "下歩", "下キ"].contains { t.contains($0) }
     }
 
     /// A file card's own words: its name, and at most its size and 「未下载」 (「6原生家庭创伤治愈.docx」, 「伤治愈.docx13K」);
@@ -816,23 +820,48 @@ enum XiaoLanMediaFind {
         // white under half — and a share's bubble; the article they opened was told for the picture; measured on that
         // chat: the cards' and the share's chat-sized words 0.66–0.77 of their height, the phone screenshot's 0): words
         // of a chat's size over a quarter of it, and it is a message of words
-        let words = chatWordsShare(pieces, in: r)
-        if words >= 0.25 { return false }
+        // 208 review (measured on that chat 11-29: of the 83 rows through the link's card 12 cut a block's right edge
+        // short on its title's letters — a strip 0.125 wide down the card, none of its lines' middles in it, so 「no
+        // words」 and a picture; the click at the strip's middle opened the article): words count when they reach into
+        // the block (chatWordsShare), and only words on a bubble's own colour (a card's, a share's) make it a message —
+        // a poster's big letters sit on its picture
+        if chatWordsShare(pieces.filter { $0.kind == .theirs || $0.kind == .mine }, in: r) >= 0.25 { return false }
         if bubbleShare(px, r) < 0.5 { return true }
-        return Double(r.height) >= 0.1 && words < 0.1
+        return Double(r.height) >= 0.1 && chatWordsShare(pieces, in: r) < 0.1
+    }
+
+    /// 208 review (Echo 207 11-29 17:49: the image's job took the video's thumbnail over it — the lowest 「picture」 in
+    /// view, the phone's screenshot not found — and the video's frame was told for the image): the pictures an image's
+    /// job may open — pictureBlocks without the videos' thumbnails (their length on them, as the chat's lines tell them).
+    static func photoBlocks(_ px: WatchOCR.Pixels, pieces: [WatchOCR.Piece], top: Double, bottom: Double) -> [CGRect] {
+        let lengths = pieces.filter { p in
+            guard let s = clockSeconds(p.text), s > 0 else { return false }
+            return abs(Double(p.box.midX) - 0.5) > 0.06 && Double(p.box.height) < 0.016
+        }.map(\.box)
+        return pictureBlocks(px, pieces: pieces, top: top, bottom: bottom).filter { b in
+            !lengths.contains { v in b.insetBy(dx: -0.02, dy: -0.02).contains(CGPoint(x: v.midX, y: v.midY)) }
+        }
     }
 
     /// 208: a dialog over the window asking to go on (WeChat's 「即将打开公众号…的内容」 取消 / 允许) — no picture viewer.
     static func goOnDialog(_ rows: [[Piece]]) -> Bool {
-        let t = rows.joined().map { $0.text.filter { !$0.isWhitespace } }
-        return t.contains { $0.contains("即将打开") } || (t.contains("允许") && t.contains("取消"))
+        let all = Array(rows.joined())
+        func bare(_ p: Piece) -> String { p.text.filter { !$0.isWhitespace } }
+        if all.contains(where: { bare($0).hasPrefix("即将打开") }) { return true }
+        let allow = all.filter { bare($0) == "允许" }, cancel = all.filter { bare($0) == "取消" }
+        return allow.contains { a in cancel.contains { c in abs(Double(a.box.midY - c.box.midY)) < 0.02 } }
     }
 
     /// The share of a block's height under words of a chat's size (0.013 of the window tall or more; a page's print in
     /// a photo is half that): a bubble of words is most of it.
     static func chatWordsShare(_ pieces: [WatchOCR.Piece], in r: CGRect) -> Double {
-        let spans = pieces.filter { r.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) && Double($0.box.height) >= 0.013 }
-            .map { (Double($0.box.minY), Double($0.box.maxY)) }.sorted { $0.0 < $1.0 }
+        // 208 review: a line counts when its middle is level with the block and it reaches into it from either side
+        let spans = pieces.filter { p in
+            guard Double(p.box.height) >= 0.013 else { return false }
+            let level = p.box.midY >= r.minY && p.box.midY <= r.maxY
+            let reaches = p.box.maxX > r.minX && p.box.minX < r.maxX
+            return level && reaches
+        }.map { (Double($0.box.minY), Double($0.box.maxY)) }.sorted { $0.0 < $1.0 }
         var covered = 0.0, end = Double(r.minY)
         for (a, b) in spans {
             let s = max(a, end)
@@ -1057,6 +1086,17 @@ enum XiaoLanMediaFind {
     /// second row 引用 提醒 连续朗读 under 收藏 背景播放 转文字 (11-27 19:57). The place one step (the menu's spacing) left of
     /// 添加至 or 提醒, nothing read there, with 转发 one step further left on its row, or another row's item right above
     /// or under it; nil otherwise (nothing clicked blind).
+    /// 208 review (Echo 207 11-29 17:52 and 17:53: WeCom's menu read 「转发」 「5用」 「导入全」 … — 「引用」 as 「5用」, and
+    /// 「51用」 by hand at 22:0x — something read in its place, so no slot either, and both replies went without their
+    /// quote): a menu item of two or three characters ending in 「用」 is 「引用」 (no other item of either app's menus
+    /// ends so: 复制 转发 收藏 删除 多选 提醒 翻译 搜一搜 连续朗读 添加至 转存 问大圆).
+    static func quoteItemLoose(_ rows: [[Piece]], in band: ClosedRange<Double>) -> CGPoint? {
+        rows.joined().first { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            return band.contains(Double(p.box.midY)) && (2...3).contains(t.count) && t.hasSuffix("用")
+        }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
+
     static func quoteSlot(_ rows: [[Piece]], in band: ClosedRange<Double>) -> CGPoint? {
         func word(_ p: Piece) -> String { p.text.filter { !$0.isWhitespace } }
         let items = rows.joined().filter { band.contains(Double($0.box.midY)) && (1...4).contains(word($0).count) }
@@ -1445,10 +1485,10 @@ enum XiaoLanMediaFind {
         case .link: return nth(linkSpots(rows)).map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
         case .image:
             guard let px else { return nil }
-            let words = rows.joined().map { WatchOCR.Piece(text: $0.text, box: $0.box, kind: .other) }
+            let words = rows.joined().map { WatchOCR.Piece(text: $0.text, box: $0.box, kind: WatchOCR.kind($0.box, px)) }  // 208
             // 195 (N78: a photo's answer is quoted by 「[图片]」 now): only the chat's part, never the input bar or a keyboard
             let bottom = min(px.inputTop(from: 0.3) ?? 0.93, quickBarTop(rows) ?? 1, 0.93)
-            return nth(pictureBlocks(px, pieces: words, top: 0.09, bottom: bottom)).map { CGPoint(x: $0.midX, y: $0.midY) }
+            return nth(photoBlocks(px, pieces: words, top: 0.09, bottom: bottom)).map { CGPoint(x: $0.midX, y: $0.midY) }
         }
     }
 

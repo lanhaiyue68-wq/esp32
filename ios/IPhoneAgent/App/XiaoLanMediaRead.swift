@@ -443,9 +443,10 @@ extension AppModel {
             return ("图片内容：\(saw)", nil)
         }
         func blockOn(_ l: PaneLook) -> CGRect? {
-            let words = l.rows.joined().map { WatchOCR.Piece(text: $0.text, box: $0.box, kind: .other) }
             guard let px = WatchOCR.Pixels(l.crop) else { return nil }
-            return XiaoLanMediaFind.pick(XiaoLanMediaFind.pictureBlocks(px, pieces: words, top: 0.09, bottom: 0.93), rank: job.rank)
+            // 208 review: the words told by what they sit on (a card's are on its white), and no video's thumbnail
+            let words = l.rows.joined().map { WatchOCR.Piece(text: $0.text, box: $0.box, kind: WatchOCR.kind($0.box, px)) }
+            return XiaoLanMediaFind.pick(XiaoLanMediaFind.photoBlocks(px, pieces: words, top: 0.09, bottom: 0.93), rank: job.rank)
         }
         var look = first
         var found = blockOn(look)
@@ -818,7 +819,6 @@ extension AppModel {
         let r = await paneMediaPage(job, page, url: url)
         // 208: WeCom's browser refused the page's jump: back to the chat, the message copied (WeCom's 「复制」), Safari
         if r.why == wecomJumpRefused {
-            await paneMediaBack(job)
             if let again = await paneMediaChat(job, after: now()),
                let line = XiaoLanMediaFind.linkLine(again.rows, text: job.text, rank: job.rank) {
                 let s = await paneMediaCopyToSafari(job, again, line, url: url)
@@ -900,10 +900,15 @@ extension AppModel {
         // 208 (Echo 207 11-29 17:48–17:53, WeChat's Douyin share, 「更多」 at (0.365, 0.786) clicked three times: landed
         // (0.358, 0.786) it opened; landed 0.007 and 0.008 under it nothing did — the usual landing is within 0.008, and
         // the words' link is about as tall as their letters): landed within 0.004 up or down; nothing opened, once more
+        // 208 review (207 held WeCom's name to ±0.004 about its middle and the corrections never settled; every click
+        // logged on both — 「更多」 and WeCom's 「未设置群名」 — took when the pointer was seen from 0.013 over the words'
+        // middle to level with it, and none seen 0.006 or more under it): aimed 0.004 of the screen over its middle,
+        // within 0.005 — seen from 0.009 over it to 0.001 under
         var opened: PaneLook?
+        let upper = CGPoint(x: Double(more.x), y: Double(more.y) - 0.004 / max(Double(chat.rect.height), 0.5))
         for attempt in 0..<2 where opened == nil {
-            pointer.aimTightly(0.006, 0.004)
-            guard await paneTap(more, in: chat.rect, wide: 0.006, tall: 0.004) else { break }
+            pointer.aimTightly(0.006, 0.005)
+            guard await paneTap(upper, in: chat.rect, wide: 0.006, tall: 0.005) else { break }
             if let l = await paneLook(job.side, after: now(), tries: 6, until: { !self.isJobChat($0, job) }), !isJobChat(l, job) {
                 opened = l
             } else if attempt == 0 {
@@ -969,10 +974,26 @@ extension AppModel {
         if waited > 0 {
             DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the page looked at again for \(waited) s while it loaded (\(XiaoLanMediaFind.pageLoading(shown.rows) ? "still few words" : "its words in"))")
         }
-        // 208 (Echo 207 11-29 17:52): WeCom's browser refusing Douyin's jump to its app → back, copied, Safari (paneMediaLink)
-        if job.app == .wework, card == nil, XiaoLanMediaFind.jumpRefused(shown.rows) {
-            DebugLog.write("watch: wework: \(job.chat): WeCom's browser would not go on to the app (「不支持跳转外部应用」); the link goes to Safari")
-            return (nil, wecomJumpRefused)
+        // 208 (Echo 207 11-29 17:52: 「不支持跳转外部应用」 read and told for Douyin's page; the owner 11-29: 「企微的鏈接點進去
+        // 顯示不支持跳轉，你點一下返回他就看到了，一般點進去是有個自動二次跳轉」; walked on the iPad 11-29 22:0x: Douyin's page
+        // shows ~2 s after the click, WeCom's refusal over it 1.5–3 s later; one back and Douyin's page is there again,
+        // stays, and its video plays to 「去抖音重播」): a page of an app's (its video's marks) not refused yet is looked
+        // at 3 s more for that second jump; refused, one back and the page under it is read as any page — no page
+        // there, the link goes to Safari by its copy (paneMediaLink)
+        if job.app == .wework, card == nil {
+            var forJump = 0
+            while forJump < 3, !XiaoLanMediaFind.jumpRefused(shown.rows), XiaoLanMediaFind.pageVideoSpot(shown.rows) != nil {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                forJump += 1
+                if let again = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) { shown = again }
+            }
+            if XiaoLanMediaFind.jumpRefused(shown.rows) {
+                guard let under = await paneMediaPastRefusal(job, shown) else {
+                    await paneMediaBack(job)
+                    return (nil, wecomJumpRefused)
+                }
+                shown = under
+            }
         }
         // 188 (user 11-27: 「出現現在這個畫面就複製下來去瀏覽器看」): WeChat would not open it → Safari
         if job.app == .wechat, card == nil, XiaoLanMediaFind.linkBlocked(shown.rows) {
@@ -990,12 +1011,24 @@ extension AppModel {
             let down = await paneMediaScrollRead(job, shown, from: 0.04)
             if down.text.count > words.count { words = down.text + (down.end ? "" : "\n（只读了前 \(down.screens) 屏）") }
         }
+        // 208: WeCom's refusal come over the page while it was read (a second jump later than the 3 s waited): one back
+        if job.app == .wework, card == nil, words.contains("不支持跳转"),
+           let late = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }), XiaoLanMediaFind.jumpRefused(late.rows) {
+            guard let under = await paneMediaPastRefusal(job, late) else {
+                await paneMediaBack(job)
+                return (nil, wecomJumpRefused)
+            }
+            shown = under
+            words = XiaoLanMediaFind.pageText(under.rows, from: 0.04, most: 500)
+            frames = [under.crop]
+        }
         // 191 (user 11-27: 「中間有一個那個播放的按鈕，你點一下它就可以播放」); 192 (user: 「你試試能不能播放完」; Douyin's
         // 3:01 ran to its end in WeChat, 11-27 15:45): watched to its end (「重播」 or the 「离开微信」 sheet), 3 min at most
         if let spot = XiaoLanMediaFind.pageVideoSpot(shown.rows) {
             _ = await paneTap(spot, in: shown.rect, wide: 0.05, tall: 0.03)
             DebugLog.write("watch: \(job.app.rawValue): \(job.chat): a video on the page; played, watched and listened to until it ends")
-            let watched = await paneMediaWatch(rect: shown.rect, seconds: XiaoLanMediaFind.videoMost, ended: XiaoLanMediaFind.videoOver)
+            let watched = await paneMediaWatch(rect: shown.rect, seconds: XiaoLanMediaFind.videoMost,
+                                               ended: { XiaoLanMediaFind.videoOver($0) || $0.contains("不支持跳转") })  // 208
             frames += watched.frames
             if !watched.heard.isEmpty { parts.append("视频说了：\(watched.heard)") }
             _ = await paneMediaCancelLeave(job)  // the sheet its end raised
@@ -1063,6 +1096,20 @@ extension AppModel {
         }
         DebugLog.write("watch: \(job.app.rawValue): \(job.chat): a page only for its app, opened in Safari by ··· (\(url))")
         return await paneSafariRead(job, url: url, shown: shown)
+    }
+
+    /// 208: WeCom's 「不支持跳转外部应用」 (a page's own second jump, refused) left by one back; the page under it — nil
+    /// when the back was not clicked, or the chat, a list or the refusal shows after it.
+    private func paneMediaPastRefusal(_ job: MediaJob, _ refused: PaneLook) async -> PaneLook? {
+        DebugLog.write("watch: wework: \(job.chat): 「不支持跳转外部应用」 over the page (its second jump); one back to the page under it")
+        guard await paneBackClick(refused, job.app.rawValue) else { return nil }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        guard let under = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }),
+              !isJobChat(under, job), under.view != .list, !XiaoLanMediaFind.jumpRefused(under.rows) else {
+            DebugLog.write("watch: wework: \(job.chat): no page under the refusal after the back")
+            return nil
+        }
+        return under
     }
 
     /// A ··· sheet left up: its 「取消」.
@@ -1353,6 +1400,12 @@ extension AppModel {
         // clicked blind (it is kept, for the record and /spots)
         let pressed = await paneMenuAfterPress(look.side, look.rect, "引用", pressedY: Double(spot.y))  // 193 (N70)
         var read = pressed.flatMap { XiaoLanMediaFind.menuItem($0.rows, "引用") }
+        // 208 review: 「引用」 read 「5用」 or 「51用」 (WeCom, 11-29) is the item all the same
+        if read == nil, let m = pressed, let band = XiaoLanMediaFind.menuBand(m.rows),
+           let loose = XiaoLanMediaFind.quoteItemLoose(m.rows, in: band) {
+            DebugLog.write("watch: \(who): 「引用」 read loosely (an item ending in 用) at (\(String(format: "%.3f, %.3f", Double(loose.x), Double(loose.y))))")
+            read = loose
+        }
         // 195 (N70b): 「引用」 still not read, its place between the neighbours read
         if read == nil, let m = pressed, let band = XiaoLanMediaFind.menuBand(m.rows), let slot = XiaoLanMediaFind.quoteSlot(m.rows, in: band) {
             DebugLog.write("watch: \(who): 「引用」 not read; its place by its neighbours (\(String(format: "%.3f, %.3f", Double(slot.x), Double(slot.y)))) clicked (N70b)")

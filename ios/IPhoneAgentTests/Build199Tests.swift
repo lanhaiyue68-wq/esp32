@@ -593,6 +593,9 @@ import UIKit
         XCTAssertEqual(F.fileCardLine("全新樱花树热水器(1).doc172Vロ土下歩"), "全新樱花树热水器(1).doc")
         XCTAssertEqual(F.fileCardLine("全新樱花树热水器(1).doc173KB未下载"), "全新樱花树热水器(1).doc")
         XCTAssertTrue(F.fileSizeLine("172Vロ土下歩"))
+        // 198's misreading of the same line: its icon and size as capitals, 「未下载」 as 「土下キ」
+        XCTAssertTrue(F.fileSizeLine("O1VD土下キ"))
+        XCTAssertEqual(F.fileCardLine("账户交易明细（1）.xIsO1VD土下キ"), "账户交易明细（1）.xIs")
         XCTAssertFalse(F.fileSizeLine("2026年就要来了"))
         XCTAssertFalse(F.fileSizeLine("12点见"))
         XCTAssertNil(F.fileCardLine("看看a.pdf"), "no size or state: someone's words")
@@ -704,6 +707,17 @@ import UIKit
         XCTAssertFalse(XiaoLanMediaFind.pageLoading(rows((1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
         XCTAssertTrue(XiaoLanMediaFind.goOnDialog(rows(["即将打开公众号“翔哥AI实", "战日记”的内容", "取消", "允许"])))
         XCTAssertFalse(XiaoLanMediaFind.goOnDialog(rows(["关于翔哥", "我是"])))
+        XCTAssertFalse(XiaoLanMediaFind.goOnDialog(rows(["一张截图里的字", "取消", "别的字", "允许"])), "the two words anywhere in a picture")
+        let sideBySide = [[CandidatePicker.Piece(text: "取消", box: CGRect(x: 0.2, y: 0.5, width: 0.08, height: 0.02)),
+                           CandidatePicker.Piece(text: "允许", box: CGRect(x: 0.6, y: 0.5, width: 0.08, height: 0.02))]]
+        XCTAssertTrue(XiaoLanMediaFind.goOnDialog(sideBySide))
+        // 208: WeCom's 「引用」 read 「5用」 / 「51用」 in its menu's row is the item; a word ending so elsewhere is not
+        func item(_ t: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.03, y: y - 0.008, width: 0.06, height: 0.016))]
+        }
+        let menu = [item("转发", 0.117, 0.322), item("5用", 0.254, 0.323), item("导入全", 0.396, 0.322), item("多选", 0.808, 0.322), item("很好用", 0.3, 0.6)]
+        XCTAssertEqual(Double(XiaoLanMediaFind.quoteItemLoose(menu, in: 0.30...0.35)?.x ?? 0), 0.254, accuracy: 0.001)
+        XCTAssertNil(XiaoLanMediaFind.quoteItemLoose([item("转发", 0.117, 0.322), item("很好用", 0.3, 0.6)], in: 0.30...0.35))
     }
 
     /// 208 (Echo 207 11-29 17:49, WeChat: a phone's screenshot with a grey top found 0.1 inside it, too narrow, and a card
@@ -726,9 +740,19 @@ import UIKit
         XCTAssertEqual(Double(r.minX), 0.175, accuracy: 0.011, "its left edge, not 0.325 inside it")
         XCTAssertGreaterThan(Double(r.width), 0.4)
         XCTAssertTrue(XiaoLanMediaFind.isPicture(px, r, pieces: []))
-        let words = (0..<4).map { i in
-            WatchOCR.Piece(text: "他只用了Codex", box: CGRect(x: 0.2, y: 0.27 + Double(i) * 0.04, width: 0.3, height: 0.022), kind: .other)
+        func lines(_ kind: WatchOCR.Kind, x: Double, w: Double) -> [WatchOCR.Piece] {
+            (0..<4).map { i in WatchOCR.Piece(text: "他只用了Codex4个多月", box: CGRect(x: x, y: 0.27 + Double(i) * 0.04, width: w, height: 0.022), kind: kind) }
         }
-        XCTAssertFalse(XiaoLanMediaFind.isPicture(px, r, pieces: words), "a card's words")
+        XCTAssertTrue(XiaoLanMediaFind.isPicture(px, r, pieces: lines(.other, x: 0.2, w: 0.3)), "a poster's big letters sit on its picture")
+        XCTAssertFalse(XiaoLanMediaFind.isPicture(px, r, pieces: lines(.theirs, x: 0.2, w: 0.3)), "a card's words, on its white")
+        // a strip cut down a card by a row through its title: the lines reach into it, their middles (0.47) outside it
+        let strip = CGRect(x: 0.175, y: 0.25, width: 0.125, height: 0.25)
+        XCTAssertGreaterThan(XiaoLanMediaFind.chatWordsShare(lines(.theirs, x: 0.195, w: 0.55), in: strip), 0.3)
+        XCTAssertFalse(XiaoLanMediaFind.isPicture(px, strip, pieces: lines(.theirs, x: 0.195, w: 0.55)))
+        // a video's thumbnail (its length on it) is a picture block, and none an image's job may open
+        let length = WatchOCR.Piece(text: "0:06", box: CGRect(x: 0.55, y: 0.45, width: 0.06, height: 0.012), kind: .other)
+        XCTAssertEqual(XiaoLanMediaFind.pictureBlocks(px, pieces: [length], top: 0.09, bottom: 0.93).count, 1)
+        XCTAssertTrue(XiaoLanMediaFind.photoBlocks(px, pieces: [length], top: 0.09, bottom: 0.93).isEmpty)
+        XCTAssertEqual(XiaoLanMediaFind.photoBlocks(px, pieces: [], top: 0.09, bottom: 0.93).count, 1)
     }
 }

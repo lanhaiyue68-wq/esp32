@@ -200,7 +200,8 @@ import UIKit
                       WatchOCR.Piece(text: "21K", box: CGRect(x: 0.18, y: 0.4955, width: 0.06, height: 0.011), kind: .theirs)]
         let screen = WatchOCR.lines(pieces, title: "蓝海乐")
         XCTAssertEqual(screen.lines.count, 1)
-        XCTAssertTrue(screen.lines.first?.text.hasSuffix("21K") ?? false)
+        // 208: a card is told by its name alone (a size read right once and wrong the next made two lines of one card)
+        XCTAssertEqual(screen.lines.first?.text, "账户交易明细（1）.xIs")
     }
 
     /// N60 (18:28): the xls's job opened an old docx card; a card of the name looked for only, else nothing.
