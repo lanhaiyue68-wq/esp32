@@ -858,8 +858,9 @@ extension AppModel {
         // the page sprang back, a page turning only past half its width): 0.85 → 0.25 of the window
         let start = XiaoLanPanes.onScreen(CGPoint(x: next ? 0.85 : 0.15, y: row), in: panel.rect)
         do {
+            // 205 (user 11-29: 「翻頁也要用貝塞爾曲綫」): dragged along one Bezier curve (the row's quick flick is 290's alone)
             try await pointer.revealRowActions(Double(start.x), Double(start.y), room: 0.6 * Double(panel.rect.width), scroll: false,
-                                               rightward: !next, most: 0.32)
+                                               rightward: !next, most: 0.32, curve: true)
         } catch {
             return (nil, "＋面板没翻页：\(error.localizedDescription)")
         }

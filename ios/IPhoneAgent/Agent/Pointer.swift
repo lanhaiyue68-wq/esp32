@@ -1561,7 +1561,12 @@ import Foundation
     /// seen on the row, as a tap's is; not seen there, nothing is dragged.
     /// 203: `rightward` drags the other way (the ＋ panel back to its first page, XiaoLanGroups.paneTurnPanel).
     /// 204: `most`, the longest drag (a fraction of the screen); the ＋ panel's page needs more than half its width.
-    func revealRowActions(_ x: Double, _ y: Double, room: Double, scroll: Bool, rightward: Bool = false, most: Double = 0.16) async throws {
+    /// 205 (user 11-29: 「除了左滑出刪除不變，翻頁也要用貝塞爾曲綫」): `curve` drags along one Bezier curve — the button down,
+    /// the curve every move is made of (PadCurve.stroke, sent as it is: a `move` with the button down goes straight,
+    /// CommandChannel.padCurved), the button up; the row's quick flick below (186) stays as it is. A drag of that length
+    /// and pace turned WeCom's ＋ panel by hand 11-29 15:29 (0.914 → 0.62 across; that one went straight).
+    func revealRowActions(_ x: Double, _ y: Double, room: Double, scroll: Bool, rightward: Bool = false, most: Double = 0.16,
+                          curve: Bool = false) async throws {
         try await oneAtATime {
             try await point(x, y, aim: true, rehome: pos == nil)
             guard aimSaw else { throw DeviceError(message: "没看到游标停在那一行上，没有滑") }
@@ -1571,6 +1576,22 @@ import Foundation
                 return
             }
             guard let span else { throw DeviceError(message: "pointer not calibrated") }
+            if curve {
+                let far = max(1, Int((min(max(room, 0.02), most) * Double(span.w)).rounded()))
+                let by = (x: rightward ? far : -far, y: 0)
+                guard let from = pos, let stroke = PadCurve.stroke(from: (x: from.0, y: from.1), by: by, span: (w: span.w, h: span.h)) else {
+                    throw DeviceError(message: "pointer position lost; nothing dragged")
+                }
+                try await device.send("press")
+                do { try await device.send(stroke) } catch {
+                    pos = nil
+                    _ = try? await device.send("release")
+                    throw error
+                }
+                try await device.send("release")
+                pos = (from.0 + by.x, from.1)
+                return
+            }
             // 186 (B31, Echo 185, 11-26: a press, then a paced straight move of 0.2 of the screen: WeChat opened 腾讯新闻
             // instead of sliding its row, and 删除 was clicked on the page; the user: "按住那一瞬間就往左滑", by hand on
             // the board the same day: pace 12, press, at once an eased arc of 8 steps, release, nothing moved after it —
@@ -1740,6 +1761,17 @@ import Foundation
                 try await quickMove(to: dx(Double(points[1].x)), dy(Double(points[1].y)))
             } else if points.count == 2 && hold {
                 try await pacedMove(to: dx(Double(points[1].x)), dy(Double(points[1].y)))
+            } else if points.count == 2, CommandChannel.onPad(), let from = pos, let s = span,
+                      let curved = PadCurve.stroke(from: (x: from.0, y: from.1),
+                                                   by: (x: dx(Double(points[1].x)) - from.0, y: dy(Double(points[1].y)) - from.1),
+                                                   span: (w: s.w, h: s.h)) {
+                // 205 (user 11-28 and 11-29: every step a Bezier curve; found 11-29: a drag let go at once — a wide page
+                // read sideways, WeChat's player dragged down, a chat taken to its bottom — went as one straight `move`,
+                // the button down, 201's curves being for a held or a quick one): on an iPad its line is the curve
+                // every move is made of, at the same pace, ending where it was asked to
+                try await device.send(curved)
+                pos = (dx(Double(points[1].x)), dy(Double(points[1].y)))
+                moves += 1
             } else if strokeCommand != true || points.count <= 2 {
                 for p in points.dropFirst() {
                     try await moveTo(dx(Double(p.x)), dy(Double(p.y)), rehome: false, positioning: false)  // preserve the drag trajectory

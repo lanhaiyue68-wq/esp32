@@ -626,4 +626,22 @@ import UIKit
         XCTAssertEqual(XiaoLanMediaFind.scrollJoin(one, two).count, 3)
         XCTAssertEqual(XiaoLanMediaFind.scrollJoin(one, two).last, "第三段是新的一屏才看到的")
     }
+
+    /// 205 (user 11-29: 「除了左滑出刪除不變，翻頁也要用貝塞爾曲綫」): the ＋ panel's drag — 0.29 of the screen sideways — is
+    /// the curve every move is made of: it bows off its line, ten times and each time, and goes about as far as asked.
+    func testPanelDragIsACurve() throws {
+        for _ in 0..<10 {
+            let stroke = try XCTUnwrap(PadCurve.stroke(from: (x: 5000, y: 5400), by: (x: -1700, y: 0), span: (w: 5854, h: 7626)))
+            let v = stroke.split(separator: " ").dropFirst().compactMap { Int($0) }
+            XCTAssertGreaterThanOrEqual(v.count, 16, "eight pieces or more")
+            var x = 0, y = 0, bow = 0
+            for i in stride(from: 0, to: v.count - 1, by: 2) {
+                x += v[i]
+                y += v[i + 1]
+                bow = max(bow, abs(y))
+            }
+            XCTAssertGreaterThanOrEqual(bow, 60, "no straight line: \(stroke)")
+            XCTAssertEqual(Double(x), -1700, accuracy: 300)
+        }
+    }
 }
