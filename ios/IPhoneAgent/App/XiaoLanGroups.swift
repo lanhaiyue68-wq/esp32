@@ -734,6 +734,13 @@ extension AppModel {
         let words = Set(l.rows.joined().map { XiaoLanGroups.bare($0.text) })
         for attempt in 0..<2 {
             guard await paneTap(p, in: l.rect, wide: wide, tall: tall) else {
+                // 206 (Echo 206 11-29 18:11: ••• aimed at, the first stop 0.07 off, the pointer lost while correcting,
+                // nothing clicked — and the new group was dissolved; the same ••• took a click 2 s later): nothing was
+                // clicked, so once more, the pointer found again first
+                if attempt == 0 {
+                    DebugLog.write("watch: group: \(what): not clicked (the pointer not seen there); once more")
+                    continue
+                }
                 DebugLog.write("watch: group: \(what): not clicked")
                 return nil
             }
@@ -1602,13 +1609,13 @@ extension AppModel {
         // too shows the newest LAST, as WeCom's; 「its first like it」 took cell 5, the oldest copy; the owner: 「個微那邊不應
         // 該也是選擇最新的圖片嗎」): the newest is the album's last photo, in both apps — taken only when it is the one just
         // saved; a photo of anyone's after it, or none like it, and nothing is sent
-        let filled = cells.indices.filter { !XiaoLanMediaFind.blankLook(XiaoLanMediaFind.squareLook(px, in: cells[$0])) }
-        guard let last = filled.last, near.contains(last) else {
-            DebugLog.write("watch: \(app.rawValue): album: its last photo (cell \(filled.last.map { String($0) } ?? "-")) is not the one just saved; nothing chosen")
+        // 206 (Echo 206 11-29 18:08: the cells under the album's last row — its foot bar, 预览 原图 发送 — read as photos,
+        // the 「last photo」 was the bar, and nothing was sent; the owner: 「爲啥沒有發圖啊」): the newest copy of the one just
+        // saved is the last cell like it (the album shows the newest last in both apps); only a cell like it is chosen
+        guard let pick = near.last else {
             await closeAlbum(album)
-            return (false, near.isEmpty ? "相册里没找到刚存的那张（缩图都对不上），没有发送" : "相册最后一张不是刚存的那张，没有发送")
+            return (false, "相册里没找到刚存的那张（缩图都对不上），没有发送")
         }
-        let pick = last
         let ring = XiaoLanMediaFind.cellRing(cells[pick])
         guard let chosen = await groupStep(album, ring, "the saved photo's ring (cell \(pick))", wide: 0.015, tall: 0.008, until: { XiaoLanGroups.photoSend($0.rows) != nil }),
               let send = XiaoLanGroups.photoSend(chosen.rows) else {
@@ -1633,8 +1640,10 @@ extension AppModel {
     /// (WeCom's measured at 0.077 of the window, by its title), on the pointer seen there; said when it stays.
     private func closeAlbum(_ album: PaneLook) async {
         guard let l = await paneLooks(side: album.side).first(where: { $0.side == album.side }), XiaoLanGroups.photoAlbum(l.rows) else { return }
-        let x = XiaoLanPanes.onScreen(CGPoint(x: 0.075, y: XiaoLanGroups.albumHeaderY(l.rows)), in: l.rect)
-        _ = await paneSeenTap(x, half: (0.012, 0.01))
+        // 206 (Echo 206 11-29 18:08: the ✕ aimed at alone, the pointer ended on the screen's left edge, unseen, and nothing
+        // was clicked): the ✕ sits where a page's back arrow does; clicked as a back is — straight on, else the stop
+        // below it and the short hop (paneBackClick)
+        _ = await paneBackClick(l, "album")
         if let after = await paneLooks(after: now(), side: album.side).first(where: { $0.side == album.side }), XiaoLanGroups.photoAlbum(after.rows) {
             DebugLog.write("watch: the album is still open after its ✕; left for the watch (nothing sent)")
         }

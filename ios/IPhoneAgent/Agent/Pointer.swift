@@ -1585,8 +1585,11 @@ import Foundation
             if curve {
                 let far = max(1, Int((min(max(room, 0.02), most) * Double(span.w)).rounded()))
                 let by = (x: rightward ? far : -far, y: 0)
-                guard let from = pos, let stroke = PadCurve.stroke(from: (x: from.0, y: from.1), by: by, span: (w: span.w, h: span.h)) else {
-                    throw DeviceError(message: "pointer position lost; nothing dragged")
+                // 206 (Echo 206 11-29 18:10: 「pointer position lost; nothing dragged」 — the pointer was seen on the spot, its
+                // place not kept): from where it was just seen, the spot aimed at
+                let from = pos ?? (dx(x), dy(y))
+                guard let stroke = PadCurve.stroke(from: (x: from.0, y: from.1), by: by, span: (w: span.w, h: span.h)) else {
+                    throw DeviceError(message: "the drag would leave the screen; nothing dragged")
                 }
                 try await device.send("press")
                 do { try await device.send(stroke) } catch {
