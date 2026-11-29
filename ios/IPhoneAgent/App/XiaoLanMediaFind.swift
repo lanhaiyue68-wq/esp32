@@ -1987,6 +1987,12 @@ enum XiaoLanMediaFind {
         return body.isEmpty ? nil : (body, CGPoint(x: Double(click.box.midX), y: Double(click.box.midY)))
     }
 
+    /// 211: the words of WeChat's page of a file (its size, 预览 and 下载) — no file's content.
+    static func filePageWords(_ text: String) -> Bool {
+        let t = text.filter { !$0.isWhitespace }
+        return t.contains("文件大小") && t.contains("预览") && t.contains("下载") && t.count < 160
+    }
+
     /// 211: a quote of a link's card — its icon (read 「♪」, 「♫」, 「🔗」) or 「[链接]」 before its title, no address — and its title.
     static func cardQuoteTitle(_ text: String) -> String? {
         let t = text.trimmingCharacters(in: .whitespaces)

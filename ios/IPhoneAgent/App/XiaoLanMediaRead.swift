@@ -658,6 +658,17 @@ extension AppModel {
                 words = XiaoLanMediaFind.pageText(first.rows, from: Double(title.y) + 0.03)
                 var top = Double(title.y) + 0.03
                 var base = first
+                // 211 (Echo 210 11-30 02:25, the night's test: the preview read 1.2 s on while the PDF still loaded — under
+                // three lines — so its ∨ was clicked, which closed the sheet; the file's page was then read down for the
+                // file, 「文件大小 … 预览 下载」 told as its content): a preview showing little looked at once more 1.5 s on
+                if words.split(separator: "\n").count < 3 {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    if let again = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }),
+                       XiaoLanMediaFind.button(again.rows, "预览", bottom: 0.3) != nil {
+                        let more = XiaoLanMediaFind.pageText(again.rows, from: top)
+                        if more.count > words.count { (words, base) = (more, again) }
+                    }
+                }
                 if words.split(separator: "\n").count < 3 {
                     let grow = XiaoLanSpots.point(.sheetGrow, app: .wechat, width: width).map { Double($0.x) } ?? XiaoLanMediaFind.wechatSheetGrow
                     _ = await paneTap(CGPoint(x: grow, y: Double(title.y)), in: sheet.rect, wide: 0.02, tall: 0.01)
@@ -669,12 +680,14 @@ extension AppModel {
                 }
                 // 192 (N50): a page wider than the window read in parts
                 if let last = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }),
-                   let wide = await paneMediaWidePage(job, last, from: top), wide.count > words.count {
+                   let wide = await paneMediaWidePage(job, last, from: top), wide.count > words.count, !XiaoLanMediaFind.filePageWords(wide) {
                     words = wide
                 } else if !(words.contains("文件大小") && words.contains("下载")) {
                     // 204: from the preview down to its end
                     let down = await paneMediaScrollRead(job, base, from: top)
-                    if down.text.count > words.count { words = down.text + (down.end ? "" : "\n（只读了前 \(down.screens) 屏）") }
+                    if down.text.count > words.count, !XiaoLanMediaFind.filePageWords(down.text) {  // 211
+                        words = down.text + (down.end ? "" : "\n（只读了前 \(down.screens) 屏）")
+                    }
                 }
             }
             await paneMediaBack(job)

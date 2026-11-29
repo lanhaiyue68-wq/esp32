@@ -761,6 +761,9 @@ import UIKit
         XCTAssertEqual(XiaoLanMediaFind.cardQuoteTitle("♪不用敲一行代码！手把手教你用WorkBuddy…."), "不用敲一行代码！手把手教你用WorkBuddy….")
         XCTAssertEqual(XiaoLanMediaFind.quotedKind("♪不用敲一行代码！手把手教你用WorkBuddy…."), .link)
         XCTAssertNil(XiaoLanMediaFind.cardQuoteTitle("今天吃什么"))
+        // 211: WeChat's file page is no file's content
+        XCTAssertTrue(XiaoLanMediaFind.filePageWords("PDF\n闲钱投资大管家-同业存单指数\n基金（1）.pdf\n文件大小：202KB\n预览\n下载\n14天内可以预览和下载"))
+        XCTAssertFalse(XiaoLanMediaFind.filePageWords("基金名称\n南方中证同业存单AAA指数7天持有\n华富中证同业存单"))
         // 210: an article's foot (its green 「+关注」 where WeChat's chosen tab is) is no list's tab bar
         func foot(_ ts: [String]) -> [[CandidatePicker.Piece]] {
             ts.enumerated().map { i, t in [CandidatePicker.Piece(text: t, box: CGRect(x: 0.1 + Double(i) * 0.2, y: 0.97, width: 0.08, height: 0.015))] }
