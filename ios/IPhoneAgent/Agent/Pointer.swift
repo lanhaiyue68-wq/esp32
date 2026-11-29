@@ -916,7 +916,7 @@ import Foundation
     /// always moves, since it follows a tap that changed nothing.
     func tap(_ x: Double, _ y: Double, aim: Bool = false) async throws { try await oneAtATime { try await tapNow(x, y, aim: aim) } }
     private func tapNow(_ x: Double, _ y: Double, aim: Bool) async throws {
-        defer { targetHalf = nil }  // for one tap only
+        defer { targetHalf = nil; tightHalf = nil }  // for one tap only
         if aim { targetHalf = nil }  // an aimed tap (after one that changed nothing) lands on the spot
         drawChain = false  // a tap ends a drawing run: its drift must not carry into the next stroke
         if y < Self.bannerBand { try await swipeAwayStuckBanner() }  // D116
@@ -1270,14 +1270,15 @@ import Foundation
         var corrections = 0, unmoved = 0
         while true {
             let ex = x - Double(seen.x), ey = y - Double(seen.y)
-            let offX = abs(ex) > Self.arrivalTolerance, offY = abs(ey) > Self.arrivalTolerance
+            let tol = (x: min(Self.arrivalTolerance, tightHalf?.x ?? 1), y: min(Self.arrivalTolerance, tightHalf?.y ?? 1))  // 205
+            let offX = abs(ex) > tol.x, offY = abs(ey) > tol.y
             if !offX && !offY {
                 log(String(format: "arrive (%.3f, %.3f): seen at (%.3f, %.3f) after %ld correction(s)", x, y, seen.x, seen.y, corrections))
                 return .onTarget
             }
             // Test build 11-12: 476 taps on the phone, 95% corrected at 2.0 s each, though 88% of first stops were already
             // inside a target the size of an input box. Inside the target's own bounds is close enough.
-            if let half = targetHalf, abs(ex) <= half.x, abs(ey) <= half.y {
+            if tightHalf == nil, let half = targetHalf, abs(ex) <= half.x, abs(ey) <= half.y {
                 log(String(format: "arrive (%.3f, %.3f): seen at (%.3f, %.3f), inside the target (±%.3f, ±%.3f): no correction",
                            x, y, seen.x, seen.y, half.x, half.y))
                 return .onTarget
@@ -1365,6 +1366,11 @@ import Foundation
     var targetHalf: (x: Double, y: Double)?
     /// 188 (B44): the same for an aimed click (aim: true), used once: a back arrow's first stop anywhere on it is clicked.
     var aimHalf: (x: Double, y: Double)?
+    /// 205 (Echo 205 11-29 17:40, WeCom's new group: 「未设置群名」 clicked 0.007 under its middle — inside the usual 0.008 —
+    /// took no click, twice, as at 204's 0.006; the clicks that opened it were 0.004 off at most): the next tap lands
+    /// within this of its spot (each way), corrected till it does; for that one tap only.
+    var tightHalf: (x: Double, y: Double)?
+    func aimTightly(_ halfX: Double, _ halfY: Double) { tightHalf = (max(halfX, 0.002), max(halfY, 0.002)) }
     func aimLoosely(_ halfX: Double, _ halfY: Double) {
         guard UserDefaults.standard.object(forKey: "tapTargetToleranceV1") as? Bool ?? true else { return }
         targetHalf = (min(max(halfX, 0), 0.2), min(max(halfY, 0), 0.035))

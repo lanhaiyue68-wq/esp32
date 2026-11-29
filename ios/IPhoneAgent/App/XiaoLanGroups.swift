@@ -959,6 +959,7 @@ extension AppModel {
         // 205 (Echo 204 11-29 14:56, WeCom: 「未设置群名」 clicked 0.006 under its middle — within ±0.012 — took no click,
         // twice, and the new group was dissolved; the clicks that opened it, 11-28 and 11-29, were within 0.004): WeCom's
         // name is clicked within ±0.005 of its middle
+        if app == .wework { pointer.aimTightly(0.008, 0.004) }  // 205: the landing itself held within 0.004 down (Pointer.tightHalf)
         guard let page = await groupStep(info, at, "the name's page", wide: 0.2, tall: app == .wework ? 0.005 : 0.012,
                                          until: { XiaoLanGroups.find($0.rows, titles, band: 0...0.2) != nil }) else {
             return (nil, "群名的修改页没有打开")
@@ -1550,7 +1551,14 @@ extension AppModel {
             }
             sent = s
         }
-        let card = await paneLook(sent.side, after: now(), tries: 6) { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }
+        var card = await paneLook(sent.side, after: now(), tries: 6) { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }
+        // 205 (Echo 205 11-29 17:39, WeCom: the file went out at the icon's click, its card in the chat a moment later,
+        // but the six looks were taken as the picker slid away and read no card — 「结果不明」): not seen, the window
+        // looked at again once it has stopped
+        if card.map({ XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) == nil }) ?? true {
+            await feed.settled(quiet: 0.6, least: 1.0, most: 3.0)
+            card = await paneLook(sent.side, after: now(), tries: 4) { XiaoLanGroups.find($0.rows, [stem], band: 0.1...0.95) != nil }
+        }
         guard let card, XiaoLanGroups.find(card.rows, [stem], band: 0.1...0.95) != nil else {
             return (false, OrderOutcome.unknownMark + "选了文件，但聊天里没看到「\(name)」")
         }
@@ -1590,10 +1598,17 @@ extension AppModel {
         let near = cells.indices.filter { gaps[$0] <= XiaoLanMediaFind.lookSame }
         DebugLog.write("watch: \(app.rawValue): album: \(cells.count) cell(s), gaps " + gaps.map { String(format: "%.0f", $0) }.joined(separator: " ")
                        + "; like the saved one: \(near.map { String($0) }.joined(separator: ","))")
-        guard let pick = app == .wework ? near.last : near.first else {
+        // 205 (Echo 205 11-29 17:37, WeChat: cells 0–4 the owner's photos, 5–15 copies of the test picture — WeChat's album
+        // too shows the newest LAST, as WeCom's; 「its first like it」 took cell 5, the oldest copy; the owner: 「個微那邊不應
+        // 該也是選擇最新的圖片嗎」): the newest is the album's last photo, in both apps — taken only when it is the one just
+        // saved; a photo of anyone's after it, or none like it, and nothing is sent
+        let filled = cells.indices.filter { !XiaoLanMediaFind.blankLook(XiaoLanMediaFind.squareLook(px, in: cells[$0])) }
+        guard let last = filled.last, near.contains(last) else {
+            DebugLog.write("watch: \(app.rawValue): album: its last photo (cell \(filled.last.map { String($0) } ?? "-")) is not the one just saved; nothing chosen")
             await closeAlbum(album)
-            return (false, "相册里没找到刚存的那张（缩图都对不上），没有发送")
+            return (false, near.isEmpty ? "相册里没找到刚存的那张（缩图都对不上），没有发送" : "相册最后一张不是刚存的那张，没有发送")
         }
+        let pick = last
         let ring = XiaoLanMediaFind.cellRing(cells[pick])
         guard let chosen = await groupStep(album, ring, "the saved photo's ring (cell \(pick))", wide: 0.015, tall: 0.008, until: { XiaoLanGroups.photoSend($0.rows) != nil }),
               let send = XiaoLanGroups.photoSend(chosen.rows) else {

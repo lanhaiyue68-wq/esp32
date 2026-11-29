@@ -1609,6 +1609,9 @@ enum XiaoLanMediaFind {
         return Double(gaps.reduce(0, +)) / Double(gaps.count)
     }
 
+    /// 205: a look of a cell with no photo — the album's white throughout.
+    static func blankLook(_ look: [(Int, Int, Int)]) -> Bool { !look.isEmpty && look.allSatisfy { min($0.0, $0.1, $0.2) >= 240 } }
+
     /// 204: two looks this close are the same picture (a thumbnail's scaling and the screen's JPEG apart).
     static let lookSame = 30.0
 

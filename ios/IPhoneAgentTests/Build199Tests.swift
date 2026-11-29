@@ -522,6 +522,11 @@ import UIKit
         XCTAssertGreaterThan(gaps[10], XiaoLanMediaFind.lookSame, "an empty cell is not it")
         let near = cells.indices.filter { gaps[$0] <= XiaoLanMediaFind.lookSame }
         XCTAssertEqual(near.last, 9, "WeCom's newest: the last like it")
+        // 205 (Echo 205 11-29 17:37: WeChat's album too shows the newest last): the album's last photo, not its first copy
+        let filled = cells.indices.filter { !XiaoLanMediaFind.blankLook(XiaoLanMediaFind.squareLook(album, in: cells[$0])) }
+        XCTAssertEqual(filled.last, 9, "the last photo in the album")
+        XCTAssertTrue(near.contains(filled.last ?? -1), "the one just saved")
+        XCTAssertNotEqual(near.first, filled.last, "204's WeChat rule took the first copy, the oldest")
 
         func foot(_ t: String) -> [[CandidatePicker.Piece]] { [[CandidatePicker.Piece(text: t, box: CGRect(x: 0.8, y: 0.94, width: 0.12, height: 0.02))]] }
         XCTAssertNotNil(XiaoLanGroups.photoSend(foot("发送 · 1")))
