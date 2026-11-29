@@ -49,6 +49,16 @@ import UIKit
             let (ea, eb) = (edge(last.a), edge(last.b))
             if max(ea, eb) >= 0.9 && min(ea, eb) >= 0.4 { best = (last.a, last.b, ea + eb) }
         }
+        // 212 (Echo 211 11-30 07:31, WeChat's album opened for a picture: a screen of the same blue test copies, the thin
+        // dark lines between its cells sharp all the way down, 0.95 as the windows' own edges; the first of the equal
+        // pairs, a cell line at 0.242, taken for the gap — WeChat's window cut to its left half, 原图 and 发送 in the other,
+        // 「＋面板的「照片」没打开相册」, then 「Echo in front」 every 12 s with the album left open): the gap moves only when
+        // dragged — the one last found, its edges still sharp and scoring nearly as well, is kept
+        if let found = best, let last = lastGap, last.w == w, last.h == h, last.a >= 1, last.b < w,
+           abs(found.a - last.a) > 3 || abs(found.b - last.b) > 3 {
+            let (ea, eb) = (edge(last.a), edge(last.b))
+            if ea >= 0.7, eb >= 0.7, ea + eb >= found.s - 0.05 { best = (last.a, last.b, ea + eb) }
+        }
         guard let gap = best else { return [CGRect(x: 0, y: 0, width: 1, height: 1)] }
         lastGap = (w, h, gap.a, gap.b)
         // 181: a window moved in from the screen's side has an outer edge too; the wallpaper outside it is no part of

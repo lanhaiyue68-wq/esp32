@@ -368,6 +368,33 @@ import UIKit
         XCTAssertEqual(XiaoLanPanes.windows(page).count, 2)  // not one window: no "a window is gone", the watch goes on
     }
 
+    /// 212 (Echo 211 11-30 07:31): WeChat's album over the left window — columns of the same blue picture, the dark lines
+    /// between them sharp as far down as the windows' own edges (each 0.96, as theirs with a band of wallpaper across) —
+    /// the first equal pair, a cell line, was taken for the gap; the gap found before the album opened is kept.
+    func testTheGapKeptOverAnAlbumsCellLines() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let album = UIGraphicsImageRenderer(size: CGSize(width: 960, height: 1280), format: format).jpegData(withCompressionQuality: 0.95) { r in
+            let c = r.cgContext
+            c.setFillColor(red: 0.78, green: 0.75, blue: 0.86, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 960, height: 1280))
+            c.setFillColor(red: 1, green: 1, blue: 1, alpha: 1); c.fill(CGRect(x: 468, y: 0, width: 492, height: 1150))
+            c.setFillColor(red: 0.08, green: 0.08, blue: 0.086, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 456, height: 1150))
+            c.setFillColor(red: 0.1, green: 0.4, blue: 0.9, alpha: 1)
+            for (x, width) in [(0, 110), (113, 113), (229, 113), (345, 111)] {
+                c.fill(CGRect(x: CGFloat(x), y: 192, width: CGFloat(width), height: 908))
+            }
+            c.setFillColor(red: 0.78, green: 0.75, blue: 0.86, alpha: 1)
+            c.fill(CGRect(x: 440, y: 150, width: 28, height: 36)); c.fill(CGRect(x: 468, y: 150, width: 23, height: 36))
+        }
+        let before = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(split(video: false))))
+        XCTAssertEqual(before.count, 2)
+        XCTAssertEqual(Double(before[0].maxX), 456.0 / 960, accuracy: 0.002)
+        let open = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(album)))
+        XCTAssertEqual(open.count, 2)
+        XCTAssertEqual(Double(open[0].maxX), 456.0 / 960, accuracy: 0.002, "a cell line at 0.235 is no gap")
+        XCTAssertEqual(Double(open[1].minX), 468.0 / 960, accuracy: 0.002)
+    }
+
     func testMyLongBubbleAtTheTopIsNoBanner() throws {
         let jpeg = chat { c in
             c.setFillColor(red: 149 / 255, green: 236 / 255, blue: 105 / 255, alpha: 1)  // WeChat's green, mine
