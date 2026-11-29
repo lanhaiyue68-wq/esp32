@@ -484,7 +484,12 @@ extension AppModel {
             let rows = await CandidatePicker.rowsOffMain(in: crop, top: band?.top ?? 0, bottom: band?.bottom ?? 1)
             var view = XiaoLanPanes.view(rows)
             // 181: a list whose words were not read (title nor tab bar) is still told by its tab's colour, at any width.
-            if view == .unknown, XiaoLanPanes.cancelButton(rows) == nil, let px = WatchOCR.Pixels(crop), XiaoLanPanes.tabApp(px) != nil {
+            // 210 (Echo 208 and 209 11-29/30, WeChat: an article read to its end — 「海外网 +关注 356 1189」, 「阿伦AI工具库
+            // +关注 96 470」 along its foot, the follow button green at the bottom left — taken for WeChat's list by that
+            // green: its back 「on the list already」, nothing clicked, the article left open 211 s and more): words along the
+            // foot that are no tab's say it is no list
+            if view == .unknown, XiaoLanPanes.cancelButton(rows) == nil, !XiaoLanPanes.footWordsNoTabs(rows),
+               let px = WatchOCR.Pixels(crop), XiaoLanPanes.tabApp(px) != nil {
                 view = .list
             }
             let look = PaneLook(side: side, rect: r, crop: crop, rows: rows, view: view)

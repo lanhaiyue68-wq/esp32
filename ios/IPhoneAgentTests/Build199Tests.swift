@@ -750,6 +750,14 @@ import UIKit
         XCTAssertEqual(lines.map(\.text), ["全新行车记录仪.docx"])
         XCTAssertTrue(XiaoLanMediaFind.fileIconLetters("W"))
         XCTAssertTrue(XiaoLanMediaFind.appShareLink("https://v.douyin.com/M5h32iiTJ9"))
+        // 210: an article's foot (its green 「+关注」 where WeChat's chosen tab is) is no list's tab bar
+        func foot(_ ts: [String]) -> [[CandidatePicker.Piece]] {
+            ts.enumerated().map { i, t in [CandidatePicker.Piece(text: t, box: CGRect(x: 0.1 + Double(i) * 0.2, y: 0.97, width: 0.08, height: 0.015))] }
+        }
+        XCTAssertTrue(XiaoLanPanes.footWordsNoTabs(foot(["+关注", "96", "470"])))
+        XCTAssertFalse(XiaoLanPanes.footWordsNoTabs(foot(["微信", "通讯录", "发现", "我"])))
+        XCTAssertFalse(XiaoLanPanes.footWordsNoTabs([]), "a list whose tab bar was not read at all")
+        XCTAssertFalse(XiaoLanPanes.footWordsNoTabs(foot(["徽信", "12", "99+"])), "a misread tab and its unread counts")
         XCTAssertFalse(XiaoLanMediaFind.appShareLink("https://mp.weixin.qq.com/s/abc"))
         // 210: a banner with no colon — Echo's own, a private chat's — known by its own 「现在」 at the window's top right
         let banner = [CandidatePicker.Piece(text: "去。请看一下这个聊天，需要的话", box: CGRect(x: 0.05, y: 0.02, width: 0.6, height: 0.02)),

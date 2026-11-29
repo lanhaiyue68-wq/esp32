@@ -470,6 +470,19 @@ import UIKit
     /// The chat lists' own titles (WeChat's carries the unread count: 微信(3)).
     static let listTitles: Set<String> = ["微信", "消息", "WeChat", "Chats", "Messages"]
 
+    /// 210: the chat lists' tab labels (WeChat's and WeCom's), as read.
+    static let tabLabels: Set<String> = ["微信", "徽信", "通讯录", "通訊錄", "发现", "發現", "我", "消息", "邮件", "郵件", "文档", "文檔",
+                                         "工作台", "日程", "会议", "會議"]
+    /// 210: words along a window's foot (under 0.935 of it) that are none of the tab bar's — a page's own bar (an
+    /// article's 「+关注」 and its counts): no list's tab bar there.
+    static func footWordsNoTabs(_ rows: [[Piece]]) -> Bool {
+        rows.joined().contains { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            // a tab's unread count (「12」, 「99+」) is the tab bar's own
+            return Double(p.box.midY) > 0.935 && t.count >= 2 && !tabLabels.contains(t) && t.contains { !$0.isNumber && $0 != "+" }
+        }
+    }
+
     /// Where to tap to type: the white field at the bottom of a chat window, found from the bottom up (WeCom's row of
     /// buttons above it, 企业名片 / 快捷回复, is grey-white and left alone). Three columns, two of them white: the hint
     /// text (轻触说话转文字, 发消息或按住…) and WeChat's microphone cover one at most. Tapped left of the middle, on the

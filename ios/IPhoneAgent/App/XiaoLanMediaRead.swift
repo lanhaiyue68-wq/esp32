@@ -1281,12 +1281,26 @@ extension AppModel {
         let failed = "点了网址没有打开（\(url)）"
         let pressed = XiaoLanPanes.onScreen(CGPoint(x: piece.box.midX, y: piece.box.midY), in: chat.rect)
         let before = await MainActor.run { UIPasteboard.general.changeCount }
-        pointer.aimLoosely(0.03 * Double(chat.rect.width), 0.008)
-        do { try await pointer.longPress(Double(pressed.x), Double(pressed.y), seconds: 0.8) } catch {
-            return (nil, failed + "，长按网址也失败")
+        // 210 (Echo 209 11-30 23:50, WeChat: the share's full text closed, the message pressed 1.4 s on while it still slid
+        // away — no menu, 「长按后没看到「复制」」; pressed by hand on a still chat, its menu came at once): pressed on a still
+        // window, and once more should no menu with 复制 come
+        await feed.settled(quiet: 0.4, least: 0.5, most: 2.0)
+        var pressMenu: PaneLook?
+        for attempt in 0..<2 where pressMenu.flatMap({ XiaoLanMediaFind.copyItem($0.rows) }) == nil {
+            if attempt == 1 {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): no 复制 after the long press; pressed once more")
+                if let l = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }), XiaoLanMediaFind.menuBand(l.rows) != nil {
+                    await paneMediaCloseMenu(l)
+                }
+                await feed.settled(quiet: 0.4, least: 0.5, most: 2.0)
+            }
+            pointer.aimLoosely(0.03 * Double(chat.rect.width), 0.008)
+            do { try await pointer.longPress(Double(pressed.x), Double(pressed.y), seconds: 0.8) } catch {
+                return (nil, failed + "，长按网址也失败")
+            }
+            pressMenu = await paneLook(job.side, after: now(), tries: 4, until: { XiaoLanMediaFind.copyItem($0.rows) != nil })
         }
-        guard let menu = await paneLook(job.side, after: now(), tries: 4, until: { XiaoLanMediaFind.copyItem($0.rows) != nil }),
-              let copy = XiaoLanMediaFind.copyItem(menu.rows) else {
+        guard let menu = pressMenu, let copy = XiaoLanMediaFind.copyItem(menu.rows) else {
             if let l = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) { await paneMediaCloseMenu(l) }
             return (nil, failed + "，长按后没看到「复制」")
         }
