@@ -25,7 +25,7 @@ import Foundation
     /// came in after the mark was read is among them).
     static func pick(_ lines: [WatchReport.Line], history: [WatchReport.Line]?, opened: Opened, firstSinceLaunch: Bool = false,
                      seen: Set<String> = [], isEcho: (WatchReport.Line) -> Bool = { _ in false },
-                     avatarTops: [Double]? = nil, previewY: Double? = nil, justRead: Bool = false) -> Pick {
+                     avatarTops: [Double]? = nil, previewY: Double? = nil, justRead: Bool = false, stale: Bool = false) -> Pick {
         let mineAt = lines.lastIndex { $0.mine }
         let afterMine = mineAt.map { $0 + 1 } ?? 0
         let start = anchor(lines, history: history ?? [])
@@ -73,6 +73,14 @@ import Foundation
             // lines of that read are surely still on the window: what comes after them, wherever they are, is new
             if justRead, let end = readEnd(lines, history: history ?? []) {
                 return Pick(lines: Array(lines[end...]), anchored: true, why: "read again right after its read")
+            }
+            // 211 (Echo 210 11-30 03:00, the night's test: WeCom's back clicked by the window's very top scrolled 蓝海乐 up to
+            // the day before — a voice note, a video and a picture under 「昨天 22:13」, an 「EchoTest218.docx」 of mine over
+            // them taken for the last line read (one is sent every round) — and all three were looked at and answered):
+            // `stale`, the window's lowest time label two hours or more back — the chat scrolled up — nothing on it is new
+            // without a mark
+            if stale {
+                return Pick(lines: [], anchored: false, why: "the window shows older lines (its lowest time label two hours or more back): none new")
             }
             guard let start else {
                 // 198 (B16/B17, Echo 197 11-28 15:41–15:43: 「你工号多少 我要表扬你」 and a 个人名片 came in while 蓝海乐 was

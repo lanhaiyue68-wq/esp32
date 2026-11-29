@@ -1440,9 +1440,19 @@ extension AppModel {
             }
             lines = XiaoLanMediaFind.steadySenders(lines, known: (before ?? []).map(\.sender), names: listed)
         }
+        // 211: the window's lowest time label (centred grey 「昨天 22:13」, 「1:56」) two hours or more back — the chat
+        // scrolled up to older lines (XiaoLanBatch.pick's `stale`)
+        let lowestLabel = look.rows.joined().compactMap { p -> (Double, Date)? in
+            guard (0.3...0.7).contains(Double(p.box.midX)), let d = XiaoLanGroups.chatTime(p.text) else { return nil }
+            return (Double(p.box.midY), d)
+        }.max { $0.0 < $1.0 }
+        let stale = lowestLabel.map { Date().timeIntervalSince($0.1) >= 2 * 3600 } ?? false
+        if stale, let l = lowestLabel {
+            DebugLog.write("watch: \(app.rawValue): \(name): its lowest time label is \(Int(Date().timeIntervalSince(l.1) / 60)) min back (scrolled up?)")
+        }
         let pick = XiaoLanBatch.pick(lines, history: before, opened: opened, firstSinceLaunch: firstSinceLaunch,
                                      seen: state.seen[key] ?? [], isEcho: { XiaoLanMediaFind.isEcho($0.text, of: echoList) },
-                                     avatarTops: avatarTops, previewY: previewY, justRead: justRead)
+                                     avatarTops: avatarTops, previewY: previewY, justRead: justRead, stale: stale)
         var fresh = pick.lines
         // 195 (N86, WeCom 11-28 01:09 and 01:16: its mark said 2, only 「2」 came, its lone 「1」 neither read nor read off its
         // bubble, though both were on the window — the cause not found off the iPad): fewer new than its mark, what was

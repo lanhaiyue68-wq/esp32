@@ -174,6 +174,13 @@ import UIKit
                        ["这个链接说的是啥", "[语音] 5\"", "[撤回] 蓝海乐 撤回了一条消息"])
         XCTAssertTrue(XiaoLanBatch.pick(lines, history: history, opened: .live, firstSinceLaunch: true).lines.isEmpty,
                       "open when watching started, no mark: read")
+        // 211: the chat scrolled up — its lowest time label hours back — a line of mine sent every round over older ones
+        let old = [mine("EchoTest218.docx"), theirs("[语音] 4\""), theirs("[视频] 0:04"), theirs("[图片]")]
+        let sent = [theirs("在吗"), mine("EchoTest218.docx")]
+        XCTAssertFalse(XiaoLanBatch.pick(old, history: sent, opened: .live).lines.isEmpty, "as it was taken")
+        XCTAssertTrue(XiaoLanBatch.pick(old, history: sent, opened: .live, stale: true).lines.isEmpty)
+        XCTAssertTrue(XiaoLanBatch.pick(old, history: sent, opened: .missed, stale: true).lines.isEmpty)
+        XCTAssertFalse(XiaoLanBatch.pick(old, history: sent, opened: .mark(1), stale: true).lines.isEmpty, "a mark says so")
     }
 
     /// A voice note's words (reported with it) take no place among the newest.
