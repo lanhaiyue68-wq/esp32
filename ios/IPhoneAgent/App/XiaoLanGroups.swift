@@ -191,6 +191,16 @@ import UIKit
         }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }
 
+    /// 208 (Echo 208 11-29 20:43, WeCom: the saved photo's ring clicked, the click landing 0.014 under it, on the photo,
+    /// which opened whole — 原图 标注 发送 at its foot, no 预览; the owner: 「這種情況應該直接點右下角的發送」; walked: that 发送
+    /// sent the photo and the chat came back): the photo opened whole from the album — its foot's 发送, no count, no
+    /// 预览 beside it, and 原图, 标注 or 编辑 there — and where its 发送 is (window fractions).
+    static func photoPreviewSend(_ rows: [[Piece]]) -> CGPoint? {
+        guard find(rows, ["预览", "預覽"], band: 0.8...1) == nil,
+              find(rows, ["原图", "原圖", "标注", "標註", "编辑", "編輯"], band: 0.8...1) != nil else { return nil }
+        return find(rows, ["发送", "發送"], exact: true, band: 0.8...1)
+    }
+
     /// 198 (218 pictures): the album's title row (「最近项目」 by its ✕), window fractions; measured WeChat 0.057.
     static func albumHeaderY(_ rows: [[Piece]]) -> Double {
         find(rows, ["最近项目", "最近項目", "所有照片", "相机胶卷", "相機膠卷", "Recents"], band: 0...0.12).map { Double($0.y) } ?? 0.057
@@ -1642,9 +1652,33 @@ extension AppModel {
             await closeAlbum(album)
             return (false, "相册里没找到刚存的那张（缩图都对不上），没有发送")
         }
-        let ring = XiaoLanMediaFind.cellRing(cells[pick])
-        guard let chosen = await groupStep(album, ring, "the saved photo's ring (cell \(pick))", wide: 0.015, tall: 0.008, until: { XiaoLanGroups.photoSend($0.rows) != nil }),
-              let send = XiaoLanGroups.photoSend(chosen.rows) else {
+        // 208 (Echo 208 11-29 20:43, WeCom: the ring aimed at, the pointer seen 0.005 under it, the click 0.009 lower still
+        // — on the photo, which opened whole; XiaoLanPanes.textLift): the ring aimed at as a line of text is, over its
+        // middle; should the photo open all the same, its own 发送 (the owner's way), once it shows the photo just saved
+        let ring = XiaoLanPanes.onText(XiaoLanMediaFind.cellRing(cells[pick]), in: album.rect)
+        guard let chosen = await groupStep(album, ring, "the saved photo's ring (cell \(pick))", wide: 0.015, tall: 0.008, until: {
+            XiaoLanGroups.photoSend($0.rows) != nil || XiaoLanGroups.photoPreviewSend($0.rows) != nil
+        }) else {
+            await closeAlbum(album)
+            return (false, "相册里没选上刚存的那张（没看到「发送·1」），没有发送")
+        }
+        if XiaoLanGroups.photoSend(chosen.rows) == nil, let previewSend = XiaoLanGroups.photoPreviewSend(chosen.rows) {
+            let gap = WatchOCR.Pixels(chosen.crop).flatMap { XiaoLanMediaFind.previewLook($0) }
+                .map { XiaoLanMediaFind.lookGap($0, want, video: saved.video) } ?? .infinity
+            DebugLog.write("watch: \(app.rawValue): album: the photo opened whole (its ring missed); its look \(String(format: "%.0f", gap)) from the one saved")
+            guard gap <= XiaoLanMediaFind.lookSame else {
+                _ = await paneBackClick(chosen, "photo")
+                await closeAlbum(album)
+                return (false, "相册里点开的不是刚存的那张，没有发送")
+            }
+            guard await groupStep(chosen, previewSend, "发送 (the photo opened)", wide: 0.03, tall: 0.01, until: {
+                !XiaoLanGroups.photoAlbum($0.rows) && XiaoLanGroups.photoPreviewSend($0.rows) == nil
+            }) != nil else {
+                return (false, OrderOutcome.unknownMark + "点了打开的照片上的「发送」，照片页没有关")
+            }
+            return (true, "")
+        }
+        guard let send = XiaoLanGroups.photoSend(chosen.rows) else {
             await closeAlbum(album)
             return (false, "相册里没选上刚存的那张（没看到「发送·1」），没有发送")
         }

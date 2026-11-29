@@ -1574,6 +1574,11 @@ import Foundation
     func revealRowActions(_ x: Double, _ y: Double, room: Double, scroll: Bool, rightward: Bool = false, most: Double = 0.16,
                           curve: Bool = false) async throws {
         try await oneAtATime {
+            // 209 (Echo 208 11-29 20:50, WeCom's ＋ panel: its page turn aimed at, the pointer seen 0.036, 0.035, 0.019 and
+            // 0.008 off after three corrections, 「still off target」, no drag — and no file sent): a page turned anywhere
+            // on the panel is pressed where the pointer is seen within 0.03 of its spot; a row's slide stays within 0.008
+            // (a row is 0.05 tall: further off is the next row's)
+            if curve { aimHalf = Self.dragStartHalf }
             try await point(x, y, aim: true, rehome: pos == nil)
             guard aimSaw else { throw DeviceError(message: "没看到游标停在那一行上，没有滑") }
             lastClick = nil
@@ -1655,6 +1660,9 @@ import Foundation
     /// gesture goes sideways): only sideways swipes keep away from the sides.
     /// 208: an iPad drag that starts inside the screen (not a system edge gesture, not a drawing, not the quick flick)
     /// is pressed only once the pointer is seen on its start.
+    /// 209: how far from a drag's start (screen fraction, each way) the pointer may be seen and the drag pressed there.
+    static let dragStartHalf = (x: 0.03, y: 0.03)
+
     static func seenBeforeDrag(_ start: CGPoint, drawing: Bool, quick: Bool, pad: Bool) -> Bool {
         pad && !drawing && !quick && (0.04...0.96).contains(Double(start.x)) && (0.04...0.96).contains(Double(start.y))
     }
@@ -1697,6 +1705,9 @@ import Foundation
             // pressed on WeChat's window corner and made the window smaller; the owner: 「記住這個錯誤」): on the iPad
             // a drag inside the screen is pressed only where the pointer is seen on its start — aimed at, every time;
             // not seen there, nothing is dragged
+            // 209 (Echo 208 11-29 20:50): what keeps a window's corner from being pressed is the pointer SEEN by the start,
+            // not landed within 0.008 of it — corrections that do not settle there stop a page's scroll for nothing
+            aimHalf = Self.dragStartHalf
             try await point(start.x, start.y, aim: true, rehome: startFromHome)
             guard aimSaw else {
                 pos = nil

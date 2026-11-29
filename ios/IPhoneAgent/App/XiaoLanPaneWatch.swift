@@ -952,7 +952,9 @@ extension AppModel {
                     let since = state.titleless[look.side] ?? t
                     state.titleless[look.side] = since
                     let backs = state.titlelessBacks[look.side] ?? (n: 0, at: -Double.infinity)
-                    if t - since >= 30, backs.n < 3, t - backs.at >= 60 {
+                    // 209 (Echo 208 11-29 21:00: an article scrolled to its end, its bar hidden — the first back only took it
+                    // to its top; the next came 3 minutes on, WeCom's jobs between): again 10 s after a back, not a minute
+                    if t - since >= 30, backs.n < 3, t - backs.at >= 10 {
                         state.titlelessBacks[look.side] = (backs.n + 1, t)
                         DebugLog.write("watch: side \(look.side) on a page that is no chat for \(Int(t - since)) s; back by its arrow (try \(backs.n + 1) of 3)")
                         _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
@@ -1068,7 +1070,7 @@ extension AppModel {
                 let since = state.titleless[look.side] ?? t
                 state.titleless[look.side] = since
                 let backs = state.titlelessBacks[look.side] ?? (n: 0, at: -Double.infinity)
-                guard t - since >= 20, backs.n < 3, t - backs.at >= 60 else { return }
+                guard t - since >= 20, backs.n < 3, t - backs.at >= 10 else { return }  // 209: 10 s after a back, not a minute
                 state.titlelessBacks[look.side] = (backs.n + 1, t)
                 DebugLog.write("watch: side \(look.side) on a page with no title for \(Int(t - since)) s (a link's page left open?); back by its arrow (try \(backs.n + 1) of 3)")
                 _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
@@ -1536,10 +1538,18 @@ extension AppModel {
         let quotePx = WatchOCR.Pixels(look.crop)
         for (i, m) in messages.enumerated() {
             var quoted: (text: String, at: CGPoint)?
+            var question = m.text
             if kinds[i] == nil, let px = quotePx {
                 quoted = XiaoLanMediaFind.quoteUnder(look.rows, line: m.text,
                                                      rank: messages[(i + 1)...].filter { $0.text == m.text }.count,
                                                      isBox: { XiaoLanMediaFind.onQuote($0, px) })  // 193: WeCom's box too
+                // 209 (Echo 208 11-29 21:02, WeCom: the quote's 「蓝海乐：」 joined to the question): the question without it
+                if quoted == nil, let bare = XiaoLanMediaFind.questionAfterHead(m.text),
+                   let q = XiaoLanMediaFind.quoteUnder(look.rows, line: bare, rank: messages[(i + 1)...].filter { $0.text == m.text }.count,
+                                                       isBox: { XiaoLanMediaFind.onQuote($0, px) }) {
+                    DebugLog.write("watch: \(app.rawValue): \(name): 「\(m.text.prefix(24))」 read with its quote's writer at its front; the question 「\(bare.prefix(20))」")
+                    (quoted, question) = (q, bare)
+                }
             }
             // 198 (B15, Echo 197 11-28 15:41, the owner: 「引用的對」: 「这里面是什么」 quoting a line of words went to the
             // server bare, and the answer guessed): a quote of words goes with the line, after it (as a media quote's
@@ -1555,7 +1565,7 @@ extension AppModel {
                 DebugLog.write("watch: \(app.rawValue): \(name): 「\(m.text.prefix(20))」 quotes a \(qk.rawValue): 「\(q.text.prefix(40))」")
                 var job = MediaJob(app: app, side: look.side, chat: name, group: read.group, sender: m.sender, kind: qk,
                                    text: q.text, atMe: m.atMe)
-                job.question = m.text
+                job.question = question  // 209: without a quote's writer joined to it
                 job.questionRank = messages[(i + 1)...].filter { $0.text == m.text }.count
                 jobs.append(job)
                 continue

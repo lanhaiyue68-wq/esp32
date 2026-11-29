@@ -161,13 +161,29 @@ extension AppModel {
     /// times, until the chat shows. Its list showing, nothing more is clicked.
     @discardableResult
     private func paneMediaBack(_ job: MediaJob, most: Int = 3) async -> Bool {
-        for _ in 0..<most {
+        var waitedOnName = false
+        var left = most
+        while left > 0 {
             // 193 (N57): a window not told (a black player, a page dimmed under a sheet) is read where it was, never left
             guard let l = await paneLookInPlace(job.side, after: now()) else {
                 DebugLog.write("watch: \(job.app.rawValue): \(job.chat): no window known on this side; not back (N57)")
                 return false
             }
-            if isJobChat(l, job) { return true }
+            // 209 (Echo 208 11-29 21:00, WeChat: an article read to its end, and the owner's next message came down as a
+            // banner over the window's top, 「蓝海乐 / 这里面是什么」 — no colon, so no banner to WatchOCR — and its 「蓝海乐」
+            // read as the window's title: 「back on the chat」, nothing clicked, the article left open 211 s and WeChat
+            // unwatched): the chat's name at the top counts only over the chat's own grey (or WeCom's quick bar), as the
+            // watch reads a chat; else looked at again once, 3 s on, the banner gone, and the page backed out of
+            if isJobChat(l, job) {
+                if let px = WatchOCR.Pixels(l.crop), XiaoLanPanes.chatBackground(px) || XiaoLanPanes.weworkBar(l.rows) { return true }
+                if !waitedOnName {
+                    waitedOnName = true
+                    DebugLog.write("watch: \(job.app.rawValue): \(job.chat): its name at the window's top, no chat under it (a banner over a page?); looked at again in 3 s")
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    continue
+                }
+            }
+            left -= 1
             if l.view == .list { return false }
             // a sheet over the page (WeCom's 「即将离开」, WeChat's 「离开微信」) first: its 取消
             if let cancel = XiaoLanMediaFind.leaveSheet(l.rows) {
@@ -456,7 +472,17 @@ extension AppModel {
             await feed.settled(quiet: 0.4, least: 0.6, most: 2)
             if let again = await paneMediaChat(job, after: now()) { look = again; found = blockOn(again) }
         }
-        guard let block = found else { return await fromThumbnail("not found as a block", look) }
+        guard var block = found else { return await fromThumbnail("not found as a block", look) }
+        // 209 (Echo 208 11-29 20:59, WeChat: the picture found at (0.138, 0.715), a file card came in as it was aimed at, the
+        // chat moved up under the pointer, and the click opened the file's page — told for the picture): the chat looked at
+        // once more just before the click, the picture's block taken off that look; gone from it, told from the thumbnail
+        if let fresh = await paneMediaChat(job, after: now()) {
+            guard let again = blockOn(fresh) else { return await fromThumbnail("gone from its place before the click", fresh) }
+            if abs(Double(again.midY - block.midY)) > 0.01 {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the picture moved (\(String(format: "%.3f → %.3f", block.midY, again.midY))) before the click; clicked where it is now")
+            }
+            (look, block) = (fresh, again)
+        }
         let width = Double(look.rect.width)
         let author = XiaoLanMediaFind.cardAuthor(look.rows, in: block)  // 191: a 视频号 card's
         guard await paneTap(CGPoint(x: block.midX, y: block.midY), in: look.rect, wide: Double(block.width) / 3, tall: Double(block.height) / 3),
@@ -467,7 +493,8 @@ extension AppModel {
         // 208 (Echo 207 11-29 18:14: a share's bubble clicked for the picture, an article opened with WeChat's 「即将打开
         // 公众号…」 取消 / 允许 over it, and three backs that never reached the chat): a dialog to go on is no picture's —
         // cancelled, backed out of, the picture told from the chat
-        if XiaoLanMediaFind.goOnDialog(shown.rows) {
+        // 209: a file's own page (预览 and 下载) is no picture's either — another message clicked
+        if XiaoLanMediaFind.goOnDialog(shown.rows) || XiaoLanMediaFind.filePage(shown.rows) {
             DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the click on the picture opened a dialog, no picture (\(String(format: "%.3f, %.3f", block.midX, block.midY))); cancelled, back")
             await paneMediaCancelSheet(job)
             await paneMediaBack(job)
@@ -540,7 +567,8 @@ extension AppModel {
     /// read off the page (OCR) are its content.
     /// 192 (N45): `at`, a quote of the file to click instead of its card (measured 11-27 16:00: the same page opens).
     private func paneMediaFile(_ job: MediaJob, _ look: PaneLook, at: CGPoint? = nil) async -> (seen: String?, why: String?) {
-        guard let card = at ?? XiaoLanMediaFind.fileCard(look.rows, hint: job.text) else { return (nil, "没找到文件卡片") }
+        // 209: a quote's line (given) aimed over its middle; a card is tall enough as it is
+        guard let card = at.map({ XiaoLanPanes.onText($0, in: look.rect) }) ?? XiaoLanMediaFind.fileCard(look.rows, hint: job.text) else { return (nil, "没找到文件卡片") }
         guard await paneTap(card, in: look.rect, wide: 0.1, tall: 0.01) else { return (nil, "文件没点到") }
         var words = ""
         let width = Double(look.rect.width)
@@ -712,7 +740,7 @@ extension AppModel {
         case .image:
             // 198 (Echo 197 11-28 05:30): the quote's thumbnail clicked opens that picture in the viewer; looked at as a
             // picture (not as a page), closed by a click where the pointer rests (user 11-28's rule for pictures)
-            guard await paneTap(q.at, in: look.rect, wide: 0.05, tall: 0.008),
+            guard await paneTap(XiaoLanPanes.onText(q.at, in: look.rect), in: look.rect, wide: 0.05, tall: 0.008),  // 209: a quote's line, over its middle
                   let opened = await paneLook(job.side, after: now(), tries: 6, until: { !self.isJobChat($0, job) }), !isJobChat(opened, job) else {
                 return (nil, "点了引用，没有打开")
             }
@@ -726,7 +754,7 @@ extension AppModel {
                 r = (nil, "图片打开了，但没看出内容（没设模型或调用失败）")
             }
         default:
-            guard await paneTap(q.at, in: look.rect, wide: 0.05, tall: 0.008),
+            guard await paneTap(XiaoLanPanes.onText(q.at, in: look.rect), in: look.rect, wide: 0.05, tall: 0.008),  // 209: a quote's line, over its middle
                   let opened = await paneLook(job.side, after: now(), tries: 6, until: { !self.isJobChat($0, job) }), !isJobChat(opened, job) else {
                 return (nil, "点了引用，没有打开")
             }
@@ -741,7 +769,7 @@ extension AppModel {
     /// back to the question): the quoted message itself opened there as its kind's job would, then back down. nil: the
     /// chat did not move to it (the caller goes on as for WeChat).
     private func paneMediaQuotedJump(_ job: MediaJob, _ look: PaneLook, quote q: (text: String, at: CGPoint)) async -> (seen: String?, why: String?)? {
-        guard await paneTap(q.at, in: look.rect, wide: 0.05, tall: 0.008),
+        guard await paneTap(XiaoLanPanes.onText(q.at, in: look.rect), in: look.rect, wide: 0.05, tall: 0.008),  // 209: a quote's line, over its middle
               let jumped = await paneLook(job.side, after: now(), tries: 4, until: { l in
                   XiaoLanMediaFind.backToQuote(l.rows) != nil || !self.isJobChat(l, job)
               }) else { return nil }
@@ -1146,7 +1174,7 @@ extension AppModel {
             await paneMediaClosePage(job)
             return (nil, "微信挡了这个链接，长按网址后没看到「打开链接」")
         }
-        _ = await paneTap(open, in: page.rect, wide: 0.03, tall: 0.008)
+        _ = await paneTap(XiaoLanPanes.onText(open, in: page.rect), in: page.rect, wide: 0.03, tall: 0.008)  // 209: over its middle
         // Safari over the whole screen within ~8 s, its page loaded ~4 s after (measured 11-27)
         guard let shown = await paneSafariFrame() else {
             if found == nil { XiaoLanSpots.missed(.menuOpenLink, app: .wechat, width: width) }
@@ -1219,7 +1247,7 @@ extension AppModel {
             if let l = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) { await paneMediaCloseMenu(l) }
             return (nil, failed + "，长按后没看到「复制」")
         }
-        guard await paneTap(copy, in: menu.rect, wide: 0.02, tall: 0.008) else {
+        guard await paneTap(XiaoLanPanes.onText(copy, in: menu.rect), in: menu.rect, wide: 0.02, tall: 0.008) else {  // 209: over its middle
             await paneMediaCloseMenu(menu)
             return (nil, failed + "，「复制」没点到")
         }
@@ -1426,7 +1454,7 @@ extension AppModel {
             return false
         }
         let inferred = XiaoLanMediaFind.menuItem(menu.rows, "引用") == nil
-        guard await paneTap(item, in: menu.rect, wide: 0.03, tall: 0.008) else {
+        guard await paneTap(XiaoLanPanes.onText(item, in: menu.rect), in: menu.rect, wide: 0.03, tall: 0.008) else {  // 209: aimed over the words' middle (XiaoLanPanes.textLift; 「引用」 measured 11-29: its middle took nothing, 0.009 over it took)
             await paneMediaCloseMenu(menu)
             return false
         }

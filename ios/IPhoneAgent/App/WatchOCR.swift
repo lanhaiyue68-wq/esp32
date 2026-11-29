@@ -213,6 +213,12 @@ enum WatchOCR {
             // 198 (Echo 197 11-28 05:16: WeCom's floating 「↓ 1条新消息」 chip, read 「¥1条新消息」, reported as the owner's line
             // and answered): the chip is no message
             if newMessagesChip(p.text) { continue }
+            // 209 (Echo 207 and 208 11-29, WeChat: a .doc card read 「全新行车 / 记录仪.docx」, its icon 「W」 on its light blue —
+            // taken for a bubble of mine by that blue — and 「305KB未下载」: the W closed the card's line, so its size came out
+            // a message of its own, reported, and the card was never opened): a file icon's letters right by a file's name
+            // are no line
+            if let o = open, XiaoLanMediaFind.fileIconLetters(p.text), XiaoLanMediaFind.fileName(o.text) != nil,
+               Double(p.box.minY) - o.bottom < 0.03 { continue }
             let top = Double(p.box.minY), bottom = Double(p.box.maxY), height = Double(p.box.height)
             switch p.kind {
             case .mine, .theirs:

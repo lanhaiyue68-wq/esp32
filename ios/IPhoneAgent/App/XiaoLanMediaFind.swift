@@ -195,6 +195,11 @@ enum XiaoLanMediaFind {
     /// The line a recall is reported as.
     static func recallLine(_ who: String) -> String { "[撤回] \(who) 撤回了一条消息" }
 
+    /// 209: the letters on a file card's icon, read as a word of their own (WeChat's 「W」 on a .doc's light blue).
+    static func fileIconLetters(_ text: String) -> Bool {
+        ["W", "X", "P", "PDF", "PPT", "XLS", "DOC", "ZIP", "TXT", "RAR"].contains(text.filter { !$0.isWhitespace }.uppercased())
+    }
+
     /// 192 (B28): a file card's size line alone — 「12KB未下载」, 「486KB 未下载」, 「15K」, 「1.2MB 已下载」.
     static func fileSizeLine(_ text: String) -> Bool {
         let t = text.filter { !$0.isWhitespace }
@@ -841,6 +846,12 @@ enum XiaoLanMediaFind {
         return pictureBlocks(px, pieces: pieces, top: top, bottom: bottom).filter { b in
             !lengths.contains { v in b.insetBy(dx: -0.02, dy: -0.02).contains(CGPoint(x: v.midX, y: v.midY)) }
         }
+    }
+
+    /// 209 (Echo 208 11-29 20:59, WeChat: a file card clicked for a picture opened its page — 「全新行车记录仪.docx / 文件大小：
+    /// 305KB / 预览 / 下载 / 14天内可以预览和下载」): a file's own page, 预览 in its lower part and 下载 on it.
+    static func filePage(_ rows: [[Piece]]) -> Bool {
+        button(rows, "预览", top: 0.4) != nil && rows.joined().contains { $0.text.filter { !$0.isWhitespace } == "下载" }
     }
 
     /// 208: a dialog over the window asking to go on (WeChat's 「即将打开公众号…的内容」 取消 / 允许) — no picture viewer.
@@ -1706,6 +1717,25 @@ enum XiaoLanMediaFind {
         return Double(gaps.reduce(0, +)) / Double(gaps.count)
     }
 
+    /// 208 (Echo 208 11-29 20:43: the album's photo opened whole by a missed ring): the look of a photo shown whole in a
+    /// viewer — its picture's bounds (rows and columns under a third dark, between 0.08 and 0.82 of the window, the
+    /// viewer's bars left out), their centred square, as XiaoLanMedia.photoLook takes a saved photo's; nil: no picture.
+    /// Measured on that frame: the photo just saved 1.6 from its look, two other pictures 139 and 163.
+    static func previewLook(_ px: WatchOCR.Pixels) -> [(Int, Int, Int)]? {
+        func dark(_ c: (Int, Int, Int)) -> Bool { max(c.0, c.1, c.2) <= 40 }
+        let top = 0.08, bottom = 0.82, n = 60
+        let ys = (0..<n).map { top + (bottom - top) * (Double($0) + 0.5) / Double(n) }
+        let xs = (0..<n).map { (Double($0) + 0.5) / Double(n) }
+        let rows = ys.filter { y in Double(xs.filter { !dark(px.rgb($0, y)) }.count) > 0.3 * Double(n) }
+        let cols = xs.filter { x in Double(ys.filter { !dark(px.rgb(x, $0)) }.count) > 0.3 * Double(n) }
+        guard let y0 = rows.first, let y1 = rows.last, let x0 = cols.first, let x1 = cols.last, y1 > y0, x1 > x0 else { return nil }
+        // its centred square, in pixels (the window is not square)
+        let wPx = (x1 - x0) * Double(px.w), hPx = (y1 - y0) * Double(px.h), side = min(wPx, hPx)
+        let sw = side / Double(px.w), sh = side / Double(px.h)
+        let square = CGRect(x: (x0 + x1) / 2 - sw / 2, y: (y0 + y1) / 2 - sh / 2, width: sw, height: sh)
+        return squareLook(px, in: square)
+    }
+
     /// 205: a look of a cell with no photo — the album's white throughout.
     static func blankLook(_ look: [(Int, Int, Int)]) -> Bool { !look.isEmpty && look.allSatisfy { min($0.0, $0.1, $0.2) >= 240 } }
 
@@ -1865,7 +1895,22 @@ enum XiaoLanMediaFind {
         }
         guard let colon = text.firstIndex(where: { $0 == "：" || $0 == ":" }) else { return nil }
         let body = String(text[text.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-        return body.isEmpty ? nil : (body, CGPoint(x: Double(head.box.midX), y: Double(head.box.midY)))
+        // 209 (Echo 208 11-29 21:03, WeChat: 「这里面是什么」 quoting the owner's picture — its box 「蓝海乐：」 and a thumbnail,
+        // no words — dropped here as 「nothing quoted」 and reported bare, though quotedKind (198) takes a writer alone for a
+        // picture's quote): the writer alone is given back, its thumbnail (right of it) the place to click
+        if body.isEmpty {
+            return (text.trimmingCharacters(in: .whitespaces), CGPoint(x: Double(head.box.maxX) + 0.03, y: Double(head.box.midY)))
+        }
+        return (body, CGPoint(x: Double(head.box.midX), y: Double(head.box.midY)))
+    }
+
+    /// 209 (Echo 208 11-29 21:02, WeCom: 「这里面是什么」 quoting a .doc — the box's 「蓝海乐：」, on WeCom's 248 read as the
+    /// bubble's white, joined to the question, 「蓝海乐： 这里面是什么」 — so the question's own line was never found and the
+    /// doc never opened): the question without a quote's 「name：」 joined at its front; nil when there is none.
+    static func questionAfterHead(_ text: String) -> String? {
+        guard quoteHead(text), let i = text.firstIndex(where: { $0 == "：" || $0 == ":" }) else { return nil }
+        let rest = text[text.index(after: i)...].trimmingCharacters(in: .whitespaces)
+        return rest.count >= 2 ? rest : nil
     }
 
     /// 193 (N60, WeCom on the iPad 11-27 18:25: 「这里面是什么东西」 quoting 「账户交易明细(1).xls」 — WeCom puts the quote in

@@ -711,6 +711,12 @@ import UIKit
         XCTAssertFalse(XiaoLanMediaFind.pageStillLoading(rows((1...6).map { "第\($0)段：这是一段足够长的正文内容用来凑够字数" })))
         XCTAssertTrue(XiaoLanMediaFind.goOnDialog(rows(["即将打开公众号“翔哥AI实", "战日记”的内容", "取消", "允许"])))
         XCTAssertFalse(XiaoLanMediaFind.goOnDialog(rows(["关于翔哥", "我是"])))
+        // 209: a file's own page (its 预览 and 下载 in its lower part) is no picture's viewer
+        let page = [[CandidatePicker.Piece(text: "全新行车记录仪.docx", box: CGRect(x: 0.2, y: 0.3, width: 0.5, height: 0.02))],
+                    [CandidatePicker.Piece(text: "预览", box: CGRect(x: 0.2, y: 0.6, width: 0.1, height: 0.02)),
+                     CandidatePicker.Piece(text: "下载", box: CGRect(x: 0.6, y: 0.6, width: 0.1, height: 0.02))]]
+        XCTAssertTrue(XiaoLanMediaFind.filePage(page))
+        XCTAssertFalse(XiaoLanMediaFind.filePage(rows(["14天内可以预览和下载"])), "the words in a sentence")
         XCTAssertFalse(XiaoLanMediaFind.goOnDialog(rows(["一张截图里的字", "取消", "别的字", "允许"])), "the two words anywhere in a picture")
         let sideBySide = [[CandidatePicker.Piece(text: "取消", box: CGRect(x: 0.2, y: 0.5, width: 0.08, height: 0.02)),
                            CandidatePicker.Piece(text: "允许", box: CGRect(x: 0.6, y: 0.5, width: 0.08, height: 0.02))]]
@@ -722,6 +728,79 @@ import UIKit
         let menu = [item("转发", 0.117, 0.322), item("5用", 0.254, 0.323), item("导入全", 0.396, 0.322), item("多选", 0.808, 0.322), item("很好用", 0.3, 0.6)]
         XCTAssertEqual(Double(XiaoLanMediaFind.quoteItemLoose(menu, in: 0.30...0.35)?.x ?? 0), 0.254, accuracy: 0.001)
         XCTAssertNil(XiaoLanMediaFind.quoteItemLoose([item("转发", 0.117, 0.322), item("很好用", 0.3, 0.6)], in: 0.30...0.35))
+    }
+
+    /// 209 (Echo 208 11-29 20:59, WeChat, read off the iPad: the card's lines and its icon's 「W」, the W's light blue taken
+    /// for a bubble of mine): one line, the card's name.
+    func testAFileCardsIconLetterSplitsNothing() {
+        func w(_ t: String, _ cx: Double, _ cy: Double, _ bw: Double, _ bh: Double, _ k: WatchOCR.Kind) -> WatchOCR.Piece {
+            WatchOCR.Piece(text: t, box: CGRect(x: cx - bw / 2, y: cy - bh / 2, width: bw, height: bh), kind: k)
+        }
+        let card = [w("全新行车", 0.295, 0.328, 0.197, 0.023, .theirs), w("记录仪.docx", 0.330, 0.355, 0.269, 0.022, .theirs),
+                    w("W", 0.700, 0.358, 0.055, 0.022, .mine), w("305KB未下载", 0.336, 0.381, 0.277, 0.018, .theirs)]
+        let lines = WatchOCR.lines(card, title: "蓝海乐").lines
+        XCTAssertEqual(lines.map(\.text), ["全新行车记录仪.docx"])
+        XCTAssertTrue(XiaoLanMediaFind.fileIconLetters("W"))
+        XCTAssertFalse(XiaoLanMediaFind.fileIconLetters("Wow"))
+    }
+
+    /// 209 (Echo 208 11-29 21:02–21:03): WeChat's quote of a picture — its writer alone, a thumbnail beside — is a
+    /// picture's, clicked on the thumbnail; WeCom's writer joined to the question is taken off it, and its quote found over it.
+    func testAPicturesQuoteAndAWriterJoinedToTheQuestion() throws {
+        let F = XiaoLanMediaFind.self
+        func p(_ t: String, _ x: Double, _ y: Double, _ w: Double = 0.3) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y, width: w, height: 0.02))]
+        }
+        // WeChat: the question, the grey box under it with the writer only
+        let weChat = [p("1.53复制打开抖音，看看【江", 0.17, 0.6), p("这里面是什么", 0.17, 0.75, 0.2), p("蓝海乐：", 0.17, 0.8, 0.1)]
+        let picture = try XCTUnwrap(F.quoteUnder(weChat, line: "这里面是什么", isBox: { $0.minY > 0.78 }))
+        XCTAssertEqual(F.quotedKind(picture.text), .image)
+        XCTAssertEqual(Double(picture.at.x), 0.30, accuracy: 0.001, "its thumbnail, right of the writer")
+        // WeCom: 「蓝海乐：」 / the file / the question, the first two on the box
+        XCTAssertEqual(F.questionAfterHead("蓝海乐： 这里面是什么"), "这里面是什么")
+        XCTAssertNil(F.questionAfterHead("这里面是什么"))
+        XCTAssertNil(F.questionAfterHead("https://v.douyin.com/x"))
+        let weCom = [p("蓝海乐：", 0.17, 0.52, 0.1), p("全新樱花树热水器（1）.doc", 0.18, 0.55), p("这里面是什么", 0.17, 0.6, 0.2)]
+        let isBox: (CGRect) -> Bool = { $0.minY < 0.57 }
+        XCTAssertNil(F.quoteUnder(weCom, line: "蓝海乐： 这里面是什么", isBox: isBox), "as read, joined: not found")
+        let doc = try XCTUnwrap(F.quoteUnder(weCom, line: "这里面是什么", isBox: isBox))
+        XCTAssertEqual(F.quotedKind(doc.text), .file)
+    }
+
+    /// 208 (Echo 208 11-29 20:43, WeCom: the album's photo opened whole by a missed ring; the owner: 「直接點右下角的發送」):
+    /// the photo's own page told from the album by its foot, and its look taken off the viewer's dark.
+    func testThePhotoOpenedWholeAndItsLook() throws {
+        func p(_ t: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.04, y: y - 0.01, width: 0.08, height: 0.02))]
+        }
+        let opened = [p("Echo198测试图片218", 0.47, 0.5), p("原图", 0.1, 0.98), p("标注", 0.5, 0.98), p("发送", 0.88, 0.98)]
+        XCTAssertEqual(Double(XiaoLanGroups.photoPreviewSend(opened)?.x ?? 0), 0.88, accuracy: 0.001)
+        let album = [p("最近项目", 0.5, 0.05), p("预览", 0.1, 0.98), p("原图", 0.5, 0.98), p("发送", 0.88, 0.98)]
+        XCTAssertNil(XiaoLanGroups.photoPreviewSend(album), "the album's own foot (预览 there)")
+        XCTAssertTrue(XiaoLanGroups.photoAlbum(album))
+        XCTAssertFalse(XiaoLanGroups.photoAlbum(opened))
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func viewer(_ colour: UIColor) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 480, height: 1100), format: format).image { ctx in
+                UIColor.black.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 1100))
+                colour.setFill(); ctx.fill(CGRect(x: 0, y: 400, width: 480, height: 320))  // a wide photo across the window
+            }
+        }
+        let blue = try XCTUnwrap(viewer(.systemBlue).jpegData(compressionQuality: 0.9).flatMap { WatchOCR.Pixels($0) })
+        let red = try XCTUnwrap(viewer(.systemRed).jpegData(compressionQuality: 0.9).flatMap { WatchOCR.Pixels($0) })
+        let look = try XCTUnwrap(XiaoLanMediaFind.previewLook(blue))
+        let whole = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300), format: format).image { ctx in
+            UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 300, height: 300))
+        }
+        let saved = XiaoLanMediaFind.squareLook(try XCTUnwrap(whole.pngData().flatMap { WatchOCR.Pixels($0) }), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertLessThanOrEqual(XiaoLanMediaFind.lookGap(look, saved), XiaoLanMediaFind.lookSame)
+        XCTAssertGreaterThan(XiaoLanMediaFind.lookGap(try XCTUnwrap(XiaoLanMediaFind.previewLook(red)), saved), XiaoLanMediaFind.lookSame)
+        let black = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 1100), format: format).image { ctx in
+            UIColor.black.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 1100))
+        }
+        XCTAssertNil(XiaoLanMediaFind.previewLook(try XCTUnwrap(black.jpegData(compressionQuality: 0.9).flatMap { WatchOCR.Pixels($0) })), "no picture")
     }
 
     /// 208 (Echo 207 11-29 17:49, WeChat: a phone's screenshot with a grey top found 0.1 inside it, too narrow, and a card
