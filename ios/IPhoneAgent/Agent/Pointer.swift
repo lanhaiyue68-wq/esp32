@@ -1677,16 +1677,8 @@ import Foundation
     /// left of it; kept off the screen's edges. The phone's clicks are as they were.
     static func padAim(_ x: Double, _ y: Double, pad: Bool, on: Bool) -> (Double, Double) {
         guard pad, on else { return (x, y) }
-        return (min(max(x - padClickOffset.x, 0.02), 0.98), min(max(y - padClickOffset.y, padTopMost), 0.98))
+        return (min(max(x - padClickOffset.x, 0.02), 0.98), min(max(y - padClickOffset.y, 0.02), 0.98))
     }
-
-    /// 211 (Echo 210 11-30 02:16 and 03:05, the night's test: WeCom's 发布 (0.943, 0.046) and a new group's ••• (0.950, 0.044)
-    /// aimed 0.0075 over them — 0.0365, 0.0385 — and the pointer, a ring ~0.027 of the screen across, not seen there: the
-    /// frame's top 0.03 is never looked at (Vision.seenPointer's `top`), so a ring whose middle is over ~0.044 is cut and
-    /// not found; 「nothing clicked」 twice, the notice not published, the group left undissolved. Before 209 they were
-    /// aimed at 0.044–0.046 and seen every time): the pointer kept at 0.048 or lower, its click 0.0555 — still on a title
-    /// bar's buttons (their middles 0.044–0.051, a button ~0.034 tall).
-    static let padTopMost = 0.048
     /// 209: this device's (a default argument may not call the main actor's onPad: the build failed so).
     static func padAim(_ x: Double, _ y: Double) -> (Double, Double) {
         padAim(x, y, pad: CommandChannel.onPad(), on: padOffsetOn)

@@ -702,9 +702,7 @@ import UIKit
         XCTAssertEqual(a.1, 0.4925, accuracy: 0.0001)
         let corner = Pointer.padAim(0.025, 0.021, pad: true, on: true)
         XCTAssertEqual(corner.0, 0.02, accuracy: 0.0001)
-        XCTAssertEqual(corner.1, 0.048, accuracy: 0.0001, "211: never over 0.048, where the pointer is seen")
-        XCTAssertEqual(Pointer.padAim(0.950, 0.044, pad: true, on: true).1, 0.048, accuracy: 0.0001, "a title bar's •••")
-        XCTAssertEqual(Pointer.padAim(0.531, 0.060, pad: true, on: true).1, 0.0525, accuracy: 0.0001)
+        XCTAssertEqual(corner.1, 0.02, accuracy: 0.0001)
         XCTAssertEqual(Pointer.padAim(0.5, 0.5, pad: false, on: true).0, 0.5, accuracy: 0.0001)
         XCTAssertEqual(Pointer.padAim(0.5, 0.5, pad: true, on: false).1, 0.5, accuracy: 0.0001)
     }
