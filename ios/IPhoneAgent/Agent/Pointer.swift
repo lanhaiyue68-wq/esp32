@@ -1675,9 +1675,13 @@ import Foundation
 
     /// 209: where to aim (screen fractions) so that an iPad's click lands on (x, y): the pointer seen that much over and
     /// left of it; kept off the screen's edges. The phone's clicks are as they were.
-    static func padAim(_ x: Double, _ y: Double, pad: Bool = CommandChannel.onPad(), on: Bool = padOffsetOn) -> (Double, Double) {
+    static func padAim(_ x: Double, _ y: Double, pad: Bool, on: Bool) -> (Double, Double) {
         guard pad, on else { return (x, y) }
         return (min(max(x - padClickOffset.x, 0.02), 0.98), min(max(y - padClickOffset.y, 0.02), 0.98))
+    }
+    /// 209: this device's (a default argument may not call the main actor's onPad: the build failed so).
+    static func padAim(_ x: Double, _ y: Double) -> (Double, Double) {
+        padAim(x, y, pad: CommandChannel.onPad(), on: padOffsetOn)
     }
     static func padAim(_ p: CGPoint) -> CGPoint {
         let (x, y) = padAim(Double(p.x), Double(p.y))
