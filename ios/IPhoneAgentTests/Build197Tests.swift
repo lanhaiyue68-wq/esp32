@@ -479,6 +479,9 @@ import UIKit
         XCTAssertNil(XiaoLanGroups.mineLine([p("Echo指令测试：发消息", 0.30, 0.55, w: 0.3)], want), "theirs is not mine")
         XCTAssertEqual(XiaoLanGroups.recalledCount(rows), 1)
         XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("你撤回了一条消息 重新编辑", 0.5, 0.75, w: 0.4)]), 2)
+        // 211: its words under the pointer, its 「重新编辑」 alone read; read as two pieces, one line
+        XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("重新编辑", 0.6, 0.75, w: 0.1)]), 2)
+        XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("你撤回了一条消息", 0.45, 0.75, w: 0.2), p("重新编辑", 0.6, 0.75, w: 0.1)]), 2)
         XCTAssertNotNil(XiaoLanGroups.recallConfirm([p("取消", 0.3, 0.6), p("撤回", 0.7, 0.6)]))
         XCTAssertNil(XiaoLanGroups.recallConfirm([p("撤回", 0.7, 0.6)]))
     }

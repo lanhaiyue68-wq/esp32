@@ -297,11 +297,19 @@ import UIKit
     }
 
     /// 198 (226): the grey 「你撤回了一条消息」 lines on the window (WeChat's, WeCom's, Traditional too), counted.
+    /// 211 (Echo 210 11-30 02:04, the night's test: the recall done — 「你撤回了一条消息 重新编辑」 under the pointer, which had
+    /// clicked 撤回 just there — its words covered by the pointer, 「not seen」, the spot clicked once more and 「结果不明」
+    /// told): a line with only its 「重新编辑」 read (its words covered) counts too; one line counts once.
     static func recalledCount(_ rows: [[Piece]]) -> Int {
-        rows.joined().filter { p in
+        let ps = Array(rows.joined())
+        let lines = ps.filter { p in
             let t = bare(p.text)
-            return t.hasPrefix("你撤回了") || t.hasPrefix("你已撤回") || t.hasPrefix("你撤回")
-        }.count
+            return t.hasPrefix("你撤回") || t.hasPrefix("你已撤回") || t.contains("撤回了一条")
+        }
+        let edits = ps.filter { p in
+            bare(p.text).hasPrefix("重新编辑") && !lines.contains { abs(Double($0.box.midY) - Double(p.box.midY)) < 0.012 }
+        }
+        return lines.count + edits.count
     }
 
     /// 198 (226): an alert asking before taking it back (取消 beside 撤回 / 确定), its yes; nil when there is none.
