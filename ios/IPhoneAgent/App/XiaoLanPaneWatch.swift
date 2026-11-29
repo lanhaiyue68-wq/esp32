@@ -787,7 +787,7 @@ extension AppModel {
 
     private func paneHandle(_ look: PaneLook, _ state: inout PaneWatchState) async {
         if let app = XiaoLanPanes.app(look.rows) { state.apps[look.side] = app }
-        if look.view != .unknown { (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil) }  // 204
+        if look.view == .list { (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil) }  // 204; 205: a list ends it
         if XiaoLanPanes.plusMenu(look.rows) { await paneCloseMenu(look); return }  // 183
         switch look.view {
         case .list:
@@ -939,8 +939,24 @@ extension AppModel {
                     state.notChat[look.side] = title
                     DebugLog.write("watch: a window shows \(title), no chat of WeChat or WeCom; left alone")
                 }
+                // 205 (Echo 204 11-29 15:22: WeChat's window on an article scrolled down — its words at the top read as
+                // a title — was left alone for good, WeChat unwatched): one of the two windows whose app was told from
+                // its list, on such a page for 30 s, is taken back by its arrow, a minute apart, three times at most
+                // (another app's window — Settings, 180 — has no app told and is still left alone)
+                if look.side != 2, state.apps[look.side] != nil, !(state.apps[look.side] == .wechat && WatchSettings.wechatOff) {
+                    let t = now()
+                    let since = state.titleless[look.side] ?? t
+                    state.titleless[look.side] = since
+                    let backs = state.titlelessBacks[look.side] ?? (n: 0, at: -Double.infinity)
+                    if t - since >= 30, backs.n < 3, t - backs.at >= 60 {
+                        state.titlelessBacks[look.side] = (backs.n + 1, t)
+                        DebugLog.write("watch: side \(look.side) on a page that is no chat for \(Int(t - since)) s; back by its arrow (try \(backs.n + 1) of 3)")
+                        _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
+                    }
+                }
                 return
             }
+            (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil)  // 205: a chat of theirs ends it too
             // 183 (Echo 182, 11-26: 简体拼音's keys over 测试群 were reported as its messages, "9 W e", "#"): a system
             // keyboard over the chat: it is not read until the keyboard goes.
             if XiaoLanPanes.keyboardTop(look.rows) != nil, !CandidatePicker.ourKeyboardShown(rows: look.rows) {
@@ -1040,6 +1056,10 @@ extension AppModel {
             // it), a minute apart, three times at most; still there, it is left as it is.
             if XiaoLanPanes.cancelButton(look.rows) == nil {
                 guard !WatchSettings.wechatOff else { return }  // 200: it may be WeChat's, left alone while paused
+                // 204 (Echo 204 11-29 16:05: the owner on the Home Screen — one window, side 2, no title — and its top
+                // left clicked for a back arrow; the Dock brought the apps back 10 s later): a page of the two apps' is
+                // one of two windows; the whole screen is left to the recall (paneNoAppsCheck)
+                guard look.side != 2 else { return }
                 let t = now()
                 let since = state.titleless[look.side] ?? t
                 state.titleless[look.side] = since

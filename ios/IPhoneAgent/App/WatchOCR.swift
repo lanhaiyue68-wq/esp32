@@ -198,7 +198,8 @@ enum WatchOCR {
         var open: (kind: Kind, text: String, top: Double, bottom: Double, height: Double)?
         func close() {
             if let o = open {
-                let text = withoutUIWords(o.text)
+                var text = withoutUIWords(o.text)
+                if let card = XiaoLanMediaFind.fileCardLine(text) { text = card }  // 204: a file card the same as it comes in
                 if !text.isEmpty {
                     lines.append(WatchReport.Line(sender: o.kind == .mine ? "我" : (sender.isEmpty ? name : sender), text: text,
                                                   mine: o.kind == .mine, y: o.top))  // 193: its place, to count by avatars

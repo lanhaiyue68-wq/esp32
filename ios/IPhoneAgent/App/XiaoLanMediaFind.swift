@@ -212,6 +212,25 @@ enum XiaoLanMediaFind {
         return rest.count <= 2
     }
 
+    /// 204 (Echo 204 11-29 15:07: one PDF read 「神撩术（简单版）.pdfPDF2MB对方上传中」 as it came, then 「….pdf2MB未下载」 —
+    /// taken for a new line and reported twice): a file card's line as its name and size only — its icon's letters and
+    /// its state (上传中, 未下载…) left out — so a card reads the same however far it has come; nil for any other line (a
+    /// line naming a file with no size or state on it, 「看看a.pdf」, is someone's words).
+    static func fileCardLine(_ text: String) -> String? {
+        let t = text.filter { !$0.isWhitespace }
+        guard let name = fileName(t), let r = t.range(of: name) else { return nil }
+        var rest = String(t[..<r.lowerBound]) + String(t[r.upperBound...])
+        let states = ["对方上传中", "上传中", "未下载", "已下载", "下载中", "已过期", "发送中", "上傳中", "未下載", "已下載", "下載中", "已過期"]
+        let hadState = states.contains { rest.contains($0) }
+        for w in states { rest = rest.replacingOccurrences(of: w, with: "") }
+        let size = rest.range(of: #"\d+(\.\d+)?[KMG]B?"#, options: [.regularExpression, .caseInsensitive]).map { String(rest[$0]) }
+        guard size != nil || hadState else { return nil }
+        if let size { rest = rest.replacingOccurrences(of: size, with: "") }
+        rest = rest.replacingOccurrences(of: #"(PDF|DOCX?|XLSX?|PPTX?|TXT|ZIP|RAR)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        guard rest.count <= 1 else { return nil }
+        return size.map { "\(name) \($0)" } ?? name
+    }
+
     /// The newest file card's name; `hint` (the line or preview) picks the card when several show.
     /// 188 night (Echo 188, 11-27 05:49: WeCom's 「文件没有打开」 twice: the server's reply naming the file, lower down, was
     /// clicked, not the card): a card's own words only.
@@ -292,15 +311,38 @@ enum XiaoLanMediaFind {
 
     /// A bare spot to close a long-press menu: the chat's right edge (where the menu was closed on the iPad, 11-27),
     /// at a height with no words within 0.04 (so no bubble, avatar or menu row); nil: none.
-    static func blankSpot(_ rows: [[Piece]]) -> CGPoint? {
+    static func blankSpot(_ rows: [[Piece]], px: WatchOCR.Pixels? = nil) -> CGPoint? {
         let ys = rows.joined().map { Double($0.box.midY) }
         let free = stride(from: 0.25, through: 0.75, by: 0.025).map { y in (y, ys.map { abs($0 - y) }.min() ?? 1) }
+        // 204 (Echo 204 11-29 14:37: the menu closed by a click at (0.9, 0.55) — no words there, but my avatar beside a
+        // picture — and my own profile opened): with the window's pixels, only a spot of the chat's bare grey, away from
+        // words, is clicked (the middle, then by my avatars, then the very edge); none, nothing
+        if let px {
+            for (y, gap) in free.sorted(by: { $0.1 > $1.1 }) where gap >= 0.02 {
+                for x in [0.5, 0.9, 0.985] where bareGrey(px, x, y) { return CGPoint(x: x, y: y) }
+            }
+            return nil
+        }
         guard let best = free.max(by: { $0.1 < $1.1 }) else { return nil }
         if best.1 >= 0.04 { return CGPoint(x: 0.9, y: best.0) }
         // 195 (N87, WeCom 11-28 01:09: a full chat, no height bare by 0.04, 「no bare spot」 and the menu left open): the
         // window's very edge, right of my avatars (WeChat's to 0.967, WeCom's to 0.976 of the window) and of any menu
         // (WeCom's to 0.86), at the height farthest from words
         return best.1 >= 0.01 ? CGPoint(x: 0.985, y: best.0) : nil
+    }
+
+    /// 204: the chat's own bare grey around (x, y) — even (8 or less apart) and 222–247 — not a bubble (white or coloured),
+    /// a picture, an avatar or a dark menu.
+    static func bareGrey(_ px: WatchOCR.Pixels, _ x: Double, _ y: Double) -> Bool {
+        var lo = 255, hi = 0
+        for dx in [-0.012, 0, 0.012] {
+            for dy in [-0.008, 0, 0.008] {
+                let (r, g, b) = px.rgb(min(0.998, max(0, x + dx)), y + dy)
+                lo = min(lo, r, g, b)
+                hi = max(hi, r, g, b)
+            }
+        }
+        return hi - lo <= 8 && lo >= 222 && hi <= 247
     }
 
     /// The words of the apps' long-press menus (WeChat's chat menu, WeChat's web page menu, WeCom's menu).
@@ -563,8 +605,19 @@ enum XiaoLanMediaFind {
     /// - three or more words of two sizes in a tall bubble (an article's title over its cover's or summary's small print
     ///   and its account, 11-28 d2: three garbled messages before, B13): 「[链接] 标题」, the title its biggest words from
     ///   the top. A bubble with an address, a file, a voice note or a quote is read its own way.
-    static func cardLine(_ items: [(text: String, height: Double)], spanHeight: Double, quoted: Bool, picture: Bool = false) -> String? {
+    static func cardLine(_ items: [(text: String, height: Double)], spanHeight: Double, quoted: Bool, picture: Bool = false,
+                         inks: [Int] = []) -> String? {
         let words = items.map { (t: $0.text.trimmingCharacters(in: .whitespaces), h: $0.height) }.filter { !$0.t.isEmpty }
+        // 205 (Echo 204 11-29 14:39: a 公众号 card whose picture was pale — 「10句含金量贼高的提示词…」 — told by neither its
+        // picture nor its sizes, reported as plain words and never opened; measured on it: the title's ink 18–20, its
+        // summary's and its account's 106–108): a title in black over two lines or more in grey ink is a card's
+        // (`inks`: each line's, 0 black, 1 grey, 2 neither)
+        if !quoted, inks.count == items.count, items.count >= 3, spanHeight >= 0.07, inks.first == 0,
+           inks.filter({ $0 == 1 }).count >= 2,
+           !items.contains(where: { url(in: $0.text) != nil || fileName($0.text) != nil || voiceSeconds($0.text) != nil || sizeLabel($0.text) }) {
+            let title = zip(items, inks).prefix { $0.1 == 0 }.prefix(2).map { $0.0.text.trimmingCharacters(in: .whitespaces) }.joined()
+            if title.count >= 2 { return "[链接] \(title.prefix(60))" }
+        }
         // (a quote is told by its box, not by a colon: a cover's 「10:08」 is none)
         guard words.count >= 2, !quoted else { return nil }
         if let last = words.last, ["个人名片", "個人名片"].contains(last.t.filter { !$0.isWhitespace }) {
@@ -618,13 +671,31 @@ enum XiaoLanMediaFind {
             let quoted = inside.contains { quoteHead($0.text) && onQuote($0.box, px) }
             guard let line = cardLine(inside.map { (text: $0.text, height: Double($0.box.height)) },
                                       spanHeight: span.upperBound - span.lowerBound, quoted: quoted,
-                                      picture: colourPicture(px, in: span, from: left) || pictureBlock(px, in: span, from: left)),
+                                      picture: colourPicture(px, in: span, from: left) || pictureBlock(px, in: span, from: left),
+                                      inks: inside.map { ink(px, $0.box) }),
                   let head = inside.first else { continue }
             lines.append(WatchOCR.Piece(text: line, box: CGRect(x: Double(head.box.minX), y: Double(head.box.minY), width: 0.08, height: 0.02),
                                         kind: .theirs))
             used += inside.map(\.box)
         }
         return (lines, used)
+    }
+
+    /// 205: the ink of words, by the darkest of a grid over their box: 0 black (under 70; measured 18–60), 1 a neutral
+    /// grey (95–170; a card's summary measured 106–108), 2 neither (a blue address, pale words).
+    static func ink(_ px: WatchOCR.Pixels, _ box: CGRect) -> Int {
+        var darkest = (luma: 255, spread: 0)
+        for fy in [0.3, 0.45, 0.6, 0.75] {
+            var x = Double(box.minX) + 0.002
+            while x < Double(box.maxX) - 0.002 {
+                let (r, g, b) = px.rgb(x, Double(box.minY) + fy * Double(box.height))
+                let luma = (r * 3 + g * 6 + b) / 10
+                if luma < darkest.luma { darkest = (luma, max(r, g, b) - min(r, g, b)) }
+                x += 0.003
+            }
+        }
+        if darkest.luma < 70 { return 0 }
+        return (95...170).contains(darkest.luma) && darkest.spread <= 25 ? 1 : 2
     }
 
     /// 202: a colour picture in someone's bubble at its right (a link card's thumbnail): of a grid over 0.5–0.85 across in
@@ -1047,8 +1118,11 @@ enum XiaoLanMediaFind {
         return rank < items.count ? items[items.count - 1 - rank] : items.last
     }
 
-    static func voiceSpots(_ rows: [[Piece]]) -> [CGPoint] {
-        pieces(rows).filter { voiceSeconds($0.text) != nil }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    /// 204 (Echo 204 11-29 14:37: the new 3" note under iOS's keyboard, the old 5" one — already turned into words — the
+    /// only note in view and pressed for it): with `seconds` (the job's), only notes of that length.
+    static func voiceSpots(_ rows: [[Piece]], seconds: Int? = nil) -> [CGPoint] {
+        pieces(rows).filter { p in voiceSeconds(p.text).map { s in seconds.map { $0 == s } ?? true } ?? false }
+            .map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }
 
     static func voiceButtons(_ rows: [[Piece]]) -> [CGPoint] {
@@ -1497,7 +1571,8 @@ enum XiaoLanMediaFind {
 
     /// A voice note's length in its line as reported (「[语音] 9"」 → 9).
     static func noteSeconds(_ line: String) -> Int? {
-        guard let r = line.range(of: #"(\d{1,2})["″”“'’]"#, options: .regularExpression) else { return nil }
+        guard let r = line.range(of: #"(\d{1,2})["″”“'’]"#, options: .regularExpression)
+                ?? line.range(of: #"(?<=[)）])\s*(\d{1,2})%"#, options: .regularExpression) else { return nil }  // 204
         return Int(line[r].filter(\.isNumber))
     }
 
@@ -1630,6 +1705,29 @@ enum XiaoLanMediaFind {
         let all = lines.joined(separator: "\n")
         return all.count > most ? String(all.prefix(most)) + "…" : all
     }
+
+    /// 204 (user 11-29: 「從預覽打開，然後往下滑著看…公衆號打開也是的」): a page's next screen joined to the lines read so
+    /// far — by one of the last four lines so far (four characters or more) found again on the new screen: the lines so
+    /// far up to it (a line the window's foot cut is read whole on the next screen), then the new screen's after it;
+    /// none found, the new screen's lines all follow.
+    static func scrollJoin(_ have: [String], _ next: [String]) -> [String] {
+        func bare(_ s: String) -> [Character] { Array(s.filter { !$0.isWhitespace }) }
+        // the same line read twice may differ by a character or two (205): of one length, an eighth of it apart at most
+        func alike(_ a: [Character], _ b: [Character]) -> Bool {
+            guard a.count == b.count else { return false }
+            return zip(a, b).filter { $0 != $1 }.count <= a.count / 8
+        }
+        let fresh = next.map(bare)
+        for j in have.indices.suffix(6).reversed() {
+            let key = bare(have[j])
+            guard key.count >= 4, let at = fresh.firstIndex(where: { alike($0, key) }) else { continue }
+            return Array(have[...j]) + next[(at + 1)...]
+        }
+        return have + next
+    }
+
+    /// 204: how many screens a document or an article is read down at most (user 11-29, 30 proposed and not refused).
+    static let scrollMost = 30
 
     /// What the report says: the line as read, then what was seen. Failing, why (so the line is never lost).
     // MARK: 192 a question quoting a message (N45)

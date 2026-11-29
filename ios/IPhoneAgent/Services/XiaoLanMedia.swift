@@ -23,6 +23,11 @@ enum XiaoLanMedia {
     static func fetch(_ urls: [String], kind: XiaoLanOrders.MediaKind, names: [String] = []) async throws {
         guard kind != .none else { return }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // 205 (Echo 204 11-29 15:36: orders held EchoTest218 three times — .docx, .pdf, .png, the picker showing no
+        // extension — and WeCom's picker sends the file a click lands on): only this order's files are kept there
+        for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: old)
+        }
         for (i, s) in urls.enumerated() {
             guard let url = URL(string: s), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
                 throw Failure(reason: "文件地址不是 http(s)：\(s)")

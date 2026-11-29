@@ -529,4 +529,101 @@ import UIKit
         XCTAssertNil(XiaoLanGroups.photoSend(foot("发送 · 2")))
         XCTAssertNil(XiaoLanGroups.photoSend(foot("发送")))
     }
+
+    /// 204 (Echo 204 11-29 14:25): the file picker's title tells a folder that opened from one only chosen.
+    func testPickerTitle() {
+        func p(_ t: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.05, y: y - 0.01, width: 0.1, height: 0.02))]
+        }
+        let mine = [p("X", 0.79, 0.06), p("我的 iPad", 0.5, 0.06), p("Echo", 0.17, 0.25), p("11项", 0.17, 0.27)]
+        XCTAssertEqual(XiaoLanGroups.pickerTitle(mine), "我的iPad")
+        XCTAssertEqual(XiaoLanGroups.pickerTitle([p("Echo", 0.5, 0.06), p("orders", 0.17, 0.55)]), "Echo")
+        XCTAssertEqual(XiaoLanGroups.pickerNext(mine)?.what, "Echo")
+    }
+
+    /// 204 (Echo 204 11-29 14:37): the job's 3" note, not the older 5" one in view; a menu closed on the chat's bare grey,
+    /// never on an avatar or a picture.
+    func testVoiceBySecondsAndBareSpot() throws {
+        func p(_ t: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.04, y: y - 0.01, width: 0.08, height: 0.02))]
+        }
+        let rows = [p("•)5\"", 0.2, 0.1), p("123123123。", 0.25, 0.14), p("3\"", 0.2, 0.9)]
+        XCTAssertEqual(XiaoLanMediaFind.voiceSpots(rows, seconds: 3).count, 1)
+        XCTAssertEqual(Double(try XCTUnwrap(XiaoLanMediaFind.voiceSpots(rows, seconds: 3).first).y), 0.9, accuracy: 0.001)
+        XCTAssertTrue(XiaoLanMediaFind.voiceSpots([p("•)5\"", 0.2, 0.1)], seconds: 3).isEmpty, "the older note is not the job's")
+        XCTAssertEqual(XiaoLanMediaFind.voiceSpots(rows).count, 2)
+        XCTAssertEqual(XiaoLanMediaFind.noteSeconds("[语音] 1）3%"), 3)
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 800), format: format).image { ctx in
+            UIColor(white: 237 / 255, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 800))
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 100, y: 300, width: 220, height: 200))  // a picture in the middle
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 340, y: 300, width: 50, height: 50))  // my avatar by it
+        }
+        let px = try XCTUnwrap(image.jpegData(compressionQuality: 0.9).flatMap { WatchOCR.Pixels($0) })
+        let spot = try XCTUnwrap(XiaoLanMediaFind.blankSpot([p("早", 0.5, 0.05)], px: px))
+        XCTAssertTrue(XiaoLanMediaFind.bareGrey(px, Double(spot.x), Double(spot.y)))
+        XCTAssertFalse(XiaoLanMediaFind.bareGrey(px, 0.9, 0.39), "my avatar")
+        XCTAssertFalse(XiaoLanMediaFind.bareGrey(px, 0.5, 0.5), "the picture")
+    }
+
+    /// 204 (Echo 204 11-29 15:07): one PDF card the same line as it comes in and once it has come; words naming a file
+    /// stay words.
+    func testFileCardLineTheSameAsItComes() {
+        let F = XiaoLanMediaFind.self
+        XCTAssertEqual(F.fileCardLine("神撩术（简单版）.pdfPDF2MB对方上传中"), "神撩术（简单版）.pdf 2MB")
+        XCTAssertEqual(F.fileCardLine("神撩术（简单版）.pdf2MB未下载"), "神撩术（简单版）.pdf 2MB")
+        XCTAssertEqual(F.fileCardLine("6原生家庭创伤治愈.docx 12KB未下载"), "6原生家庭创伤治愈.docx 12KB")
+        XCTAssertNil(F.fileCardLine("看看a.pdf"), "no size or state: someone's words")
+        XCTAssertNil(F.fileCardLine("【模拟服务器】收到：6原生家庭创伤治愈.docx13K"))
+    }
+
+    /// 204 (user 11-29: 「往下滑著看」): screens of a page joined by the lines they share, a line cut at the window's foot
+    /// read whole on the next.
+    func testScrollJoin() {
+        let F = XiaoLanMediaFind.self
+        let one = ["神撩术", "（初级版）", "第一章把妹片段", "第二章把妹心"]
+        let two = ["第一章把妹片段", "第二章把妹心得", "第三章 结语", "全书完"]
+        XCTAssertEqual(F.scrollJoin(one, two), ["神撩术", "（初级版）", "第一章把妹片段", "第二章把妹心得", "第三章 结语", "全书完"])
+        XCTAssertEqual(F.scrollJoin(["甲乙丙丁戊"], ["子丑寅卯辰"]), ["甲乙丙丁戊", "子丑寅卯辰"], "nothing shared: all follow")
+    }
+
+    /// 205 (Echo 204 11-29 14:26: 「测试群204」 typed, 「测试群20」 in the field and saved): a field read cut short at its end
+    /// is told; a glyph misread, a wrapped text, a text too short are not. WeCom's picker: an item's icon over its name.
+    func testTypedShortAndPickerIcon() {
+        func p(_ t: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.05, y: y - 0.01, width: 0.1, height: 0.02))]
+        }
+        XCTAssertEqual(XiaoLanGroups.typedShort([p("修改群聊名称", 0.5, 0.12), p("测试群20", 0.3, 0.25)], "测试群204"), "测试群20")
+        XCTAssertNil(XiaoLanGroups.typedShort([p("测试群204）", 0.3, 0.25)], "测试群204"), "whole (its ⊗ read as a mark)")
+        XCTAssertNil(XiaoLanGroups.typedShort([p("测试群2O4", 0.3, 0.25)], "测试群204"), "a glyph misread is no cut")
+        XCTAssertNil(XiaoLanGroups.typedShort([p("今天下午三点开会请大家准时参", 0.5, 0.2), p("加", 0.1, 0.23)], "今天下午三点开会请大家准时参加"),
+                     "its last character on a line of its own: wrapped")
+        XCTAssertNil(XiaoLanGroups.typedShort([p("好", 0.3, 0.25)], "好的"), "too short to tell")
+        XCTAssertEqual(Double(XiaoLanGroups.pickerIcon(CGPoint(x: 0.18, y: 0.611)).y), 0.551, accuracy: 0.001)
+    }
+
+    /// 205 (Echo 204 11-29 14:39): a 公众号 card with a pale picture is told by its ink — a black title over grey lines;
+    /// the same words all in black are someone's message.
+    func testPaleCardByItsInk() {
+        let card: [(text: String, height: Double)] = [("10句含金量贼高的提示词：", 0.018), ("把Agent从执行者变成…", 0.018), ("10句含金量贼高的提", 0.014),
+                                                      ("示词：把Agent从执行", 0.014), ("者变成能顶回去的同…", 0.014), ("布焦绿的人生指南", 0.013)]
+        XCTAssertEqual(XiaoLanMediaFind.cardLine(card, spanHeight: 0.16, quoted: false, inks: [0, 0, 1, 1, 1, 1]),
+                       "[链接] 10句含金量贼高的提示词：把Agent从执行者变成…")
+        XCTAssertNil(XiaoLanMediaFind.cardLine(card, spanHeight: 0.16, quoted: false, inks: [0, 0, 0, 0, 0, 0]), "all black: words")
+        XCTAssertNil(XiaoLanMediaFind.cardLine(card, spanHeight: 0.16, quoted: false, inks: [0, 0, 1, 2, 2, 2]), "one grey line is no card")
+        XCTAssertNil(XiaoLanMediaFind.cardLine(card, spanHeight: 0.16, quoted: true, inks: [0, 0, 1, 1, 1, 1]), "a quote box")
+    }
+
+    /// 205: two screens joined by a line read a character apart; lines of unlike lengths are not the same line.
+    func testScrollJoinNearlyAlike() {
+        let one = ["第一段的内容到这里结束了，下面是第二段的开头部分", "第二段的内容也到这里结束了"]
+        let two = ["第一段的内容到这里结束了，下面是第二段的开头部分", "第二段的内容也到这里结柬了", "第三段是新的一屏才看到的"]
+        XCTAssertEqual(XiaoLanMediaFind.scrollJoin(one, two).count, 3)
+        XCTAssertEqual(XiaoLanMediaFind.scrollJoin(one, two).last, "第三段是新的一屏才看到的")
+    }
 }

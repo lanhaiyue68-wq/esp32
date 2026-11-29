@@ -138,6 +138,33 @@ import UIKit
 
     /// 198 (218): the picker's next step down to Documents/orders: by its title, Echo's orders folder, Echo in 我的 iPad,
     /// 我的 iPad among the places; anywhere else, its 浏览 tab.
+    /// 205 (measured 11-29 15:30–15:37 on WeCom's picker, iPadOS's Files: a click on a folder's NAME does nothing, once or
+    /// twice; one click on its ICON opens it; one click on a file's icon sends the file at once): a grid item's icon over
+    /// its name (the name 0.611, the icon's middle 0.557 of the screen, the window 0.873 tall).
+    static func pickerIcon(_ name: CGPoint) -> CGPoint { CGPoint(x: name.x, y: name.y - 0.06) }
+
+    /// 205 (Echo 204 11-29 14:26: 「测试群204」 typed, the field held 「测试群20」 — a backspace of the board's, late through
+    /// Bluetooth — and it was saved): what a field reads after `text` was typed when it reads cut short at its end —
+    /// a line that is the text's start less its last one to three characters; nil when the text is read whole, or
+    /// nothing tells (its glyphs misread, a long text scrolled in its field).
+    static func typedShort(_ rows: [[Piece]], _ text: String) -> String? {
+        let want = XiaoLanPanes.plain(text)
+        guard want.count >= 3 else { return nil }
+        let read = rows.joined().filter { (0.08...0.75).contains(Double($0.box.midY)) }.map { (text: $0.text, plain: XiaoLanPanes.plain($0.text)) }
+        if read.contains(where: { $0.plain == want || $0.plain.hasPrefix(want) }) { return nil }
+        guard let short = read.first(where: { $0.plain.count >= max(2, want.count - 3) && $0.plain.count < want.count && want.hasPrefix($0.plain) }) else {
+            return nil
+        }
+        // its last characters on a line of their own (a long text wrapped) are no cut
+        let rest = String(want.dropFirst(short.plain.count))
+        return read.contains(where: { $0.plain == rest || $0.plain.hasPrefix(rest) }) ? nil : short.text
+    }
+
+    /// 204: the picker's title (its middle top words, bare), to tell a page that opened from one that did not.
+    static func pickerTitle(_ rows: [[Piece]]) -> String {
+        bare(rows.joined().filter { Double($0.box.midY) < 0.09 && (0.25...0.75).contains(Double($0.box.midX)) }.map(\.text).joined())
+    }
+
     static func pickerNext(_ rows: [[Piece]]) -> (at: CGPoint, what: String)? {
         // a title may read with its ⌄ glued on (「Echov」, 「ordersv」)
         func title(_ w: [String]) -> Bool { find(rows, w, band: 0...0.09) != nil }
@@ -911,8 +938,7 @@ extension AppModel {
     /// The field focused on a page: emptied, `text` typed with 小藍's keyboard.
     private func groupType(_ text: String, _ app: XiaoLanOrders.App) async -> String? {
         do {
-            try await pointer.key("cmd+a")
-            try await pointer.key("backspace")
+            try await pointer.clearField()  // 204: its keys landed before the typing
         } catch {
             DebugLog.write("watch: group: clearing the field failed: \(error.localizedDescription)")
         }
@@ -926,13 +952,33 @@ extension AppModel {
             : XiaoLanGroups.find(info.rows, ["群聊名称", "群聊名稱"]).map { CGPoint(x: 0.3, y: $0.y) }
         guard let at = row else { return (nil, "群信息页上找不到群名") }
         let titles = app == .wework ? ["群聊名称", "群聊名稱"] : ["修改群聊名称", "修改群聊名稱"]
-        guard let page = await groupStep(info, at, "the name's page", wide: 0.2, until: { XiaoLanGroups.find($0.rows, titles, band: 0...0.2) != nil }) else {
+        // 205 (Echo 204 11-29 14:56, WeCom: 「未设置群名」 clicked 0.006 under its middle — within ±0.012 — took no click,
+        // twice, and the new group was dissolved; the clicks that opened it, 11-28 and 11-29, were within 0.004): WeCom's
+        // name is clicked within ±0.005 of its middle
+        guard let page = await groupStep(info, at, "the name's page", wide: 0.2, tall: app == .wework ? 0.005 : 0.012,
+                                         until: { XiaoLanGroups.find($0.rows, titles, band: 0...0.2) != nil }) else {
             return (nil, "群名的修改页没有打开")
         }
         try? await Task.sleep(nanoseconds: 400_000_000)
         if let why = await groupType(name, app) { return (nil, why) }
-        guard let shown = await paneLook(page.side, after: now(), tries: 4, until: { XiaoLanGroups.find($0.rows, ["确定", "確定"], exact: true) != nil }),
-              let ok = XiaoLanGroups.find(shown.rows, ["确定", "確定"], exact: true) else { return (nil, "群名修改页上找不到「确定」") }
+        let confirm = ["确定", "確定"]
+        guard var shown = await paneLook(page.side, after: now(), tries: 4, until: { XiaoLanGroups.find($0.rows, confirm, exact: true) != nil }) else {
+            return (nil, "群名修改页上找不到「确定」")
+        }
+        // 205: the name as the field shows it, before 确定 — cut short, typed once more; still short, nothing is saved
+        if let cut = XiaoLanGroups.typedShort(shown.rows, name) {
+            DebugLog.write("watch: group: the name typed reads 「\(cut)」, short of 「\(name)」; typed once more")
+            if let why = await groupType(name, app) { return (nil, why) }
+            guard let again = await paneLook(page.side, after: now(), tries: 4, until: { XiaoLanGroups.find($0.rows, confirm, exact: true) != nil }) else {
+                return (nil, "群名修改页上找不到「确定」")
+            }
+            if let still = XiaoLanGroups.typedShort(again.rows, name) {
+                _ = await paneBackClick(again, app.rawValue)
+                return (nil, "群名打出来不完整（读到「\(still)」），没有保存")
+            }
+            shown = again
+        }
+        guard let ok = XiaoLanGroups.find(shown.rows, confirm, exact: true) else { return (nil, "群名修改页上找不到「确定」") }
         // 204: 确定 by the window's top right, clicked within ±0.015 (203 took a stop 0.03 right of it, off the button);
         // back on the group's page — its name page's title gone — with the new name read there (its first six, a long
         // name cut), else no rename is claimed
@@ -952,19 +998,35 @@ extension AppModel {
     private func groupAnnounce(_ info: PaneLook, _ app: XiaoLanOrders.App, _ text: String) async -> (look: PaneLook?, why: String) {
         guard let row = XiaoLanGroups.find(info.rows, ["群公告"]) else { return (nil, "群信息页上找不到「群公告」") }
         let publish = app == .wework ? ["发布", "發布"] : ["完成"]
-        func editor(_ l: PaneLook) -> Bool { XiaoLanGroups.find(l.rows, publish, exact: true, band: 0...0.09) != nil }
+        // 204 (Echo 204 11-29 16:00, WeCom: the editor open — 取消 at its left — but its 发布, where 编辑 had been, under the
+        // pointer and not read: 「群公告的「编辑」没有打开」): 取消 at the top with no 编辑 is the editor too, and its
+        // button, not read, is clicked where 编辑 was
+        func editor(_ l: PaneLook) -> Bool {
+            XiaoLanGroups.find(l.rows, publish, exact: true, band: 0...0.09) != nil
+                || (XiaoLanGroups.find(l.rows, ["取消"], exact: true, band: 0...0.09) != nil
+                    && XiaoLanGroups.find(l.rows, ["编辑", "編輯"], exact: true, band: 0...0.09) == nil)
+        }
         func viewer(_ l: PaneLook) -> Bool { XiaoLanGroups.find(l.rows, ["编辑", "編輯"], exact: true, band: 0...0.09) != nil }
+        var editAt: CGPoint?
         guard var page = await groupStep(info, CGPoint(x: 0.3, y: row.y), "群公告", wide: 0.2, until: { editor($0) || viewer($0) }) else {
             return (nil, "群公告没有打开")
         }
         if !editor(page), let edit = XiaoLanGroups.find(page.rows, ["编辑", "編輯"], exact: true, band: 0...0.09) {
             guard let e = await groupStep(page, edit, "编辑 the announcement", wide: 0.05, until: editor) else { return (nil, "群公告的「编辑」没有打开") }
-            page = e
+            (page, editAt) = (e, edit)
         }
         try? await Task.sleep(nanoseconds: 400_000_000)
         if let why = await groupType(text, app) { return (nil, why) }
-        guard let shown = await paneLook(page.side, after: now(), tries: 3, until: editor),
-              let go = XiaoLanGroups.find(shown.rows, publish, exact: true, band: 0...0.09) else { return (nil, "群公告页上找不到「\(publish[0])」") }
+        guard var shown = await paneLook(page.side, after: now(), tries: 3, until: editor) else { return (nil, "群公告页上找不到「\(publish[0])」") }
+        // 205: its words as the editor shows them, before they are published (typedShort)
+        if let cut = XiaoLanGroups.typedShort(shown.rows, text) {
+            DebugLog.write("watch: group: the announcement typed reads 「\(cut)」, short of its text; typed once more")
+            if let why = await groupType(text, app) { return (nil, why) }
+            guard let again = await paneLook(page.side, after: now(), tries: 3, until: editor) else { return (nil, "群公告页上找不到「\(publish[0])」") }
+            if let still = XiaoLanGroups.typedShort(again.rows, text) { return (nil, "群公告打出来不完整（读到「\(still)」），没有发布") }
+            shown = again
+        }
+        guard let go = XiaoLanGroups.find(shown.rows, publish, exact: true, band: 0...0.09) ?? editAt else { return (nil, "群公告页上找不到「\(publish[0])」") }
         let ask = ["发布", "發布"]
         guard let alert = await groupStep(shown, go, publish[0], wide: 0.05, until: { XiaoLanGroups.find($0.rows, ask, exact: true, band: 0.25...0.8) != nil }),
               let yes = XiaoLanGroups.find(alert.rows, ask, exact: true, band: 0.25...0.8) else { return (nil, "没有出现「发布」确认") }
@@ -1435,19 +1497,43 @@ extension AppModel {
             picker = p
         }
         // the picker, wherever it opened (it may keep its last place): down to orders, then the file
+        // 205 (Echo 204 11-29 14:25 and the picker walked by hand 15:30–15:37. WeCom's — iPadOS's Files, one file to
+        // choose: a click on a folder's name did nothing and left the pointer over the name, which was then not read —
+        // Echo → 浏览 → 我的 iPad → Echo… round and round, the picker left up over WeCom; one click on a folder's icon
+        // opens it, and one click on a file's icon SENDS it at once: two clicks back to back opened Echo's folder and
+        // sent the file under them, twice. WeChat's — several to choose, 打开 at its top — takes a click on the name):
+        // WeCom's items by their icons, WeChat's by their names (their icons when a name's click changes nothing);
+        // never two clicks without a look between; no step more than twice; the picker closed when the file is not found
         var chosen: PaneLook?
-        for _ in 0..<6 {
+        var visits: [String: Int] = [:]
+        for _ in 0..<8 {
             if let file = XiaoLanGroups.pickerFile(picker.rows, stem) {
-                chosen = await groupStep(picker, file, "the file \(name)", wide: 0.04, tall: 0.012, until: { l in
+                chosen = await groupStep(picker, app == .wework ? XiaoLanGroups.pickerIcon(file) : file, "the file \(name)", wide: 0.04, tall: 0.012, until: { l in
                     !XiaoLanGroups.filePicker(l.rows) || XiaoLanGroups.find(l.rows, ["打开", "打開"], exact: true, band: 0...0.09) != nil
                 })
                 break
             }
-            guard let next = XiaoLanGroups.pickerNext(picker.rows),
-                  let l = await groupStep(picker, next.at, "picker: \(next.what)", wide: 0.04, tall: 0.012, until: { _ in true }) else { break }
+            guard let next = XiaoLanGroups.pickerNext(picker.rows) else { break }
+            visits[next.what, default: 0] += 1
+            guard visits[next.what, default: 0] <= 2 else {
+                DebugLog.write("watch: group: picker: \(next.what) a third time; going round, stopped")
+                break
+            }
+            let before = XiaoLanGroups.pickerTitle(picker.rows)
+            let folder = next.what == "Echo" || next.what == "orders"  // a grid item: its icon over its name
+            let first = folder && app == .wework ? XiaoLanGroups.pickerIcon(next.at) : next.at
+            guard let l = await groupStep(picker, first, "picker: \(next.what)", wide: 0.04, tall: 0.012, until: { _ in true }) else { break }
             picker = await groupSettled(l)
+            if folder, app != .wework, XiaoLanGroups.pickerTitle(picker.rows) == before,
+               let opened = await groupStep(picker, XiaoLanGroups.pickerIcon(next.at), "picker: \(next.what) (its icon)", wide: 0.04, tall: 0.012,
+                                            until: { XiaoLanGroups.pickerTitle($0.rows) != before }) {
+                picker = await groupSettled(opened)
+            }
         }
-        guard var sent = chosen else { return (false, "文件选择器里没找到「\(name)」（我的 iPad › Echo › orders）") }
+        guard var sent = chosen else {
+            await closePicker(picker)
+            return (false, "文件选择器里没找到「\(name)」（我的 iPad › Echo › orders），选择器已关")
+        }
         if let open = XiaoLanGroups.find(sent.rows, ["打开", "打開"], exact: true, band: 0...0.09) {  // WeChat's picker
             guard let s = await groupStep(sent, open, "打开", wide: 0.03, tall: 0.01, until: { XiaoLanGroups.find($0.rows, ["已选中"]) != nil }) else {
                 return (false, "点了「打开」，没回到微信")
@@ -1514,6 +1600,14 @@ extension AppModel {
             return (false, OrderOutcome.unknownMark + "点了「发送(1)」，相册没有关")
         }
         return (true, "")
+    }
+
+    /// 204: the file picker closed by its 取消 or ✕ (its top), on the pointer seen there; nothing when it is not up.
+    private func closePicker(_ l: PaneLook) async {
+        guard let shown = await paneLooks(side: l.side).first(where: { $0.side == l.side }), XiaoLanGroups.filePicker(shown.rows),
+              let x = XiaoLanGroups.find(shown.rows, ["取消", "✕", "X", "×", "x"], exact: true, band: 0...0.09) else { return }
+        DebugLog.write("watch: group: the file picker closed (nothing chosen)")
+        _ = await paneSeenTap(XiaoLanPanes.onScreen(x, in: shown.rect), half: (0.012, 0.01))
     }
 
     /// 204 (Echo 203 11-29 12:50: the album left open after a failed choice, one photo chosen in it): closed by its ✕

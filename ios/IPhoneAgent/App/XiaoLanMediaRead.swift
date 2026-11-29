@@ -94,7 +94,7 @@ extension AppModel {
     func paneMedia(_ job: MediaJob) async -> (seen: String?, why: String?) {
         guard var look = await paneMediaChat(job) else { return (nil, "「\(job.chat)」已经不在窗口里") }
         // 191 (N29; Echo 191 15:25): 小藍's keyboard down first, the chat looked at again once it settles (every kind)
-        if await paneMediaKeyboardDown(job), let again = await paneMediaChat(job, after: now()) { look = again }
+        if await paneMediaKeyboardDown(job, look), let again = await paneMediaChat(job, after: now()) { look = again }
         // 193 (N54, Echo 192 18:12: the keyboard went down, the chat jumped to its 12:40 lines, and the card was clicked
         // where it had been, on an old message): the window must still show the newest line read; else it is looked at
         // again, then scrolled to its bottom; not found, nothing is clicked
@@ -201,7 +201,7 @@ extension AppModel {
 
     /// A long-press menu closed by a click on a bare spot of the chat's right edge; none found, nothing clicked.
     private func paneMediaCloseMenu(_ menu: PaneLook) async {
-        guard let spot = XiaoLanMediaFind.blankSpot(menu.rows) else {
+        guard let spot = XiaoLanMediaFind.blankSpot(menu.rows, px: WatchOCR.Pixels(menu.crop)) else {  // 204: bare grey only
             DebugLog.write("watch: a long-press menu open, no bare spot to close it by; left")
             return
         }
@@ -280,7 +280,7 @@ extension AppModel {
                                                        px: WatchOCR.Pixels(look.crop)) {
             return ("语音转文字：\(words)", nil)
         }
-        guard let bubble = XiaoLanMediaFind.pick(XiaoLanMediaFind.voiceSpots(look.rows), rank: job.rank) else {
+        guard let bubble = XiaoLanMediaFind.pick(XiaoLanMediaFind.voiceSpots(look.rows, seconds: XiaoLanMediaFind.noteSeconds(job.text)), rank: job.rank) else {
             return (nil, "没找到语音的泡泡")
         }
         // 192 (N47, Echo 191 11-27 16:21: WeChat's 「转文字」 beside the older of two notes was clicked, on target, twice,
@@ -295,7 +295,7 @@ extension AppModel {
             }
         }
         guard let chat = await paneMediaChat(job, after: now()),
-              let spot = XiaoLanMediaFind.pick(XiaoLanMediaFind.voiceSpots(chat.rows), rank: job.rank) else {
+              let spot = XiaoLanMediaFind.pick(XiaoLanMediaFind.voiceSpots(chat.rows, seconds: XiaoLanMediaFind.noteSeconds(job.text)), rank: job.rank) else {
             return (nil, "没找到语音的泡泡")
         }
         let s = XiaoLanPanes.onScreen(spot, in: chat.rect)
@@ -360,7 +360,9 @@ extension AppModel {
         // (10 s when none was read)
         var length = opened.flatMap { XiaoLanMediaFind.playerLength($0.rows) }
         if length == nil, let a = away, await paneMediaChat(job, after: now()) == nil {
-            let guess = XiaoLanMediaFind.clockSeconds(job.text) ?? 10
+            // 205 (Echo 204 11-29 15:07: 「[视频] 0:05」 told 「时长 0:10」 — the line is no clock by itself): the length
+            // on its thumbnail first
+            let guess = XiaoLanMediaFind.clockSeconds(label.text) ?? XiaoLanMediaFind.clockSeconds(job.text) ?? 10
             DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the player is up, its time not read; watched for \(guess) s")
             opened = a
             length = guess
@@ -537,9 +539,16 @@ extension AppModel {
                 return (nil, "文件没有打开")
             }
             try? await Task.sleep(nanoseconds: 1_500_000_000)  // the document draws
-            let shown = await paneLooks(after: now(), side: job.side).first { $0.side == job.side } ?? page
+            var shown = await paneLooks(after: now(), side: job.side).first { $0.side == job.side } ?? page
             words = XiaoLanMediaFind.pageText(shown.rows, from: 0.08)
-            if let wide = await paneMediaWidePage(job, shown, from: 0.08) { words = wide }  // 192 (N50)
+            if let wide = await paneMediaWidePage(job, shown, from: 0.08) {  // 192 (N50)
+                words = wide
+            } else {
+                // 204: read down to its end
+                let down = await paneMediaScrollRead(job, shown, from: 0.08)
+                if down.text.count > words.count { words = down.text + (down.end ? "" : "\n（只读了前 \(down.screens) 屏）") }
+                shown = await paneLooks(after: now(), side: job.side).first { $0.side == job.side } ?? shown
+            }
             // 关闭 where its words are read (kept for this device), else where it was learned or measured
             let found = XiaoLanMediaFind.button(shown.rows, "关闭", bottom: 0.12)
             if let close = found ?? XiaoLanSpots.point(.fileClose, app: .wework, width: width) {
@@ -570,6 +579,7 @@ extension AppModel {
                 let first = await paneLooks(after: now(), side: job.side).first { $0.side == job.side } ?? sheet
                 words = XiaoLanMediaFind.pageText(first.rows, from: Double(title.y) + 0.03)
                 var top = Double(title.y) + 0.03
+                var base = first
                 if words.split(separator: "\n").count < 3 {
                     let grow = XiaoLanSpots.point(.sheetGrow, app: .wechat, width: width).map { Double($0.x) } ?? XiaoLanMediaFind.wechatSheetGrow
                     _ = await paneTap(CGPoint(x: grow, y: Double(title.y)), in: sheet.rect, wide: 0.02, tall: 0.01)
@@ -577,12 +587,16 @@ extension AppModel {
                     let shown = await paneLooks(after: now(), side: job.side).first { $0.side == job.side } ?? first
                     let more = XiaoLanMediaFind.pageText(shown.rows, from: 0.08)
                     let filePage = more.contains("文件大小") && more.contains("下载")
-                    if !filePage, more.count > words.count { (words, top) = (more, 0.08) }
+                    if !filePage, more.count > words.count { (words, top, base) = (more, 0.08, shown) }
                 }
                 // 192 (N50): a page wider than the window read in parts
                 if let last = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }),
                    let wide = await paneMediaWidePage(job, last, from: top), wide.count > words.count {
                     words = wide
+                } else if !(words.contains("文件大小") && words.contains("下载")) {
+                    // 204: from the preview down to its end
+                    let down = await paneMediaScrollRead(job, base, from: top)
+                    if down.text.count > words.count { words = down.text + (down.end ? "" : "\n（只读了前 \(down.screens) 屏）") }
                 }
             }
             await paneMediaBack(job)
@@ -618,6 +632,44 @@ extension AppModel {
         }
         DebugLog.write("watch: \(job.app.rawValue): \(job.chat): a page wider than its window read in \(parts.count) parts (N50)")
         return String(XiaoLanMediaFind.joinWide(parts).joined(separator: "\n").prefix(800))
+    }
+
+    /// 204 (user 11-29: 「為什麼文件 PDF 只是打開，不去翻頁看，也就是往下滑看完」「從預覽打開，然後往下滑著看…公衆號打開也是的」):
+    /// a document or an article read down to its end — a screen's words, a slow drag up of half the window (the
+    /// pointer's curve as every move's), the next screen's words joined on (scrollJoin) — until the window stops changing
+    /// (its end) or `most` screens. The words (at most `chars`), the screens read, and whether its end was reached.
+    func paneMediaScrollRead(_ job: MediaJob, _ first: PaneLook, from top: Double, most: Int = XiaoLanMediaFind.scrollMost,
+                             chars: Int = 6000) async -> (text: String, screens: Int, end: Bool) {
+        func lines(_ l: PaneLook, _ from: Double) -> [String] {
+            XiaoLanMediaFind.pageText(l.rows, from: from, most: 100_000).split(separator: "\n").map(String.init)
+        }
+        var have = lines(first, top)
+        var look = first, screens = 1, end = false, idle = 0
+        while screens < most, have.joined().count < chars {
+            let before = WatchOCR.Pixels(look.crop).map(XiaoLanMediaFind.signature) ?? []
+            let a = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.75), in: look.rect)
+            let b = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.3), in: look.rect)
+            do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch { break }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard let next = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) else { break }
+            if XiaoLanMediaFind.sameSignature(before, WatchOCR.Pixels(next.crop).map(XiaoLanMediaFind.signature) ?? []) {
+                end = true
+                break
+            }
+            let joined = XiaoLanMediaFind.scrollJoin(have, lines(next, max(0.08, top)))
+            // a screen that brings nothing new (a picture, an advert moving at the page's foot): two in a row end it
+            idle = joined.count == have.count && joined.last == have.last ? idle + 1 : 0
+            have = joined
+            look = next
+            screens += 1
+            if idle >= 2 {
+                end = true
+                break
+            }
+        }
+        let text = have.joined(separator: "\n")
+        DebugLog.write("watch: \(job.app.rawValue): \(job.chat): read down \(screens) screen(s)\(end ? " to its end" : ""), \(text.count) characters")
+        return (text.count > chars ? String(text.prefix(chars)) + "…" : text, screens, end)
     }
 
     /// 192 (N45, measured 11-27 15:59–16:00): the quote under the question clicked opens what it quotes — a link's
@@ -774,8 +826,21 @@ extension AppModel {
     }
 
     /// 191 (N29): 小藍's keyboard put down before a message is clicked; true when it was up.
-    private func paneMediaKeyboardDown(_ job: MediaJob) async -> Bool {
-        guard keyboardBridge.onScreen() else { return false }
+    private func paneMediaKeyboardDown(_ job: MediaJob, _ look: PaneLook) async -> Bool {
+        // 204 (Echo 204 11-29 14:37: WeChat reopened 蓝海乐 with iOS's 拼音 keyboard up, the new 3" note under it, and the
+        // old note above it pressed instead): a system keyboard is put down too — switched to 小藍, which puts itself down
+        if !keyboardBridge.onScreen(), !CandidatePicker.ourKeyboardShown(rows: look.rows) {
+            var system = XiaoLanPanes.keyboardTop(look.rows) != nil
+            if !system, let frame = feed.frame { system = await CandidatePicker.keyboardUpOffMain(in: frame) }
+            guard system else { return false }
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): a system keyboard up before a message's click; switched to 小藍 and put down first")
+            if await showLanAgentKeyboard() {
+                _ = await keyboardBridge.type("", enter: false, within: 2, dismiss: true)
+                _ = await smallKeyboard(up: false, within: 1.5)
+            }
+            await feed.settled(quiet: 0.3, least: 0.3, most: 2)
+            return true
+        }
         DebugLog.write("watch: \(job.app.rawValue): \(job.chat): 小藍's keyboard up before a message's click; put down first")
         _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
         _ = await smallKeyboard(up: false, within: 1.0)
@@ -788,6 +853,11 @@ extension AppModel {
     /// 191: back on the job's chat — back arrows (paneMediaBack), then a full text (white, no title bar) closed by a
     /// click on its bare bottom. A list, or anything with a title bar, is left alone.
     private func paneMediaEnsureChat(_ job: MediaJob) async {
+        if await paneMediaChat(job, after: now()) != nil { return }
+        // 204 (Echo 204 11-29 14:44, WeCom: a PDF's preview closed by its 关闭, the chat looked at while it slid back in —
+        // not told — and a back more took WeCom to its list; the two links after it 「不在窗口里」): looked at once more
+        // before any back
+        try? await Task.sleep(nanoseconds: 800_000_000)
         if await paneMediaChat(job, after: now()) != nil { return }
         if await paneMediaBack(job) { return }
         guard let l = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }), !isJobChat(l, job),
@@ -857,9 +927,14 @@ extension AppModel {
         if job.app == .wechat, card == nil, XiaoLanMediaFind.appOnlyPage(shown.rows) {
             return await paneMediaDefaultBrowser(job, shown, url: url)
         }
-        let words = XiaoLanMediaFind.pageText(shown.rows, from: 0.04, most: 500)
+        var words = XiaoLanMediaFind.pageText(shown.rows, from: 0.04, most: 500)
         var parts: [String] = []
         var frames = [shown.crop]
+        // 204 (user 11-29: 「公衆號打開也是的」): a page with no video read down to its end
+        if XiaoLanMediaFind.pageVideoSpot(shown.rows) == nil {
+            let down = await paneMediaScrollRead(job, shown, from: 0.04)
+            if down.text.count > words.count { words = down.text + (down.end ? "" : "\n（只读了前 \(down.screens) 屏）") }
+        }
         // 191 (user 11-27: 「中間有一個那個播放的按鈕，你點一下它就可以播放」); 192 (user: 「你試試能不能播放完」; Douyin's
         // 3:01 ran to its end in WeChat, 11-27 15:45): watched to its end (「重播」 or the 「离开微信」 sheet), 3 min at most
         if let spot = XiaoLanMediaFind.pageVideoSpot(shown.rows) {

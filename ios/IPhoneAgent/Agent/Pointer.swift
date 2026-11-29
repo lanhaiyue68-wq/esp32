@@ -1999,6 +1999,15 @@ import Foundation
         return plain.lowercased().filter { $0.isASCII && $0.isLetter }
     }
     func key(_ combo: String) async throws { try await oneAtATime { drawChain = false; try await device.send("key \(combo)") } }
+
+    /// 204 (Echo 204 11-29 14:26: 「测试群204」, typed by 小藍's keyboard the moment the board's cmd+a and backspace were
+    /// sent, was saved as 「测试群20」 — the backspace, later through Bluetooth, took the last character): the field emptied
+    /// by the board, then a moment for its keys to land before anything is typed by another way.
+    func clearField() async throws {
+        try await key("cmd+a")
+        try await key("backspace")
+        try await Task.sleep(nanoseconds: 400_000_000)
+    }
     /// Measured on the phone over USB (11-09). A flick up from an app: the Home Screen. A flick up from the Home Screen or
     /// from Search: the app switcher, and the next flick goes back to where it was (the same page, or Search): it never
     /// goes to the first page. "Home twice" therefore always ended in the app switcher, and whatever came next landed on

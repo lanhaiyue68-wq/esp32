@@ -244,6 +244,15 @@ import UIKit
             guard let self else { return }
             feed.resetStream()
             metrics.mtu = board.mtu
+            // 204 (Echo 204 11-29 14:50: the board's Bluetooth back after 40 s, iPadOS showed the pointer at the screen's
+            // top left, and the position kept from before was wrong — the idle nudges went on in the corner): a link back
+            // up forgets where the pointer was; the next move looks for it first
+            if CommandChannel.onPad() {
+                pointer.forgetPosition()
+                CommandChannel.padPos = nil
+                CommandChannel.padUnseenUnits = Int.max / 2  // unseen: no click by reckoning until it is seen again
+                DebugLog.write("board: link up; the pointer's place forgotten (it is looked for before the next move)")
+            }
             if feed.isNative {
                 Task { [weak self] in try? await self?.board.commands.send("stream off") }
                 return
