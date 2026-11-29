@@ -148,9 +148,9 @@ import UIKit
     /// a line that is the text's start less its last one to three characters; nil when the text is read whole, or
     /// nothing tells (its glyphs misread, a long text scrolled in its field).
     static func typedShort(_ rows: [[Piece]], _ text: String) -> String? {
-        let want = XiaoLanPanes.plain(text)
+        let want = XiaoLanSelf.plain(text)
         guard want.count >= 3 else { return nil }
-        let read = rows.joined().filter { (0.08...0.75).contains(Double($0.box.midY)) }.map { (text: $0.text, plain: XiaoLanPanes.plain($0.text)) }
+        let read = rows.joined().filter { (0.08...0.75).contains(Double($0.box.midY)) }.map { (text: $0.text, plain: XiaoLanSelf.plain($0.text)) }
         if read.contains(where: { $0.plain == want || $0.plain.hasPrefix(want) }) { return nil }
         guard let short = read.first(where: { $0.plain.count >= max(2, want.count - 3) && $0.plain.count < want.count && want.hasPrefix($0.plain) }) else {
             return nil
