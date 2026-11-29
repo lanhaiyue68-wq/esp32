@@ -128,8 +128,10 @@ enum XiaoLanMediaFind {
     /// signs (「（小））」); words around it are not a voice note.
     static func voiceSeconds(_ text: String) -> Int? {
         let t = text.replacingOccurrences(of: "转文字", with: "").filter { !$0.isWhitespace }
+        // 204 (Echo 203 11-29 12:41: WeChat's 「•)) 5"」 read 「1）5%」): its seconds' mark read as % after the speaker's ）
         guard (2...9).contains(t.count),
-              let r = t.range(of: #"(\d{1,2})["″”“'’]"#, options: .regularExpression) else { return nil }
+              let r = t.range(of: #"(\d{1,2})["″”“'’]"#, options: .regularExpression)
+                ?? t.range(of: #"(?<=[)）])(\d{1,2})%"#, options: .regularExpression) else { return nil }
         let rest = t.replacingCharacters(in: r, with: "")
         guard rest.filter({ $0.isLetter && $0 != "小" }).count <= 1 else { return nil }
         return Int(t[r].filter(\.isNumber))
@@ -334,8 +336,7 @@ enum XiaoLanMediaFind {
     /// menu is up when two of its other words show (引用, 删除, 收藏, 多选, 提醒, 背景播放, 连续朗读…); its band (heights).
     static let pressMenuWords = ["引用", "删除", "收藏", "多选", "提醒", "背景播放", "连续朗读", "转发", "复制", "拷贝", "听筒模式"]
     static func menuBand(_ rows: [[Piece]]) -> ClosedRange<Double>? {
-        var ys: [Double] = []
-        var words = Set<String>()
+        var hits: [(y: Double, words: [String])] = []
         for p in rows.joined() {
             let t = p.text.filter { !$0.isWhitespace }
             guard t.count <= 24 else { continue }
@@ -347,11 +348,21 @@ enum XiaoLanMediaFind {
             var rest = t
             for w in pressMenuWords + ["撤回", "翻译", "搜一搜", "转文字", "编辑", "添加至", "添加到表情"] { rest = rest.replacingOccurrences(of: w, with: "") }
             guard rest.count <= 3 else { continue }
-            words.formUnion(hit)
-            ys.append(Double(p.box.midY))
+            hits.append((y: Double(p.box.midY), words: hit))
         }
-        guard words.count >= 2, let lo = ys.min(), let hi = ys.max(), hi - lo < 0.2 else { return nil }
-        return (lo - 0.04)...(hi + 0.04)
+        // 204 (Echo 203 11-29 12:38: WeChat's voice menu up — 收藏 背景播放 转文字 删除 多选 over 引用 提醒 连续朗读 — while
+        // a quote's second line 「引用用这句」 sat at the window's top: its 引用 counted too, the words spread 0.65 down, and
+        // the menu was taken for none — the voice given up, the menu left up and read as a picture): the menu is the
+        // tightest bunch of its words (within 0.2 down) with the most of them; a stray word elsewhere is no part of it
+        var best: (n: Int, lo: Double, hi: Double)?
+        for h in hits {
+            let bunch = hits.filter { $0.y >= h.y && $0.y - h.y < 0.2 }
+            let n = Set(bunch.flatMap(\.words)).count
+            guard n >= 2, n > best?.n ?? 0 else { continue }
+            best = (n, h.y, bunch.map(\.y).max() ?? h.y)
+        }
+        guard let best else { return nil }
+        return (best.lo - 0.04)...(best.hi + 0.04)
     }
 
     /// A menu's item within its band, never where `avoid` was (a button of the same word read before the press).
@@ -1489,6 +1500,60 @@ enum XiaoLanMediaFind {
         guard let r = line.range(of: #"(\d{1,2})["″”“'’]"#, options: .regularExpression) else { return nil }
         return Int(line[r].filter(\.isNumber))
     }
+
+    // MARK: 204 the album's photo found by its look
+
+    /// 204: a picture's look — 3×3 mean colours of `r` (fractions of `px`) less a tenth at each edge, left to right, top
+    /// to bottom; an album's cell and the saved picture's middle square are looked at alike.
+    static func squareLook(_ px: WatchOCR.Pixels, in r: CGRect, inset: Double = 0.1) -> [(Int, Int, Int)] {
+        let x0 = Double(r.minX) + inset * Double(r.width), y0 = Double(r.minY) + inset * Double(r.height)
+        let cw = Double(r.width) * (1 - 2 * inset) / 3, ch = Double(r.height) * (1 - 2 * inset) / 3
+        var out: [(Int, Int, Int)] = []
+        for gy in 0..<3 {
+            for gx in 0..<3 {
+                var sum = (0, 0, 0)
+                for sy in 0..<4 {
+                    for sx in 0..<4 {
+                        let (red, green, blue) = px.rgb(x0 + (Double(gx) + (Double(sx) + 0.5) / 4) * cw, y0 + (Double(gy) + (Double(sy) + 0.5) / 4) * ch)
+                        sum = (sum.0 + red, sum.1 + green, sum.2 + blue)
+                    }
+                }
+                out.append((sum.0 / 16, sum.1 / 16, sum.2 / 16))
+            }
+        }
+        return out
+    }
+
+    /// 204: how far apart two looks are — the mean of each cell's largest channel gap; the top right cell (the album's
+    /// ring and count) left out, and for a video the bottom row too (its length and camera mark).
+    static func lookGap(_ a: [(Int, Int, Int)], _ b: [(Int, Int, Int)], video: Bool = false) -> Double {
+        guard a.count == 9, b.count == 9 else { return .infinity }
+        let gaps = (0..<9).filter { $0 != 2 && !(video && $0 >= 6) }.map { i in
+            max(abs(a[i].0 - b[i].0), abs(a[i].1 - b[i].1), abs(a[i].2 - b[i].2))
+        }
+        return Double(gaps.reduce(0, +)) / Double(gaps.count)
+    }
+
+    /// 204: two looks this close are the same picture (a thumbnail's scaling and the screen's JPEG apart).
+    static let lookSame = 30.0
+
+    /// 204: an album's cells in view (window fractions), four a row under its title bar (`header`, its middle), each
+    /// square on the screen — `aspect`, the window's width over its height in pixels (measured 11-29 on WeCom's window:
+    /// the grid 0.027 under the title's middle, a cell 0.25 × 0.107); those reaching its foot bar left out.
+    static func albumCells(header: Double, aspect: Double) -> [CGRect] {
+        let w = 0.25, h = 0.25 * aspect
+        guard h > 0.02 else { return [] }
+        var cells: [CGRect] = []
+        var y = header + 0.027
+        while y + h <= 0.9 {
+            for c in 0..<4 { cells.append(CGRect(x: Double(c) * w, y: y, width: w, height: h)) }
+            y += h
+        }
+        return cells
+    }
+
+    /// 204: a cell's ring (measured 11-28 on WeChat's first cell: (0.199, title + 0.052)).
+    static func cellRing(_ cell: CGRect) -> CGPoint { CGPoint(x: Double(cell.minX) + 0.199, y: Double(cell.minY) + 0.025) }
 
     // MARK: 192 a page wider than its window (N50)
 

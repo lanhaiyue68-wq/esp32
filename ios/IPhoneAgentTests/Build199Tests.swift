@@ -430,4 +430,103 @@ import UIKit
         XCTAssertLessThan(top, 0.765)
         XCTAssertNil(XiaoLanGroups.plusPanelTop([[p("蓝海乐", 0.3, 0.9)], [p("Echo201全测A6：引用回复", 0.5, 0.8)]]))
     }
+
+    // MARK: 204
+
+    /// 204 (Echo 203 11-29 12:38): WeChat's voice menu up while a quote's second line 「引用用这句」 sat at the window's
+    /// top — its 引用 no part of the menu, the menu's band still found.
+    func testMenuBandIgnoresAStrayQuoteLine() throws {
+        func p(_ t: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
+            [CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.04, y: y - 0.009, width: 0.08, height: 0.018))]
+        }
+        let rows = [p("引用用这句", 0.25, 0.135), p("收藏", 0.13, 0.69), p("背景", 0.31, 0.69), p("播放", 0.31, 0.71),
+                    p("转文字", 0.5, 0.69), p("删除", 0.68, 0.69), p("多选", 0.87, 0.69), p("引用", 0.13, 0.795),
+                    p("提醒", 0.31, 0.795), p("连续", 0.5, 0.795), p("朗读", 0.5, 0.815), p("5\"", 0.27, 0.9)]
+        let band = try XCTUnwrap(XiaoLanMediaFind.menuBand(rows), "203 took the stray 引用 in: spread 0.66, no menu")
+        XCTAssertEqual(band.lowerBound, 0.65, accuracy: 0.001)
+        XCTAssertEqual(band.upperBound, 0.835, accuracy: 0.001)
+        XCTAssertNotNil(XiaoLanMediaFind.menuItem(rows, "转文字", in: band))
+        XCTAssertNil(XiaoLanMediaFind.menuBand([p("引用用这句", 0.25, 0.135), p("蓝海乐", 0.5, 0.05)]), "a quote line alone is no menu")
+    }
+
+    /// 204 (Echo 203 11-29 12:41: WeChat's 「•)) 5"」 read 「1）5%」 while a menu was up).
+    func testVoiceSecondsReadAsPercent() {
+        XCTAssertEqual(XiaoLanMediaFind.voiceSeconds("1）5%"), 5)
+        XCTAssertEqual(XiaoLanMediaFind.voiceSeconds("•)12%"), 12)
+        XCTAssertNil(XiaoLanMediaFind.voiceSeconds("5%"), "no speaker before it: a number")
+        XCTAssertNil(XiaoLanMediaFind.voiceSeconds("涨了5%"))
+    }
+
+    /// 204 (Echo 203 11-29 02:18): a 个人名片 card's 「个人名片」 in the chat's lower half, over the open ＋ panel, is no
+    /// row of the panel — the panel's top from its own rows (two labels or more side by side).
+    func testPanelTopIgnoresALoneCardLabel() throws {
+        func p(_ t: String, _ x: Double, _ y: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.03, y: y - 0.009, width: 0.06, height: 0.018))
+        }
+        let panel = [[p("照片", 0.15, 0.851), p("拍摄", 0.38, 0.851), p("视频通话", 0.62, 0.851), p("位置", 0.86, 0.851)],
+                     [p("红包", 0.15, 0.951), p("礼物", 0.38, 0.951), p("转账", 0.62, 0.951), p("收藏", 0.86, 0.951)]]
+        let rows = [[p("个人名片", 0.2, 0.56)]] + panel
+        let top = try XCTUnwrap(XiaoLanGroups.plusPanelTop(rows))
+        XCTAssertEqual(top, 0.741, accuracy: 0.002, "203 put it 0.11 over the card's words: 0.45")
+        let levels = XiaoLanGroups.panelLabelRows(rows)
+        XCTAssertEqual(levels.count, 2)
+        XCTAssertEqual(levels.first ?? 0, 0.851, accuracy: 0.001)
+        XCTAssertTrue(XiaoLanGroups.plusPanel(rows))
+        XCTAssertFalse(XiaoLanGroups.plusPanel([[p("个人名片", 0.2, 0.56)], [p("收藏", 0.5, 0.75)]]), "two lone words in the chat")
+    }
+
+    /// 204 (Echo 203 11-29 12:50): WeCom's album — a photo of the owner's first, the saved test picture's copies after
+    /// it, the newest last — the cell chosen by its look, never the first by place; WeCom's 「发送 · 1」 read.
+    func testAlbumCellFoundByItsLook() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func px(_ size: CGSize, _ draw: (CGContext) -> Void) throws -> WatchOCR.Pixels {
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                draw(ctx.cgContext)
+            }
+            return try XCTUnwrap(image.jpegData(compressionQuality: 0.8).flatMap { WatchOCR.Pixels($0) })
+        }
+        let blue = UIColor(red: 0.16, green: 0.42, blue: 0.78, alpha: 1).cgColor
+        func picture(_ c: CGContext, _ r: CGRect) {
+            c.setFillColor(blue)
+            c.fill(r)
+            c.setFillColor(UIColor.white.cgColor)
+            c.fill(CGRect(x: r.minX + r.width * 0.1, y: r.midY - r.height * 0.06, width: r.width * 0.8, height: r.height * 0.12))
+        }
+        let saved = try px(CGSize(width: 240, height: 240)) { picture($0, CGRect(x: 0, y: 0, width: 240, height: 240)) }
+        let want = XiaoLanMediaFind.squareLook(saved, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let cells = XiaoLanMediaFind.albumCells(header: 0.06, aspect: 480.0 / 1125.0)
+        XCTAssertEqual(cells.count, 28)
+        let ring = XiaoLanMediaFind.cellRing(cells[0])
+        XCTAssertEqual(Double(ring.x), 0.199, accuracy: 0.001)
+        XCTAssertEqual(Double(ring.y), 0.112, accuracy: 0.002, "11-28 WeChat: title + 0.052")
+        let album = try px(CGSize(width: 480, height: 1125)) { c in
+            for (i, cell) in cells.prefix(10).enumerated() {
+                let r = CGRect(x: Double(cell.minX) * 480 + 1, y: Double(cell.minY) * 1125 + 1, width: Double(cell.width) * 480 - 2,
+                               height: Double(cell.height) * 1125 - 2)
+                if i == 0 {  // the owner's photo: a dark keyboard
+                    c.setFillColor(UIColor(white: 0.22, alpha: 1).cgColor)
+                    c.fill(r)
+                    c.setFillColor(UIColor(white: 0.55, alpha: 1).cgColor)
+                    for k in 0..<5 { c.fill(CGRect(x: r.minX + 8 + Double(k) * 22, y: r.minY + 30, width: 14, height: 10)) }
+                } else {
+                    picture(c, r)
+                }
+            }
+        }
+        let gaps = cells.map { XiaoLanMediaFind.lookGap(XiaoLanMediaFind.squareLook(album, in: $0), want) }
+        XCTAssertGreaterThan(gaps[0], XiaoLanMediaFind.lookSame, "the owner's photo is not it")
+        for i in 1..<10 { XCTAssertLessThanOrEqual(gaps[i], XiaoLanMediaFind.lookSame, "copy \(i)") }
+        XCTAssertGreaterThan(gaps[10], XiaoLanMediaFind.lookSame, "an empty cell is not it")
+        let near = cells.indices.filter { gaps[$0] <= XiaoLanMediaFind.lookSame }
+        XCTAssertEqual(near.last, 9, "WeCom's newest: the last like it")
+
+        func foot(_ t: String) -> [[CandidatePicker.Piece]] { [[CandidatePicker.Piece(text: t, box: CGRect(x: 0.8, y: 0.94, width: 0.12, height: 0.02))]] }
+        XCTAssertNotNil(XiaoLanGroups.photoSend(foot("发送 · 1")))
+        XCTAssertNotNil(XiaoLanGroups.photoSend(foot("发送(1)")))
+        XCTAssertNil(XiaoLanGroups.photoSend(foot("发送 · 2")))
+        XCTAssertNil(XiaoLanGroups.photoSend(foot("发送")))
+    }
 }

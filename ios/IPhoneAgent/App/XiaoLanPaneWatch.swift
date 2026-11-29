@@ -51,6 +51,8 @@ struct PaneWatchState {
     var cancelFails: [Int: Int] = [:], cancelPause: [Int: Double] = [:]
     /// 184: the windows left on a news or team account's page (its back missed): back again on the next look.
     var systemOpen: Set<Int> = []
+    /// 204: since when each side has shown a page with no title (no list, chat or search), and its backs tried for it.
+    var titleless: [Int: Double] = [:], titlelessBacks: [Int: (n: Int, at: Double)] = [:]
     /// 188: voice notes, videos, pictures, files and links read and not reported yet: opened, looked at and reported
     /// right after the read (XiaoLanMediaRead), the other window waiting meanwhile.
     var media: [MediaJob] = []
@@ -342,8 +344,17 @@ extension AppModel {
     func paneReadAfterMedia(_ jobs: [MediaJob], _ state: inout PaneWatchState) async {
         var done = Set<String>()
         for job in jobs where done.insert("\(job.side)|\(job.chat)").inserted {
-            guard let l = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }),
-                  case .chat(let shown) = l.view else { continue }
+            guard var l = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }) else { continue }
+            // 204 (Echo 203 11-29 12:38: a voice's menu left up after its read failed; the dark menu read as a new picture,
+            // whose click hit the menu's 转文字, and a picture of the menu was reported): a menu still up is closed first
+            if XiaoLanMediaFind.menuBand(l.rows) != nil {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): a long-press menu still up after its media; closed before the read")
+                _ = await paneClosePressMenu(l)
+                guard let again = await paneLooks(after: now(), side: job.side).first(where: { $0.side == job.side }),
+                      XiaoLanMediaFind.menuBand(again.rows) == nil else { continue }
+                l = again
+            }
+            guard case .chat(let shown) = l.view else { continue }
             let title = XiaoLanPanes.typingTitle(shown) ? job.chat : shown
             guard WatchChatOpen.sameChat(WatchOCR.titled(title).name, listName: job.chat),
                   let px = WatchOCR.Pixels(l.crop), XiaoLanPanes.chatBackground(px) || XiaoLanPanes.weworkBar(l.rows) else { continue }
@@ -776,6 +787,7 @@ extension AppModel {
 
     private func paneHandle(_ look: PaneLook, _ state: inout PaneWatchState) async {
         if let app = XiaoLanPanes.app(look.rows) { state.apps[look.side] = app }
+        if look.view != .unknown { (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil) }  // 204
         if XiaoLanPanes.plusMenu(look.rows) { await paneCloseMenu(look); return }  // 183
         switch look.view {
         case .list:
@@ -1020,6 +1032,22 @@ extension AppModel {
             if XiaoLanPanes.cancelButton(look.rows) == nil, state.systemOpen.contains(look.side) {
                 DebugLog.write("watch: a window is still on a news or team account's page; back to its list")
                 if await paneBack(look, state.apps[look.side]?.rawValue ?? "window") { state.systemOpen.remove(look.side) }
+                return
+            }
+            // 204 (Echo 203 11-29 02:20: a link opened in WeChat's window, the article took ~1 GB and iOS ended Echo for
+            // the memory; reopened at 12:27, WeChat's window still showed the article — no title, its app never told, never
+            // watched): a page with no title left 20 s is taken back by its arrow (where every page of the two apps has
+            // it), a minute apart, three times at most; still there, it is left as it is.
+            if XiaoLanPanes.cancelButton(look.rows) == nil {
+                guard !WatchSettings.wechatOff else { return }  // 200: it may be WeChat's, left alone while paused
+                let t = now()
+                let since = state.titleless[look.side] ?? t
+                state.titleless[look.side] = since
+                let backs = state.titlelessBacks[look.side] ?? (n: 0, at: -Double.infinity)
+                guard t - since >= 20, backs.n < 3, t - backs.at >= 60 else { return }
+                state.titlelessBacks[look.side] = (backs.n + 1, t)
+                DebugLog.write("watch: side \(look.side) on a page with no title for \(Int(t - since)) s (a link's page left open?); back by its arrow (try \(backs.n + 1) of 3)")
+                _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
                 return
             }
             // A search left open (a chat found by search, then back): 取消, back to the list.

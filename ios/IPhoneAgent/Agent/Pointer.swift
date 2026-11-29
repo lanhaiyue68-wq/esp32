@@ -1560,7 +1560,8 @@ import Foundation
     /// row above or below; the check on the named row then found no 删除 and nothing was deleted): the pointer is first
     /// seen on the row, as a tap's is; not seen there, nothing is dragged.
     /// 203: `rightward` drags the other way (the ＋ panel back to its first page, XiaoLanGroups.paneTurnPanel).
-    func revealRowActions(_ x: Double, _ y: Double, room: Double, scroll: Bool, rightward: Bool = false) async throws {
+    /// 204: `most`, the longest drag (a fraction of the screen); the ＋ panel's page needs more than half its width.
+    func revealRowActions(_ x: Double, _ y: Double, room: Double, scroll: Bool, rightward: Bool = false, most: Double = 0.16) async throws {
         try await oneAtATime {
             try await point(x, y, aim: true, rehome: pos == nil)
             guard aimSaw else { throw DeviceError(message: "没看到游标停在那一行上，没有滑") }
@@ -1574,7 +1575,7 @@ import Foundation
             // instead of sliding its row, and 删除 was clicked on the page; the user: "按住那一瞬間就往左滑", by hand on
             // the board the same day: pace 12, press, at once an eased arc of 8 steps, release, nothing moved after it —
             // 不再关注 / 不显示 / 删除 came out): the press and the stroke go out back to back, quick, then up at once.
-            let units = max(1, Int((min(max(room, 0.02), 0.16) * Double(span.w)).rounded()))
+            let units = max(1, Int((min(max(room, 0.02), most) * Double(span.w)).rounded()))
             let steps = Self.rowSwipeSteps(units).map { rightward ? (dx: -$0.dx, dy: $0.dy) : $0 }
             _ = try? await device.send("pace 12")
             try await device.send("press")

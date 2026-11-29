@@ -1,4 +1,6 @@
+import AVFoundation
 import Foundation
+import ImageIO
 import Photos
 import UIKit
 import os
@@ -37,9 +39,37 @@ enum XiaoLanMedia {
             let dest = folder.appendingPathComponent(name)
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.moveItem(at: temp, to: dest)
-            if kind == .photos { try await saveToPhotos(dest, mime: mime) }
+            if kind == .photos {
+                try await saveToPhotos(dest, mime: mime)
+                lastPhoto = (dest, mime.hasPrefix("video") || ["mp4", "mov", "m4v"].contains(dest.pathExtension.lowercased()))  // 204
+            }
             DebugLog.write("xiaolan: fetched \(name) (\(mime))")
         }
+    }
+
+    /// 204: the picture or video last saved to the album for a 218, found there by its look (sendNewestPhoto).
+    static var lastPhoto: (url: URL, video: Bool)?
+
+    /// 204 (Echo 203 11-29 12:50: WeCom's album shows the newest last, not first as WeChat's; its first cell, a photo of
+    /// the owner's, was chosen for the one just saved — not sent only because 「发送 · 1」 was not read): the look of a saved
+    /// picture (a video's first frame) as the album shows it — its middle square — in XiaoLanMediaFind.squareLook's cells.
+    static func photoLook(_ file: URL, video: Bool) async -> [(Int, Int, Int)]? {
+        var image: CGImage?
+        if video {
+            let gen = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+            gen.appliesPreferredTrackTransform = true
+            gen.maximumSize = CGSize(width: 240, height: 240)
+            image = try? await gen.image(at: .zero).image
+        } else if let src = CGImageSourceCreateWithURL(file as CFURL, nil) {
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 240,
+                                            kCGImageSourceCreateThumbnailWithTransform: true]
+            image = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+        }
+        guard let image else { return nil }
+        let side = min(image.width, image.height)
+        guard side > 10, let square = image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)),
+              let data = UIImage(cgImage: square).pngData(), let px = WatchOCR.Pixels(data) else { return nil }
+        return XiaoLanMediaFind.squareLook(px, in: CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
     static func extensionFor(_ mime: String) -> String? {

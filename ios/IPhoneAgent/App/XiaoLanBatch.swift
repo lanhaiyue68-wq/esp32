@@ -81,6 +81,10 @@ import Foundation
                 if let mineAt {
                     let fresh = lines[(mineAt + 1)...].filter { l in
                         !l.mine && !isEcho(l) && !XiaoLanSelf.readBefore(l.text, known: seen) && !XiaoLanMediaFind.quoteHead(l.text)
+                            // 203b (Echo 203 11-29 03:19: a voice note reported three times, each look after its job — the
+                            // last line read gone off the window — taking it for new): with no place to go on from, a media
+                            // line read before by its words is old
+                            && !(WatchOCR.mediaLine(l.text) && seen.contains(XiaoLanSelf.plain(l.text)))
                     }
                     if !fresh.isEmpty {
                         return Pick(lines: Array(fresh), anchored: false,

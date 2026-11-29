@@ -46,6 +46,28 @@ import UIKit
     /// 个人名片 文件 / 发起收款 文件 应用): two of its words in the window's lower half.
     static func plusPanel(_ rows: [[Piece]]) -> Bool {
         ["照片", "拍摄", "位置", "文件", "个人名片", "收藏"].filter { find(rows, [$0], exact: true, band: 0.5...0.97) != nil }.count >= 2
+            && !panelLabelRows(rows).isEmpty  // 204
+    }
+
+    static let panelLabels: Set<String> = ["照片", "拍摄", "视频通话", "位置", "红包", "礼物", "转账", "收藏", "文件", "个人名片",
+                                           "语音输入", "音乐", "卡券", "发起收款", "应用", "语音通话", "文档", "日程", "快速会议"]
+
+    /// 204 (Echo 203 11-29 02:18: a 个人名片 card in 蓝海乐's chat, 「个人名片」 under it in the lower half, over the open ＋
+    /// panel: taken for the panel's highest label, the panel's top put 0.11 over it, and a white card above it clicked
+    /// for the input bar's ＋ — 「输入栏的＋没点开」): the heights of the panel's label rows (window fractions, top first),
+    /// each with two of its labels or more side by side; a lone label word in the chat is none.
+    static func panelLabelRows(_ rows: [[Piece]]) -> [Double] {
+        let hits = rows.joined().filter { p in
+            (0.5...0.97).contains(Double(p.box.midY)) && panelLabels.contains(bare(p.text))
+        }
+        var ys: [Double] = []
+        for h in hits {
+            let y = Double(h.box.midY)
+            guard hits.filter({ abs(Double($0.box.midY) - y) < 0.015 }).count >= 2,
+                  !ys.contains(where: { abs($0 - y) < 0.015 }) else { continue }
+            ys.append(y)
+        }
+        return ys.sorted()
     }
 
     /// 202 (Echo 201 11-28 21:27, user: 「這個界面…點左上角那個返回啊，你這從哪進的？」: the ＋ panel left open over 蓝海乐,
@@ -56,8 +78,7 @@ import UIKit
     /// no panel open.
     static func plusPanelTop(_ rows: [[Piece]]) -> Double? {
         guard plusPanel(rows) else { return nil }
-        let labels = ["照片", "拍摄", "视频通话", "位置", "红包", "礼物", "转账", "收藏", "文件", "个人名片", "语音输入", "音乐", "卡券"]
-        return labels.compactMap { find(rows, [$0], exact: true, band: 0.5...0.97).map { Double($0.y) } }.min().map { $0 - 0.11 }
+        return panelLabelRows(rows).first.map { $0 - 0.11 }  // 204: the panel's rows only
     }
 
     /// 202: the input bar over an open ＋ panel — found above the panel's top, and white across the window's middle (the
@@ -138,7 +159,8 @@ import UIKit
     /// 198 (218 pictures): the album's 「发送(1)」 — one chosen, no other count — at its foot; nil otherwise.
     static func photoSend(_ rows: [[Piece]]) -> CGPoint? {
         rows.joined().first { p in
-            Double(p.box.midY) > 0.8 && bare(p.text).range(of: #"^(发送|發送|完成)[(（]1[)）]$"#, options: .regularExpression) != nil
+            // 204: WeCom's 「发送 · 1」 too (Echo 203 11-29 12:50)
+            Double(p.box.midY) > 0.8 && bare(p.text).range(of: #"^(发送|發送|完成)([(（]1[)）]|[·・•‧.-]1)$"#, options: .regularExpression) != nil
         }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }
 
@@ -309,8 +331,10 @@ import UIKit
     }
 
     /// The group's own page (WeChat's 聊天信息, WeCom's 群信息).
+    /// 204 (Echo 203 11-29 13:07: WeCom's name page is titled 「群聊名称」; its 确定 missed, the page was taken for the
+    /// group's and the rename for done — the name never saved): 「群聊名称」 counts below a page's title only.
     static func infoPage(_ rows: [[Piece]]) -> Bool {
-        find(rows, ["群聊名称", "群聊名稱", "查看全部群成员", "查看全部群成員"]) != nil
+        find(rows, ["群聊名称", "群聊名稱"], band: 0.1...1) != nil || find(rows, ["查看全部群成员", "查看全部群成員"]) != nil
             || (find(rows, ["群公告"]) != nil && find(rows, ["群管理"]) != nil)
     }
 
@@ -800,15 +824,15 @@ extension AppModel {
     /// back) — never pressed where the pointer is not seen (revealRowActions) — and the window's size checked after;
     /// changed, nothing more is done.
     func paneTurnPanel(_ panel: PaneLook, next: Bool) async -> (look: PaneLook?, why: String) {
-        let labels = ["照片", "拍摄", "视频通话", "位置", "红包", "礼物", "转账", "收藏", "文件", "个人名片", "语音输入",
-                      "发起收款", "应用", "语音通话", "文档", "日程", "快速会议"]
-        guard let row = labels.compactMap({ XiaoLanGroups.find(panel.rows, [$0], exact: true, band: 0.5...0.97).map { Double($0.y) } }).min() else {
+        guard let row = XiaoLanGroups.panelLabelRows(panel.rows).first else {  // 204: the panel's rows only
             return (nil, "＋面板的图标没读到，没有翻页")
         }
-        let start = XiaoLanPanes.onScreen(CGPoint(x: next ? 0.75 : 0.25, y: row), in: panel.rect)
+        // 204 (Echo 203 11-29 02:17, WeChat: dragged 0.75 → 0.42 of the window — 0.4 asked, cut to 0.16 of the screen — and
+        // the page sprang back, a page turning only past half its width): 0.85 → 0.25 of the window
+        let start = XiaoLanPanes.onScreen(CGPoint(x: next ? 0.85 : 0.15, y: row), in: panel.rect)
         do {
-            try await pointer.revealRowActions(Double(start.x), Double(start.y), room: 0.4 * Double(panel.rect.width), scroll: false,
-                                               rightward: !next)
+            try await pointer.revealRowActions(Double(start.x), Double(start.y), room: 0.6 * Double(panel.rect.width), scroll: false,
+                                               rightward: !next, most: 0.32)
         } catch {
             return (nil, "＋面板没翻页：\(error.localizedDescription)")
         }
@@ -909,10 +933,18 @@ extension AppModel {
         if let why = await groupType(name, app) { return (nil, why) }
         guard let shown = await paneLook(page.side, after: now(), tries: 4, until: { XiaoLanGroups.find($0.rows, ["确定", "確定"], exact: true) != nil }),
               let ok = XiaoLanGroups.find(shown.rows, ["确定", "確定"], exact: true) else { return (nil, "群名修改页上找不到「确定」") }
-        guard let back = await groupStep(shown, ok, "renamed 「\(name)」", wide: 0.08, until: { XiaoLanGroups.infoPage($0.rows) }) else {
-            return (nil, "点「确定」后没有回到群信息页")
+        // 204: 确定 by the window's top right, clicked within ±0.015 (203 took a stop 0.03 right of it, off the button);
+        // back on the group's page — its name page's title gone — with the new name read there (its first six, a long
+        // name cut), else no rename is claimed
+        guard let back = await groupStep(shown, ok, "renamed 「\(name)」", wide: 0.03, until: { l in
+            XiaoLanGroups.infoPage(l.rows) && XiaoLanGroups.find(l.rows, titles, band: 0...0.09) == nil
+        }) else {
+            return (nil, "点「确定」后没有回到群信息页（群名没改）")
         }
-        if XiaoLanGroups.find(back.rows, [XiaoLanGroups.bare(name)]) == nil { DebugLog.write("watch: group: the new name not read on the group's page") }
+        guard XiaoLanGroups.find(back.rows, [String(XiaoLanGroups.bare(name).prefix(6))]) != nil else {
+            DebugLog.write("watch: group: the new name not read on the group's page; the rename not claimed")
+            return (nil, "群信息页上没看到新群名「\(name)」（群名可能没改成）")
+        }
         return (back, "")
     }
 
@@ -1455,18 +1487,44 @@ extension AppModel {
             opened = await paneLook(p.side, after: now(), tries: 6, until: { XiaoLanGroups.photoAlbum($0.rows) })
         }
         guard let album = opened, XiaoLanGroups.photoAlbum(album.rows) else { return (false, "＋面板的「照片」没打开相册") }
-        let ring = XiaoLanGroups.newestRing(album.rows)
-        guard let chosen = await groupStep(album, ring, "the newest photo's ring", wide: 0.015, tall: 0.008, until: { XiaoLanGroups.photoSend($0.rows) != nil }),
+        // 204 (Echo 203 11-29 12:50: WeCom's album shows the newest LAST, WeChat's first; WeCom's first cell — a photo of the
+        // owner's — was chosen, and only 「发送 · 1」 unread kept it from being sent): the cell is the one whose look is
+        // the picture just saved — WeChat's first such, WeCom's last — never a place taken on trust; none, nothing chosen
+        guard let saved = XiaoLanMedia.lastPhoto, let want = await XiaoLanMedia.photoLook(saved.url, video: saved.video),
+              let px = WatchOCR.Pixels(album.crop) else {
+            await closeAlbum(album)
+            return (false, "刚存进相册的那张没能拿来比对，没有发送")
+        }
+        let cells = XiaoLanMediaFind.albumCells(header: XiaoLanGroups.albumHeaderY(album.rows), aspect: Double(px.w) / Double(px.h))
+        let gaps = cells.map { XiaoLanMediaFind.lookGap(XiaoLanMediaFind.squareLook(px, in: $0), want, video: saved.video) }
+        let near = cells.indices.filter { gaps[$0] <= XiaoLanMediaFind.lookSame }
+        DebugLog.write("watch: \(app.rawValue): album: \(cells.count) cell(s), gaps " + gaps.map { String(format: "%.0f", $0) }.joined(separator: " ")
+                       + "; like the saved one: \(near.map { String($0) }.joined(separator: ","))")
+        guard let pick = app == .wework ? near.last : near.first else {
+            await closeAlbum(album)
+            return (false, "相册里没找到刚存的那张（缩图都对不上），没有发送")
+        }
+        let ring = XiaoLanMediaFind.cellRing(cells[pick])
+        guard let chosen = await groupStep(album, ring, "the saved photo's ring (cell \(pick))", wide: 0.015, tall: 0.008, until: { XiaoLanGroups.photoSend($0.rows) != nil }),
               let send = XiaoLanGroups.photoSend(chosen.rows) else {
-            if let l = await paneLooks(side: album.side).first(where: { $0.side == album.side }), XiaoLanGroups.photoAlbum(l.rows) {
-                _ = await paneTap(CGPoint(x: 0.06, y: XiaoLanGroups.albumHeaderY(l.rows)), in: l.rect, wide: 0.02, tall: 0.01)
-            }
-            return (false, "相册里没选上最新那张（没看到「发送(1)」），没有发送")
+            await closeAlbum(album)
+            return (false, "相册里没选上刚存的那张（没看到「发送·1」），没有发送")
         }
         guard await groupStep(chosen, send, "发送(1)", wide: 0.03, tall: 0.01, until: { !XiaoLanGroups.photoAlbum($0.rows) }) != nil else {
             return (false, OrderOutcome.unknownMark + "点了「发送(1)」，相册没有关")
         }
         return (true, "")
+    }
+
+    /// 204 (Echo 203 11-29 12:50: the album left open after a failed choice, one photo chosen in it): closed by its ✕
+    /// (WeCom's measured at 0.077 of the window, by its title), on the pointer seen there; said when it stays.
+    private func closeAlbum(_ album: PaneLook) async {
+        guard let l = await paneLooks(side: album.side).first(where: { $0.side == album.side }), XiaoLanGroups.photoAlbum(l.rows) else { return }
+        let x = XiaoLanPanes.onScreen(CGPoint(x: 0.075, y: XiaoLanGroups.albumHeaderY(l.rows)), in: l.rect)
+        _ = await paneSeenTap(x, half: (0.012, 0.01))
+        if let after = await paneLooks(after: now(), side: album.side).first(where: { $0.side == album.side }), XiaoLanGroups.photoAlbum(after.rows) {
+            DebugLog.write("watch: the album is still open after its ✕; left for the watch (nothing sent)")
+        }
     }
 
     // MARK: 跟圈 260 and 爬楼 515 by fixed steps (user 11-28: 「讀完所有朋友圈的内容…要會看日期」「今天群裏發的…過去兩小時…
