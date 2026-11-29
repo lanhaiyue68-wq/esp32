@@ -294,6 +294,19 @@ enum XiaoLanMediaFind {
     }
 
     /// A word on the window as its own piece (a menu's 「引用」「转文字」, a page's 「关闭」「预览」), the lowest when several.
+    /// 211 (Echo 210 11-30 02:40, the night's test: WeCom's preview of a PDF up, its 「关闭」 read joined to the file's name —
+    /// 「关闭三个标准快速识别真假理财（1）.pdf」 — so no 「关闭」 was found, 「文件没有打开」 told and the preview closed by a back):
+    /// the word alone, else at the start of a longer piece — its own place there (its share of the piece's width).
+    static func leadButton(_ rows: [[Piece]], _ word: String, top: Double = 0.0, bottom: Double = 1.0) -> CGPoint? {
+        if let b = button(rows, word, top: top, bottom: bottom) { return b }
+        return rows.joined().compactMap { p -> CGPoint? in
+            let t = p.text.filter { !$0.isWhitespace && $0 != "•" && $0 != "·" }
+            guard (top...bottom).contains(Double(p.box.midY)), t.count > word.count, t.hasPrefix(word) else { return nil }
+            let share = Double(word.count) / Double(t.count)
+            return CGPoint(x: Double(p.box.minX) + Double(p.box.width) * share / 2, y: Double(p.box.midY))
+        }.max { $0.y < $1.y }
+    }
+
     static func button(_ rows: [[Piece]], _ word: String, top: Double = 0.0, bottom: Double = 1.0) -> CGPoint? {
         rows.joined().filter { p in
             (top...bottom).contains(Double(p.box.midY)) && p.text.filter({ !$0.isWhitespace && $0 != "•" && $0 != "·" }) == word

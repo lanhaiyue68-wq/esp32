@@ -611,8 +611,8 @@ extension AppModel {
         var words = ""
         let width = Double(look.rect.width)
         if job.app == .wework {
-            guard let page = await paneLook(job.side, after: now(), tries: 8, until: { XiaoLanMediaFind.button($0.rows, "关闭", bottom: 0.12) != nil }),
-                  XiaoLanMediaFind.button(page.rows, "关闭", bottom: 0.12) != nil else {
+            guard let page = await paneLook(job.side, after: now(), tries: 8, until: { XiaoLanMediaFind.leadButton($0.rows, "关闭", bottom: 0.12) != nil }),
+                  XiaoLanMediaFind.leadButton(page.rows, "关闭", bottom: 0.12) != nil else {  // 211: read joined to the name too
                 await paneMediaBack(job)
                 return (nil, "文件没有打开")
             }
@@ -628,7 +628,7 @@ extension AppModel {
                 shown = await paneLooks(after: now(), side: job.side).first { $0.side == job.side } ?? shown
             }
             // 关闭 where its words are read (kept for this device), else where it was learned or measured
-            let found = XiaoLanMediaFind.button(shown.rows, "关闭", bottom: 0.12)
+            let found = XiaoLanMediaFind.leadButton(shown.rows, "关闭", bottom: 0.12)  // 211
             if let close = found ?? XiaoLanSpots.point(.fileClose, app: .wework, width: width) {
                 _ = await paneTap(close, in: shown.rect, wide: 0.03, tall: 0.01)
                 if await paneMediaChatSoon(job) != nil {

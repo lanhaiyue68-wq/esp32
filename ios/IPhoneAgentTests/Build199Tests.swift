@@ -761,6 +761,12 @@ import UIKit
         XCTAssertEqual(XiaoLanMediaFind.cardQuoteTitle("♪不用敲一行代码！手把手教你用WorkBuddy…."), "不用敲一行代码！手把手教你用WorkBuddy….")
         XCTAssertEqual(XiaoLanMediaFind.quotedKind("♪不用敲一行代码！手把手教你用WorkBuddy…."), .link)
         XCTAssertNil(XiaoLanMediaFind.cardQuoteTitle("今天吃什么"))
+        // 211: WeCom's 「关闭」 read joined to the file's name, clicked on its own two characters
+        let joined = [[CandidatePicker.Piece(text: "关闭三个标准快速识别真假理财（1）.pdf", box: CGRect(x: 0.0475, y: 0.05, width: 0.774, height: 0.034))]]
+        XCTAssertNil(XiaoLanMediaFind.button(joined, "关闭", bottom: 0.12))
+        XCTAssertEqual(XiaoLanMediaFind.leadButton(joined, "关闭", bottom: 0.12).map { Double($0.x) } ?? -1,
+                       0.0475 + 0.774 * (2.0 / 21.0) / 2, accuracy: 0.001)
+        XCTAssertNil(XiaoLanMediaFind.leadButton([[CandidatePicker.Piece(text: "关闭", box: CGRect(x: 0.4, y: 0.5, width: 0.1, height: 0.03))]], "关闭", bottom: 0.12))
         // 211: WeChat's file page is no file's content
         XCTAssertTrue(XiaoLanMediaFind.filePageWords("PDF\n闲钱投资大管家-同业存单指数\n基金（1）.pdf\n文件大小：202KB\n预览\n下载\n14天内可以预览和下载"))
         XCTAssertFalse(XiaoLanMediaFind.filePageWords("基金名称\n南方中证同业存单AAA指数7天持有\n华富中证同业存单"))
