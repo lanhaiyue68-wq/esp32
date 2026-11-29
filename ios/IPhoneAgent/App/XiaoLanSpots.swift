@@ -48,7 +48,10 @@ enum XiaoLanSpots {
     ]
 
     static var store: UserDefaults = .standard
-    static let storeKey = "xiaolanSpotsV1"
+    /// 209: V2 — the places learned before were where an aim that worked was set, its click 0.0115 right of and 0.0075
+    /// under them (Pointer.padClickOffset); with every click landing where it is asked they would be off by that, so they
+    /// are learned again from the measured ones (which are where things show on the screen).
+    static let storeKey = "xiaolanSpotsV2"
 
     static let deviceModel: String = {
         var sys = utsname()

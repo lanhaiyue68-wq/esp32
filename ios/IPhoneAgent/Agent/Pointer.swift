@@ -916,6 +916,7 @@ import Foundation
     /// always moves, since it follows a tap that changed nothing.
     func tap(_ x: Double, _ y: Double, aim: Bool = false) async throws { try await oneAtATime { try await tapNow(x, y, aim: aim) } }
     private func tapNow(_ x: Double, _ y: Double, aim: Bool) async throws {
+        let (x, y) = Self.padAim(x, y)  // 209: on the iPad, where to aim so the click lands on (x, y)
         defer { targetHalf = nil; tightHalf = nil }  // for one tap only
         if aim { targetHalf = nil }  // an aimed tap (after one that changed nothing) lands on the spot
         drawChain = false  // a tap ends a drawing run: its drift must not carry into the next stroke
@@ -1390,6 +1391,7 @@ import Foundation
         try await oneAtATime { try await longPressNow(x, y, seconds: seconds, whileHeld: whileHeld) }
     }
     private func longPressNow(_ x: Double, _ y: Double, seconds: Double, whileHeld: (@MainActor () async -> Void)? = nil) async throws {
+        let (x, y) = Self.padAim(x, y)  // 209
         drawChain = false
         if let last = lastClick, let p = pos, Self.clickAgain(last, x, y, units: p, link: device.links, at: Date().timeIntervalSince1970) {
             log(String(format: "long press (%.3f, %.3f): same spot as the last click; holding without moving", x, y))
@@ -1660,6 +1662,28 @@ import Foundation
     /// gesture goes sideways): only sideways swipes keep away from the sides.
     /// 208: an iPad drag that starts inside the screen (not a system edge gesture, not a drawing, not the quick flick)
     /// is pressed only once the pointer is seen on its start.
+    /// 209 (measured on the iPad 11-29 23:2x, the user: 「把沒做的也都做了」): where a click lands, from where the pointer is
+    /// seen — right of it and under it, the same 10 pixels or so of the frame each way. Under: WeChat's list clicked by
+    /// the line between two chats (0.2109), the pointer seen 0.0079 and 0.0089 over it opened the chat above, seen
+    /// 0.0059, 0.0049 and 0.0019 over it the one below. Right: WeChat's tab bar by the line between 通讯录 and 发现
+    /// (0.2438, its four equal tabs), seen 0.0128 and more left of it 通讯录, seen 0.0108 left and less 发现. Before,
+    /// 「更多」, 「引用」 and a quote bar's ✕ clicked on their middle took nothing (208, 11-29); aimed so, every click
+    /// lands where it is asked.
+    static let padClickOffset = (x: 0.0115, y: 0.0075)
+    /// 209: the correction can be turned off from the computer (test channel /tapoffset) should a place need it.
+    static var padOffsetOn: Bool { UserDefaults.standard.object(forKey: "padClickOffsetV1") as? Bool ?? true }
+
+    /// 209: where to aim (screen fractions) so that an iPad's click lands on (x, y): the pointer seen that much over and
+    /// left of it; kept off the screen's edges. The phone's clicks are as they were.
+    static func padAim(_ x: Double, _ y: Double, pad: Bool = CommandChannel.onPad(), on: Bool = padOffsetOn) -> (Double, Double) {
+        guard pad, on else { return (x, y) }
+        return (min(max(x - padClickOffset.x, 0.02), 0.98), min(max(y - padClickOffset.y, 0.02), 0.98))
+    }
+    static func padAim(_ p: CGPoint) -> CGPoint {
+        let (x, y) = padAim(Double(p.x), Double(p.y))
+        return CGPoint(x: x, y: y)
+    }
+
     /// 209: how far from a drag's start (screen fraction, each way) the pointer may be seen and the drag pressed there.
     static let dragStartHalf = (x: 0.03, y: 0.03)
 

@@ -547,6 +547,8 @@ extension AppModel {
     /// 「WeChat's icon not clicked」) — it is clicked where it is reckoned when it was seen a short way before (its
     /// reckoned units since ≤ 3000): a big icon in a row of icons, nothing there undone by a click.
     func paneSeenTap(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool = false) async -> Bool {
+        // 209: the pointer placed where a click lands on `s` (Pointer.padClickOffset); seen there, clicked in place
+        let s = Pointer.padAim(s)
         let at = String(format: "%.3f, %.3f", s.x, s.y)
         pointer.aimHalf = half  // 188 (B44): a first stop on the button is clicked, not corrected toward its middle
         defer { pointer.aimHalf = nil }
@@ -671,6 +673,8 @@ extension AppModel {
 
     func paneBackClick(_ look: PaneLook, _ who: String, refound: Bool = false) async -> Bool {
         let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.back, in: look.rect)
+        // 209: a hop to the arrow from where the pointer is seen goes to where a click lands on it (Pointer.padClickOffset)
+        let arrowAim = Pointer.padAim(arrow)
         // 187 (user 11-26: "從A點到B點，停頓一下，然後再到C點…中間為什麼要停頓，而不是直接就點過去"; B33, Echo 186, 11-26:
         // the blind hop up from the stop below the arrow fell short with 辅助触控's speed-up and clicked the top message's
         // avatar, its 客户详情 opened twice): straight to the arrow, clicked only with the pointer seen on it (every click by
@@ -702,7 +706,7 @@ extension AppModel {
             }
             if let s = pointer.seenOff {
                 pointer.seenOff = nil
-                do { try await pointer.clickBy(Double(arrow.x - s.x), Double(arrow.y - s.y)) } catch {
+                do { try await pointer.clickBy(Double(arrowAim.x - s.x), Double(arrowAim.y - s.y)) } catch {
                     DebugLog.write("watch: \(who): back: the click failed: \(error.localizedDescription)")
                     return false
                 }
@@ -725,7 +729,7 @@ extension AppModel {
             guard pointer.aimSaw else { continue }
             let windows = await paneWindowCount()
             let t = now()
-            do { try await pointer.clickBy(Double(arrow.x - s.x), Double(arrow.y - s.y)) } catch {
+            do { try await pointer.clickBy(Double(arrowAim.x - s.x), Double(arrowAim.y - s.y)) } catch {
                 DebugLog.write("watch: \(who): back: the click failed: \(error.localizedDescription)")
                 return false
             }

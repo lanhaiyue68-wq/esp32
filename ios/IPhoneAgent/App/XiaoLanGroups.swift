@@ -983,7 +983,8 @@ extension AppModel {
         var page: PaneLook?
         let opened: (PaneLook) -> Bool = { XiaoLanGroups.find($0.rows, titles, band: 0...0.2) != nil }
         if app == .wework {
-            for (lift, note) in [(0.007, "the name's page"), (0.014, "the name's page (higher)")] where page == nil {
+            // 209: every click now lands where it is asked (Pointer.padClickOffset): its middle, then a little higher
+            for (lift, note) in [(0.0, "the name's page"), (0.005, "the name's page (higher)")] where page == nil {
                 pointer.aimTightly(0.008, 0.006)
                 page = await groupStep(info, CGPoint(x: Double(at.x), y: Double(at.y) - lift), note, wide: 0.2, tall: 0.006, until: opened)
             }

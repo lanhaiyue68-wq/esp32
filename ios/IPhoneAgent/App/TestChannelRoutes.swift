@@ -94,6 +94,13 @@ extension AppModel {
             }
             return .json(["watching": .bool(watching)])
 
+        case ("POST", "/tapoffset"):
+            // 209: the iPad's click correction (Pointer.padClickOffset) on or off, to compare a place with it and without
+            let on = body["on"] as? Bool ?? true
+            UserDefaults.standard.set(on, forKey: "padClickOffsetV1")
+            DebugLog.write("test channel: the click correction \(on ? "on" : "off")")
+            return .json(["tapoffset": .bool(on)])
+
         case ("POST", "/tapfast"):
             // Test 11-12: the first stop inside the target is clicked without correcting (Pointer.aimLoosely), on or off,
             // so one build can be compared with itself.

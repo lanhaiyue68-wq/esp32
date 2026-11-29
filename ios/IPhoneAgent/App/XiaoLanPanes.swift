@@ -219,7 +219,9 @@ import UIKit
     /// line's middle, opened, nine of nine; seen 0.002 to 0.010 under it, nothing, six of six. WeCom's 「未设置群名」 the
     /// same (seen 0.013 over to 0.001 under: opened; 0.006 under: not). The click lands about 0.009 of the screen under
     /// where the pointer's tip is seen): how far over a line of text's middle a click on it is aimed.
-    static let textLift = 0.009
+    /// 209: none — every iPad click now lands where it is asked (Pointer.padClickOffset, measured 11-29 23:2x); lifted
+    /// here as well, a line's click would go over it.
+    static let textLift = 0.0
 
     /// 208: where to aim (window fractions) so the click lands on a line of text whose middle `p` is.
     static func onText(_ p: CGPoint, in r: CGRect) -> CGPoint {
