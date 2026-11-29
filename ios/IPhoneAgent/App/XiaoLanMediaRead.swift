@@ -802,7 +802,10 @@ extension AppModel {
             let first = attempt == 0
             // 192 (N49): the first click on the address's own characters (its middle), the second on its start
             let onAddress = XiaoLanMediaFind.hostRun(piece.text) != nil
-            let spot = first ? XiaoLanMediaFind.addressMiddle(piece) : XiaoLanMediaFind.addressStart(piece)
+            // 208 review (Echo 204–207 11-28 and 11-29: of 18 links 5 took nothing at the first click — a line of
+            // text clicked at its middle lands under it half the time, XiaoLanPanes.textLift): the first click aimed
+            // over the address's middle so it lands on the line; the second on its start as before
+            let spot = first ? XiaoLanPanes.onText(XiaoLanMediaFind.addressMiddle(piece), in: chat.rect) : XiaoLanMediaFind.addressStart(piece)
             let wide = first && !onAddress ? min(0.2, Double(piece.box.width) / 2) : min(first ? 0.03 : 0.01, Double(piece.box.width) / 8)
             guard await paneTap(spot, in: chat.rect, wide: wide, tall: 0.006) else { return (nil, "网址没点到") }
             if let p = await paneLook(job.side, after: now(), tries: first ? 8 : 6, until: { !self.isJobChat($0, job) }),
@@ -900,15 +903,15 @@ extension AppModel {
         // 208 (Echo 207 11-29 17:48–17:53, WeChat's Douyin share, 「更多」 at (0.365, 0.786) clicked three times: landed
         // (0.358, 0.786) it opened; landed 0.007 and 0.008 under it nothing did — the usual landing is within 0.008, and
         // the words' link is about as tall as their letters): landed within 0.004 up or down; nothing opened, once more
-        // 208 review (207 held WeCom's name to ±0.004 about its middle and the corrections never settled; every click
-        // logged on both — 「更多」 and WeCom's 「未设置群名」 — took when the pointer was seen from 0.013 over the words'
-        // middle to level with it, and none seen 0.006 or more under it): aimed 0.004 of the screen over its middle,
-        // within 0.005 — seen from 0.009 over it to 0.001 under
+        // 208 review (207 held WeCom's name to ±0.004 about its middle and the corrections never settled; measured on
+        // the iPad, 15 clicks on this 「更多」: the pointer seen 0.003–0.018 over the words' middle opened it, nine of nine;
+        // seen 0.002 or more under it, nothing, six of six — XiaoLanPanes.textLift): aimed 0.009 of the screen over its
+        // middle, within 0.006 — seen from 0.015 to 0.003 over it
         var opened: PaneLook?
-        let upper = CGPoint(x: Double(more.x), y: Double(more.y) - 0.004 / max(Double(chat.rect.height), 0.5))
+        let upper = XiaoLanPanes.onText(more, in: chat.rect)
         for attempt in 0..<2 where opened == nil {
-            pointer.aimTightly(0.006, 0.005)
-            guard await paneTap(upper, in: chat.rect, wide: 0.006, tall: 0.005) else { break }
+            pointer.aimTightly(0.006, 0.006)
+            guard await paneTap(upper, in: chat.rect, wide: 0.006, tall: 0.006) else { break }
             if let l = await paneLook(job.side, after: now(), tries: 6, until: { !self.isJobChat($0, job) }), !isJobChat(l, job) {
                 opened = l
             } else if attempt == 0 {

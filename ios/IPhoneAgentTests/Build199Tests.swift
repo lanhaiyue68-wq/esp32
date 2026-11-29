@@ -693,6 +693,10 @@ import UIKit
         XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.3, y: 0.6), drawing: true, quick: false, pad: true), "a drawing")
         XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.3, y: 0.6), drawing: false, quick: true, pad: true), "the quick flick")
         XCTAssertFalse(Pointer.seenBeforeDrag(CGPoint(x: 0.3, y: 0.6), drawing: false, quick: false, pad: false), "the phone")
+        // 208: a line of text is aimed at 0.009 of the screen over its middle (a window 0.9 of the screen tall: 0.01 of it)
+        let aimed = XiaoLanPanes.onText(CGPoint(x: 0.5, y: 0.5), in: CGRect(x: 0, y: 0, width: 0.49, height: 0.9))
+        XCTAssertEqual(Double(aimed.x), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(Double(aimed.y), 0.49, accuracy: 0.0001)
     }
 
     /// 208: WeCom refusing a page's jump; a page still loading; WeChat's dialog to go on.

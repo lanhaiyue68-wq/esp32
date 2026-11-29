@@ -214,6 +214,18 @@ import UIKit
         CGPoint(x: r.minX + p.x * r.width, y: r.minY + p.y * r.height)
     }
 
+    /// 208 review (measured on the iPad 11-29 22:5x, WeChat's 「更多」 — a line of text 0.020 of the screen tall — clicked 15
+    /// times at heights from 0.020 over its middle to 0.006 under it: the pointer seen from 0.018 to 0.003 over the
+    /// line's middle, opened, nine of nine; seen 0.002 to 0.010 under it, nothing, six of six. WeCom's 「未设置群名」 the
+    /// same (seen 0.013 over to 0.001 under: opened; 0.006 under: not). The click lands about 0.009 of the screen under
+    /// where the pointer's tip is seen): how far over a line of text's middle a click on it is aimed.
+    static let textLift = 0.009
+
+    /// 208: where to aim (window fractions) so the click lands on a line of text whose middle `p` is.
+    static func onText(_ p: CGPoint, in r: CGRect) -> CGPoint {
+        CGPoint(x: Double(p.x), y: Double(p.y) - textLift / max(Double(r.height), 0.3))
+    }
+
     // MARK: What a window shows
 
     /// The app in a window, by its tab bar (shown on the chat list only).
