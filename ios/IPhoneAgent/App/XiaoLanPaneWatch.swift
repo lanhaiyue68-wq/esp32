@@ -678,13 +678,14 @@ extension AppModel {
     /// 213: the keyboard said the text did not go in as it should, in a send that never clicked the chat's field (the
     /// keyboard came up with the chat and the field was taken as focused): what went in wherever the keyboard was is
     /// taken out, the field found and clicked, cleared, and the text typed with its return once more. Not when my
-    /// newest line already shows the text (it went after all: the caller's own check says so), nor when the window
-    /// shows another chat. True: typed and sent this time.
-    func paneRetypeAfterFieldTap(_ side: Int, _ text: String, _ chat: String) async -> Bool {
+    /// newest line already shows the text (it went after all: the caller's own check says so) — unless the keyboard
+    /// answered before any return (`noReturn`: nothing went, an older line that ends alike proves nothing) — nor when
+    /// the window shows another chat. True: typed and sent this time.
+    func paneRetypeAfterFieldTap(_ side: Int, _ text: String, _ chat: String, noReturn: Bool) async -> Bool {
         guard let l = await paneLook(side, after: now(), tries: 2, until: { _ in true }), case .chat(let t) = l.view,
               WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: chat) else { return false }
         let sig = XiaoLanSelf.sendSignature(text)
-        if let r = WatchOCR.screen(l.crop, title: t, rows: l.rows, banner: false),
+        if !noReturn, let r = WatchOCR.screen(l.crop, title: t, rows: l.rows, banner: false),
            r.lines.last(where: \.mine).map({ XiaoLanSelf.shows($0.text, signature: sig, of: text) }) == true { return false }
         try? await pointer.key("cmd+a")
         try? await pointer.key("backspace")
@@ -2310,18 +2311,24 @@ extension AppModel {
             return (false, "发送前核对：窗口是「\(shown)」不是「\(chat)」，没有发", nil)
         }
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
+        let typeBegan = now()
         var returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
+        // 213 (11-30 16:51: 「顶行6：…顶出画面去」 not typed — the keyboard said so in 1 s — yet reported sent: my newest
+        // line, 「顶行5：…顶出画面去」 from the order before, ends the same): the keyboard presses its return 0.8 s after
+        // the text and says "not sent" 1.85 s or more after that; an answer sooner than 2 s came before any return —
+        // the field did not hold the text, nothing can have gone, and no line on the window says otherwise.
+        let noReturn = !returned && now() - typeBegan < 2.0
         // 213 (Echo 212 on the iPad, 11-30 16:44–16:51, the owner away: seven messages for WeChat's 蓝海乐 not sent,
         // 「小蓝输入法没有发送成功（输入框里有别的字…）」 — the keyboard had come up with the chat and its field was taken as
         // focused, not clicked; what was typed then showed nowhere on the screen (tried by hand 16:58: typed with no
         // click, nothing in the field; after a click on the field, the words went in): the field never clicked in
         // this send and nothing quoted, it is clicked and the text typed once more.
-        if !returned, !fieldTapped, !quoted, await paneRetypeAfterFieldTap(look.side, text, chat) { returned = true }
+        if !returned, !fieldTapped, !quoted, await paneRetypeAfterFieldTap(look.side, text, chat, noReturn: noReturn) { returned = true }
         guard returned else {
             // 188 (B41, Echo 187, 11-27: a WeCom private reply went out — its list preview showed it — but was reported
             // not sent): my newest line showing the text counts as sent before anything is cleared.
             let sig = XiaoLanSelf.sendSignature(text)
-            if let l = await paneLook(look.side, after: now(), tries: 2, until: { _ in true }), case .chat(let t) = l.view,
+            if !noReturn, let l = await paneLook(look.side, after: now(), tries: 2, until: { _ in true }), case .chat(let t) = l.view,
                let r = WatchOCR.screen(l.crop, title: t, rows: l.rows, banner: false),
                r.lines.last(where: \.mine).map({ XiaoLanSelf.shows($0.text, signature: sig, of: text) }) == true {
                 DebugLog.write("watch: \(app.rawValue): \(chat): 小藍 said not sent, but my newest line shows it: sent")
