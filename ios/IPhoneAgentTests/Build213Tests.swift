@@ -56,6 +56,30 @@ import UIKit
         XCTAssertFalse(XiaoLanPanes.weworkDrawer(rows(["设置", "高级功能"])), "no 我的名片")
     }
 
+    /// The iPad's screen at 15:36 (11-30): both windows in 蓝海乐, the keyboard up, WeCom's with a quote bar over its
+    /// input — its quick bar gone. 212 told neither window's app (the order failed 「屏幕上没有企业微信的窗口」), then
+    /// took WeCom's chat for WeChat's. Its grey tells it; WeChat's chat, an album and a white page do not read so.
+    func testWeComsChatIsToldByItsGrey() throws {
+        let frame = try Data(contentsOf: fixture("echo212-quotebar-both"))
+        let left = try XCTUnwrap(XiaoLanPanes.crop(frame, CGRect(x: 0, y: 0, width: 0.487, height: 0.881)))
+        let right = try XCTUnwrap(XiaoLanPanes.crop(frame, CGRect(x: 0.5, y: 0, width: 0.5, height: 0.876)))
+        let wechat = try XCTUnwrap(WatchOCR.Pixels(left)), wecom = try XCTUnwrap(WatchOCR.Pixels(right))
+        XCTAssertTrue(XiaoLanPanes.chatBackground(wechat))
+        XCTAssertTrue(XiaoLanPanes.chatBackground(wecom))
+        XCTAssertFalse(XiaoLanPanes.weworkGrey(wechat), "WeChat's grey is flat")
+        XCTAssertTrue(XiaoLanPanes.weworkGrey(wecom), "WeCom's is bluish")
+        let rows = CandidatePicker.rows(in: right, top: 0, bottom: 1)
+        XCTAssertFalse(XiaoLanPanes.weworkBar(rows), "its quick bar is under the quote bar: \(rows.map { $0.map(\.text) })")
+        XCTAssertEqual(XiaoLanPanes.chatApp(rows), .wechat, "212's telling")
+        XCTAssertEqual(XiaoLanPanes.chatApp(rows, crop: right), .wework)
+        XCTAssertEqual(XiaoLanPanes.chatApp(CandidatePicker.rows(in: left, top: 0, bottom: 1), crop: left), .wechat)
+        // neither app's chat: an album (WeChat's and WeCom's windows, 14:59 and 15:08)
+        for name in ["echo212-album-wechat", "echo212-album-wecom"] {
+            let px = try XCTUnwrap(WatchOCR.Pixels(try Data(contentsOf: fixture(name))))
+            XCTAssertFalse(XiaoLanPanes.weworkGrey(px), name)
+        }
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))

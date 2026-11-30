@@ -593,6 +593,15 @@ extension AppModel {
             guard l.view == .list, let px = WatchOCR.Pixels(l.crop) else { return nil }
             return XiaoLanPanes.tabApp(px)  // 181: the chosen tab's colour, when no word was read
         }
+        // 213: a window nobody's yet, no sign of its app read, whose grey is WeCom's chat's (its quick bar under a quote
+        // bar or not read) is WeCom's — unless another window is WeCom's already; told before the loop, so that the
+        // other window, a chat too, is WeChat's by the rule below whichever side it is on.
+        for (i, l) in looks.enumerated() where told[i] == nil && state.apps[l.side] == nil {
+            guard !looks.indices.contains(where: { $0 != i && (told[$0] ?? state.apps[looks[$0].side]) == .wework }),
+                  let px = WatchOCR.Pixels(l.crop), XiaoLanPanes.weworkGrey(px) else { continue }
+            state.apps[l.side] = .wework
+            DebugLog.write("watch: side \(l.side): WeCom's chat by its grey (no bar of its own read)")
+        }
         for (i, l) in looks.enumerated() {
             if let a = told[i] { state.apps[l.side] = a; continue }
             if looks.count == 2, let o = told[1 - i] ?? state.apps[looks[1 - i].side],
@@ -1036,7 +1045,7 @@ extension AppModel {
                 // but back to the list after 5 s all the same (the back puts the keyboard down).
                 if state.quietSince[look.side] == nil { state.quietSince[look.side] = now() }
                 if let quiet = state.quietSince[look.side], now() - quiet > 5, !ordersWaiting {
-                    let who = (state.apps[look.side] ?? XiaoLanPanes.chatApp(look.rows)).rawValue
+                    let who = (state.apps[look.side] ?? XiaoLanPanes.chatApp(look.rows, crop: look.crop)).rawValue
                     DebugLog.write("watch: \(who): \(title) under a system keyboard; back to the list")
                     _ = await paneBack(look, who)
                     state.quietSince[look.side] = nil
@@ -1046,7 +1055,7 @@ extension AppModel {
             state.notChat[look.side] = nil
             // 180: the app told by the chat itself (WeCom's quick bar), not by going back to its list (the back arrow of
             // the left window sits by the screen's top-left corner).
-            if state.apps[look.side] == nil { state.apps[look.side] = XiaoLanPanes.chatApp(look.rows) }
+            if state.apps[look.side] == nil { state.apps[look.side] = XiaoLanPanes.chatApp(look.rows, crop: look.crop) }  // 213: by its grey too
             guard let app = state.apps[look.side] else { return }
             // 184 (C13): a mark's row clicked on this side within 10 s, the chat not seen open then: opened by its mark.
             let fromMark = state.markTapped.removeValue(forKey: look.side).map { now() - $0 < 10 } ?? false

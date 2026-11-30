@@ -349,6 +349,31 @@ import UIKit
     /// 180: a chat's app by what only WeCom's chats show: the quick bar over the input (企业名片, 快捷回复, 发起收款).
     static func chatApp(_ rows: [[Piece]]) -> XiaoLanOrders.App { weworkBar(rows) ? .wework : .wechat }
 
+    /// 213 (Echo 212, 11-30 15:32, the owner away: both windows left in 蓝海乐 with the keyboard up, WeCom's with a quote
+    /// bar over its input — its quick bar gone under it — as the watch started: neither window's app was told, the
+    /// order failed 「屏幕上没有企业微信的窗口」; a second later WeCom's chat, no bar read, was taken for WeChat's and
+    /// WeChat's for WeCom's — the two swapped (WeCom's back arrow clicked in WeChat's window) until a list was read):
+    /// a WeCom chat told by its grey too, where its bar is not read.
+    static func chatApp(_ rows: [[Piece]], crop: Data) -> XiaoLanOrders.App {
+        weworkBar(rows) || (WatchOCR.Pixels(crop).map { weworkGrey($0) } ?? false) ? .wework : .wechat
+    }
+
+    /// 213: WeCom's chat by its grey, bluish (236, 237, 241) where WeChat's is flat (237, 237, 237) — the strips
+    /// `chatBackground` reads; five or more of their points the chat's grey, four in five of those 3 or more bluer than
+    /// red. Over 4,400 frames recorded on the iPad (11-28 to 11-30: lists, chats, pages, pictures, both windows)
+    /// WeChat's window never read so; a window that does not read so is not thereby WeChat's.
+    static func weworkGrey(_ px: WatchOCR.Pixels) -> Bool {
+        var tints: [Int] = []
+        for x in [0.015, 0.03, 0.985] {
+            for y in stride(from: 0.3, through: 0.7, by: 0.05) {
+                let (r, g, b) = px.rgb(x, y)
+                guard (230...240).contains(r), (230...240).contains(g), (230...244).contains(b), b - r <= 6 else { continue }
+                tints.append(b - r)
+            }
+        }
+        return tints.count >= 5 && tints.filter { $0 >= 3 }.count * 5 >= tints.count * 4
+    }
+
     /// 182 (Echo 181, 11-26: WeCom left in 企微测试群, a title WeChat has too, was nobody's window: "no chat of WeChat or
     /// WeCom; left alone", its list and the owner's private message never looked at): WeCom's quick bar over the input
     /// tells its chats wherever they are.

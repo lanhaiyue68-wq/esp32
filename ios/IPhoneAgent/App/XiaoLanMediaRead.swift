@@ -1640,7 +1640,7 @@ extension AppModel {
             await paneMediaCloseMenu(menu)
             return false
         }
-        let app = XiaoLanPanes.chatApp(look.rows)
+        let app = XiaoLanPanes.chatApp(look.rows, crop: look.crop)
         if !inferred, let taught = XiaoLanSpots.taught(.menuQuote, found: item, from: spot) {
             XiaoLanSpots.learn(.menuQuote, app: app, width: Double(look.rect.width), at: taught)
         }
@@ -1683,7 +1683,7 @@ extension AppModel {
             return (nil, "那一边没有打开聊天")
         }
         let titled = WatchOCR.titled(t)
-        let job = MediaJob(app: XiaoLanPanes.chatApp(l.rows), side: side, chat: titled.name, group: titled.group, sender: "",
+        let job = MediaJob(app: XiaoLanPanes.chatApp(l.rows, crop: l.crop), side: side, chat: titled.name, group: titled.group, sender: "",
                            kind: kind, text: text, atMe: false)
         return await paneMedia(job)
     }
