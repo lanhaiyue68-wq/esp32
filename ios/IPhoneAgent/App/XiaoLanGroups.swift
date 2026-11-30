@@ -1321,6 +1321,14 @@ extension AppModel {
             }
             if let yes = XiaoLanGroups.recallConfirm(after.rows), XiaoLanGroups.recalledCount(after.rows) <= before {
                 guard await groupStep(after, yes, "撤回 confirmed", wide: 0.06, tall: 0.012, until: { XiaoLanGroups.recalledCount($0.rows) > before }) != nil else {
+                    // 212 (Echo 211 11-30 07:30, WeChat: 确定 clicked, the window looked at for 6 s with no 「你撤回了」, 「结果
+                    // 不明」 told — and 12 s later the list's line read 「你撤回了一条消息」; the same recall twice after, its line
+                    // read 2–3 s on): the line may come late — looked for 6 s more before 「结果不明」
+                    if let late = await paneLook(after.side, after: now(), tries: 6, until: { XiaoLanGroups.recalledCount($0.rows) > before }),
+                       XiaoLanGroups.recalledCount(late.rows) > before {
+                        DebugLog.write("watch: \(app.rawValue): \(order.chat): the recall's line read late")
+                        break
+                    }
                     return (false, OrderOutcome.unknownMark + "确认撤回后没看到「你撤回了一条消息」")
                 }
             }
