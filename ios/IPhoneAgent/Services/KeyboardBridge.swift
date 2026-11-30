@@ -12,6 +12,12 @@ import Network
     private var pending: [KeyboardLink.Job] = []
     private var waiting: [String: CheckedContinuation<Bool, Never>] = [:]
     private var timedOut: Set<String> = []  // 188: jobs ended by the wait, not by the keyboard's answer
+    /// 213: which keyboard a job goes to (KeyboardLink.Turns), when each job was queued, who took it (and whether it
+    /// was text with its return), and the jobs another keyboard than the one shown was refused (said once each).
+    private var turns = KeyboardLink.Turns()
+    private var queuedAt: [String: Date] = [:]
+    private var takenBy: [String: (who: String?, sends: Bool)] = [:]
+    private var refused: Set<String> = []
     private let port: UInt16
 
     /// `port`: the keyboard's (KeyboardLink.port); tests use their own, since the app they run in listens there.
@@ -62,6 +68,7 @@ import Network
         let job = KeyboardLink.Job(id: UUID().uuidString.prefix(8).lowercased(), text: text, enter: enter,
                                    dismiss: dismiss ? true : nil)
         pending.append(job)
+        queuedAt[job.id] = Date()
         DebugLog.write("keyboard bridge: queued \(text.count) character(s)\(enter ? " + return" : "")\(dismiss ? " + down" : "")")
         let ok = await withCheckedContinuation { continuation in
             waiting[job.id] = continuation
@@ -79,6 +86,9 @@ import Network
 
     private func finish(_ id: String, ok: Bool) {
         pending.removeAll { $0.id == id }
+        queuedAt[id] = nil
+        takenBy[id] = nil
+        refused.remove(id)
         waiting.removeValue(forKey: id)?.resume(returning: ok)
     }
 
@@ -89,18 +99,35 @@ import Network
                 guard let self, let data, let line = String(data: data, encoding: .utf8),
                       let request = KeyboardLink.request(line) else { return connection.cancel() }
                 self.lastSeen = Date()
+                let who = KeyboardLink.who(line)  // 213
                 let reply: String
                 switch request {
                 case .hello(let full):
                     if self.fullAccess != full { DebugLog.write("keyboard bridge: keyboard on screen, full access \(full)") }
                     self.fullAccess = full
+                    self.turns.hello(who)
                     reply = "OK\n"
                 case .next:
                     self.fullAccess = true  // it reached us, so the connection is allowed
                     // Handed out once: a lost DONE must never make the keyboard type (and send) the text twice.
-                    let job = self.pending.isEmpty ? nil : self.pending.removeFirst()
+                    // 213: to the keyboard last shown; another one asking is told there is nothing, until the job has
+                    // waited for the one shown (KeyboardLink.Turns)
+                    var job: KeyboardLink.Job?
+                    if let first = self.pending.first {
+                        let waited = Date().timeIntervalSince(self.queuedAt[first.id] ?? .distantPast)
+                        if self.turns.mayTake(who, waited: waited) {
+                            job = self.pending.removeFirst()
+                            self.takenBy[first.id] = (who: who, sends: first.enter && !first.text.isEmpty)
+                            if let who, let shown = self.turns.shown, who != shown {
+                                DebugLog.write("keyboard bridge: the job went to a keyboard that is not the one last shown (that one did not ask for it in \(KeyboardLink.Turns.wait) s)")
+                            }
+                        } else if self.refused.insert(first.id).inserted {
+                            DebugLog.write("keyboard bridge: another keyboard than the one shown asked for work; the job is kept for the one shown")
+                        }
+                    }
                     reply = KeyboardLink.line(job)
                 case .done(let id, let ok):
+                    if let taken = self.takenBy[id] { self.turns.done(by: taken.who, sent: ok && taken.sends) }  // 213
                     self.finish(id, ok: ok)
                     reply = "OK\n"
                 }

@@ -34,10 +34,60 @@ enum KeyboardLink {
     static func request(_ line: String) -> Request? {
         let parts = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
         switch parts.first {
-        case "HELLO" where parts.count == 2: return .hello(fullAccess: parts[1] == "1")
-        case "NEXT" where parts.count == 1: return .next
+        // 213: a keyboard's own name may follow (`who`): the request is the same with or without it
+        case "HELLO" where parts.count == 2 || parts.count == 3: return .hello(fullAccess: parts[1] == "1")
+        case "NEXT" where parts.count == 1 || parts.count == 2: return .next
         case "DONE" where parts.count == 3 && !parts[1].isEmpty: return .done(id: parts[1], ok: parts[2] == "1")
         default: return nil
+        }
+    }
+
+    /// 213 (Echo 212 on the iPad, 11-30 16:42–18:15, the owner away: of ten one-letter jobs typed for WeChat's field,
+    /// its keyboard on the screen, one to four went in — the rest were taken by another of 小藍's keyboards, one not on
+    /// the screen (the other app's, left up when the pointer went to this window: it is never told it has gone and
+    /// asks for work every 0.35 s all the same). What that one typed showed nowhere, its field "held other words",
+    /// and 「小蓝输入法没有发送成功」 came back for most messages to WeChat.) A keyboard says which one it is: a name of
+    /// its own, made with its view, after HELLO's flag and after NEXT. Older keyboards send none.
+    static func line(_ request: Request, who: String) -> String {
+        switch request {
+        case .hello(let full): return "HELLO \(full ? 1 : 0) \(who)\n"
+        case .next: return "NEXT \(who)\n"
+        case .done: return line(request)
+        }
+    }
+
+    /// 213: the name on a HELLO or NEXT line; nil on an older keyboard's line, and on any other.
+    static func who(_ line: String) -> String? {
+        let parts = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
+        switch parts.first {
+        case "HELLO" where parts.count == 3: return parts[2]
+        case "NEXT" where parts.count == 2: return parts[1]
+        default: return nil
+        }
+    }
+
+    /// 213: which keyboard a job goes to. `shown`: the keyboard that last said HELLO — it does when its view comes on
+    /// the screen, and when the field it types into changes under it by another hand (a click into the field, the
+    /// board's keys) — or the one whose typed-and-sent job last went through. A job is for that keyboard; another one
+    /// asking gets it only when the job has waited `wait` (the one shown asks every 0.35 s: it did not ask twice), so
+    /// that nothing is ever worse than before names were said. A keyboard with no name, or no keyboard shown yet: as
+    /// before, whoever asks.
+    struct Turns: Equatable {
+        var shown: String?
+        static let wait = 0.7
+
+        mutating func hello(_ who: String?) {
+            if let who { shown = who }
+        }
+
+        func mayTake(_ who: String?, waited: Double) -> Bool {
+            guard let who, let shown else { return true }
+            return who == shown || waited >= Self.wait
+        }
+
+        /// A job with text and its return that `who` typed and saw sent: only a keyboard on a live field can.
+        mutating func done(by who: String?, sent: Bool) {
+            if sent, let who { shown = who }
         }
     }
 

@@ -11,6 +11,12 @@ final class KeyboardViewController: UIInputViewController {
     private let status = UILabel()
     private var timer: Timer?
     private var busy = false
+    /// 213: this keyboard's own name, said with every HELLO and NEXT: Lan Agent gives a job to the keyboard last shown,
+    /// not to another one of 小藍's still asking from behind (KeyboardLink.Turns).
+    private let who = String(UUID().uuidString.prefix(8)).lowercased()
+    private var lastHello = Date.distantPast
+    /// 213: a job is being typed: the field's changes are this keyboard's own doing, and say nothing about being shown.
+    private var inHand = false
     private let queue = DispatchQueue(label: "lan-agent-keyboard")
     private lazy var returnButton = key("換行", #selector(returnKey))
 
@@ -28,6 +34,21 @@ final class KeyboardViewController: UIInputViewController {
         default: title = "換行"
         }
         returnButton.setTitle(title, for: .normal)
+        sayShown()
+    }
+
+    /// 213: the caret moved or the field's words changed under this keyboard by another hand (a click into the field,
+    /// the board's keys): this is the keyboard in use.
+    override func selectionDidChange(_ textInput: UITextInput?) {
+        super.selectionDidChange(textInput)
+        sayShown()
+    }
+
+    /// 213: HELLO again, between the view's coming and going, not while a job is typed, at most every 0.3 s.
+    private func sayShown() {
+        guard timer != nil, hasFullAccess, !inHand, Date().timeIntervalSince(lastHello) > 0.3 else { return }
+        lastHello = Date()
+        exchange(KeyboardLink.line(.hello(fullAccess: true), who: who)) { _ in }
     }
 
     override func viewDidLoad() {
@@ -68,7 +89,8 @@ final class KeyboardViewController: UIInputViewController {
         }
         status.text = "\(Self.name) 輸入法：等待要打的字…"
         textDidChange(nil)
-        exchange(KeyboardLink.line(.hello(fullAccess: true))) { _ in }
+        lastHello = Date()
+        exchange(KeyboardLink.line(.hello(fullAccess: true), who: who)) { _ in }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in self?.poll() }
     }
@@ -82,8 +104,9 @@ final class KeyboardViewController: UIInputViewController {
     private func poll() {
         guard !busy else { return }
         busy = true
-        exchange(KeyboardLink.line(.next)) { [weak self] reply in
+        exchange(KeyboardLink.line(.next, who: who)) { [weak self] reply in
             guard let self else { return }
+            self.inHand = false  // 213: the job before is over (its answer went before this ask)
             // D84, y5 on 138: one unanswered ask (iOS held Lan Agent for a few seconds) left "連不上" up for good, and
             // Codex read it and gave the item up. The line says so only while asks go unanswered.
             guard let reply, let job = KeyboardLink.job(reply) else {
@@ -95,6 +118,7 @@ final class KeyboardViewController: UIInputViewController {
                 self.busy = false
                 return
             }
+            self.inHand = true  // 213
             // 185 (B10): a job to put the keyboard down (no text): done, then down.
             if job.dismiss == true && job.text.isEmpty && !job.enter {
                 self.exchange(KeyboardLink.line(.done(id: job.id, ok: true))) { _ in

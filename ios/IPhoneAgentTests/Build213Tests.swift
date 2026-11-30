@@ -280,6 +280,73 @@ import UIKit
                                            try pixels("echo212-tabs-contacts", left)))
     }
 
+    /// 小藍's keyboards say which one they are, and a job goes to the one last shown (on the iPad, 16:42–18:15, another
+    /// keyboard of 小藍's — not on the screen — took most of what was typed for WeChat's field).
+    func testAJobGoesToTheKeyboardLastShown() async throws {
+        // the lines: a name after HELLO's flag and after NEXT; an older keyboard's lines as they were
+        XCTAssertEqual(KeyboardLink.line(.hello(fullAccess: true), who: "ab12cd34"), "HELLO 1 ab12cd34\n")
+        XCTAssertEqual(KeyboardLink.line(.next, who: "ab12cd34"), "NEXT ab12cd34\n")
+        XCTAssertEqual(KeyboardLink.line(.done(id: "j1", ok: true), who: "ab12cd34"), "DONE j1 1\n")
+        XCTAssertEqual(KeyboardLink.request("HELLO 1 ab12cd34"), .hello(fullAccess: true))
+        XCTAssertEqual(KeyboardLink.request("NEXT ab12cd34"), .next)
+        XCTAssertEqual(KeyboardLink.request("NEXT"), .next)
+        XCTAssertNil(KeyboardLink.request("NEXT a b"))
+        XCTAssertEqual(KeyboardLink.who("NEXT ab12cd34\n"), "ab12cd34")
+        XCTAssertEqual(KeyboardLink.who("HELLO 1 ab12cd34"), "ab12cd34")
+        XCTAssertNil(KeyboardLink.who("NEXT"))
+        XCTAssertNil(KeyboardLink.who("HELLO 1"))
+        XCTAssertNil(KeyboardLink.who("DONE ab12 1"))
+
+        // the turns
+        var turns = KeyboardLink.Turns()
+        XCTAssertTrue(turns.mayTake("a", waited: 0), "no keyboard shown yet: whoever asks")
+        turns.hello("a")
+        XCTAssertTrue(turns.mayTake("a", waited: 0))
+        XCTAssertFalse(turns.mayTake("b", waited: 0.3), "another keyboard: not while the one shown may still ask")
+        XCTAssertTrue(turns.mayTake("b", waited: 0.7), "the one shown did not ask: as before")
+        XCTAssertTrue(turns.mayTake(nil, waited: 0), "an older keyboard, as before")
+        turns.hello("b")
+        XCTAssertFalse(turns.mayTake("a", waited: 0))
+        XCTAssertTrue(turns.mayTake("b", waited: 0))
+        turns.hello(nil)
+        XCTAssertEqual(turns.shown, "b")
+        turns.done(by: "a", sent: false)
+        XCTAssertEqual(turns.shown, "b")
+        turns.done(by: "a", sent: true)
+        XCTAssertEqual(turns.shown, "a", "it typed and saw the text sent: it is the one on a live field")
+
+        // the bridge over a real loopback connection, two keyboards asking
+        let port: UInt16 = 47_834
+        let bridge = KeyboardBridge(port: port)
+        bridge.start()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.hello(fullAccess: true), who: "behind00"), port: port)
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.hello(fullAccess: true), who: "shown000"), port: port)
+        async let typed = bridge.type("给屏幕上那个键盘", enter: true, within: 5)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let behind = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "behind00"), port: port)
+        XCTAssertNil(behind.flatMap(KeyboardLink.job), "the keyboard behind asks first and is given nothing")
+        let shown = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "shown000"), port: port)
+        let job = try XCTUnwrap(shown.flatMap(KeyboardLink.job))
+        XCTAssertEqual(job.text, "给屏幕上那个键盘")
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.done(id: job.id, ok: true)), port: port)
+        let ok = await typed
+        XCTAssertTrue(ok)
+
+        // the one shown has gone and does not ask: after 0.7 s the other is given the job, as before names were said
+        async let late = bridge.type("没人领的", enter: false, within: 5)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let early = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "behind00"), port: port)
+        XCTAssertNil(early.flatMap(KeyboardLink.job))
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let then = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "behind00"), port: port)
+        let job2 = try XCTUnwrap(then.flatMap(KeyboardLink.job))
+        XCTAssertEqual(job2.text, "没人领的")
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.done(id: job2.id, ok: true)), port: port)
+        let ok2 = await late
+        XCTAssertTrue(ok2)
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))
