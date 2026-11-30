@@ -675,6 +675,31 @@ extension AppModel {
         return other(again, again.rows)
     }
 
+    /// 213: the keyboard said the text did not go in as it should, in a send that never clicked the chat's field (the
+    /// keyboard came up with the chat and the field was taken as focused): what went in wherever the keyboard was is
+    /// taken out, the field found and clicked, cleared, and the text typed with its return once more. Not when my
+    /// newest line already shows the text (it went after all: the caller's own check says so), nor when the window
+    /// shows another chat. True: typed and sent this time.
+    func paneRetypeAfterFieldTap(_ side: Int, _ text: String, _ chat: String) async -> Bool {
+        guard let l = await paneLook(side, after: now(), tries: 2, until: { _ in true }), case .chat(let t) = l.view,
+              WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: chat) else { return false }
+        let sig = XiaoLanSelf.sendSignature(text)
+        if let r = WatchOCR.screen(l.crop, title: t, rows: l.rows, banner: false),
+           r.lines.last(where: \.mine).map({ XiaoLanSelf.shows($0.text, signature: sig, of: text) }) == true { return false }
+        try? await pointer.key("cmd+a")
+        try? await pointer.key("backspace")
+        guard let px = WatchOCR.Pixels(l.crop),
+              let field = XiaoLanPanes.inputField(px, above: XiaoLanPanes.keyboardTop(l.rows).map({ $0 - 0.005 }) ?? 1),
+              Double(field.y) > 0.5 else { return false }
+        DebugLog.write("watch: \(chat): the text did not go into the field (the keyboard up was not its own); the field clicked, typed once more")
+        guard await paneTap(field, in: l.rect, wide: 0.15, tall: Self.fieldTall) else { return false }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        try? await pointer.key("cmd+a")
+        try? await pointer.key("backspace")
+        guard await showLanAgentKeyboard() else { return false }
+        return await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
+    }
+
     /// 213: a quote bar left under WeChat's field (`XiaoLanPanes.quoteBarClose`) closed by its ✕ before a message that
     /// quotes nothing is typed. Seen at one place on two looks (a chat sliding in shows its bar on the way, 11-30
     /// 16:34:09), then clicked; the window as it is after. Still there after the click, the message goes as 212's did.
@@ -2013,6 +2038,7 @@ extension AppModel {
         // 182 (Echo 181, 11-26): a chat left on its 按住 说话 bar is switched back to typing first; the switch puts the
         // field of this window in focus with the keyboard up, so it needs no second tap.
         var focused = false
+        var fieldTapped = false  // 213: the field clicked here (not taken as focused by a keyboard that came up)
         if let toggle = XiaoLanPanes.voiceToggle(low) {
             DebugLog.write("watch: \(app.rawValue): \(chat) shows 按住 说话; switching to typing")
             // 183 (11-26: the first click on the toggle, right after the pointer arrived, did nothing; a second in place
@@ -2232,6 +2258,7 @@ extension AppModel {
             // I-beam over the field, never moved up or down, "does not move", found again and clicked there: the keyboard
             // came and the reply went): within 0.010 (the field ~0.03 tall; 183's miss was 0.015 low).
             guard await paneTap(field, in: look.rect, wide: 0.15, tall: Self.fieldTall) else { return (false, ChatToolLink.reasonNotSent, nil) }
+            fieldTapped = true
             // 187 (B34, Echo 186, 11-26: WeCom's 简体拼音 came up after 0.8 s, unseen by the check, and the second click
             // landed on its keys): 1.5 s for 小藍; then a new look, and a keyboard of any kind on it (the iPad's pinyin
             // keys read "1 q") means up: no second click.
@@ -2283,7 +2310,13 @@ extension AppModel {
             return (false, "发送前核对：窗口是「\(shown)」不是「\(chat)」，没有发", nil)
         }
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
-        let returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
+        var returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
+        // 213 (Echo 212 on the iPad, 11-30 16:44–16:51, the owner away: seven messages for WeChat's 蓝海乐 not sent,
+        // 「小蓝输入法没有发送成功（输入框里有别的字…）」 — the keyboard had come up with the chat and its field was taken as
+        // focused, not clicked; what was typed then showed nowhere on the screen (tried by hand 16:58: typed with no
+        // click, nothing in the field; after a click on the field, the words went in): the field never clicked in
+        // this send and nothing quoted, it is clicked and the text typed once more.
+        if !returned, !fieldTapped, !quoted, await paneRetypeAfterFieldTap(look.side, text, chat) { returned = true }
         guard returned else {
             // 188 (B41, Echo 187, 11-27: a WeCom private reply went out — its list preview showed it — but was reported
             // not sent): my newest line showing the text counts as sent before anything is cleared.
