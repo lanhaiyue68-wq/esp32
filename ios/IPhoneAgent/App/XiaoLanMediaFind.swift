@@ -337,7 +337,26 @@ enum XiaoLanMediaFind {
             if let px, WatchOCR.kind(p.box, px) == .grey { return false }
             return oneMisread(plain(p.text), want)
         }
+        // 214 (Echo 213 on the iPad, 12-01 00:47, WeChat: 「Echo213回S1A4：引用用这句」, sent a moment before and the
+        // newest line, read 「Echo213回S1A4:5用用这」 — its 引 a 5, as the list read it too — not found three screens up
+        // either: 「replied without a quote」): none found so, a line that is the original, or its first line, with one
+        // of its Chinese characters read as anything else
+        ?? all.last { p in
+            if let px, WatchOCR.kind(p.box, px) == .grey { return false }
+            return oneHanMisread(plain(p.text), want)
+        }
         return hit.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
+
+    /// 214: `read`, eight characters or more, is `want` — or as much of its beginning (a bubble's first line) — with one
+    /// Chinese character of the original's read as something else (「5」 for 「引」). The original's digits and letters
+    /// must be read as they are (「A套餐」 is not 「B套餐」, 「3号」 not 「8号」).
+    static func oneHanMisread(_ read: String, _ want: String) -> Bool {
+        let r = Array(read), w = Array(want.prefix(read.count))
+        guard r.count >= 8, r.count == w.count else { return false }
+        let d = zip(r, w).filter { $0 != $1 }
+        guard d.count == 1 else { return false }
+        return d[0].1.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) }
     }
 
     /// 212: two lines of five characters or more one Chinese character apart — one read as another (「约」 for 「的」) or

@@ -40,8 +40,22 @@ import UIKit
     static func findFile(_ rows: [[Piece]], _ stem: String, band: ClosedRange<Double> = 0...1) -> CGPoint? {
         let want = bare(stem).lowercased()
         guard !want.isEmpty else { return nil }
+        // 214 (Echo 213 on the iPad, 12-01 00:57, WeCom: the pdf sent, its card in the chat read 「ECholest218.paf」 — its
+        // T an l — and 「EchoTest218」 not found in it: 「结果不明」 for a file that had gone): a name of six characters or
+        // more with one of its letters read as another is that name; never a digit (EchoTest219 is another file)
+        func shows(_ text: String) -> Bool {
+            let t = bare(text).lowercased()
+            if t.contains(want) { return true }
+            let w = Array(want), r = Array(t)
+            guard w.count >= 6, r.count >= w.count else { return false }
+            for i in 0...(r.count - w.count) {
+                let differ = zip(r[i..<(i + w.count)], w).filter { $0 != $1 }
+                if differ.count == 1, !differ.contains(where: { $0.isNumber || $1.isNumber }) { return true }
+            }
+            return false
+        }
         return rows.joined()
-            .filter { band.contains(Double($0.box.midY)) && bare($0.text).lowercased().contains(want) }
+            .filter { band.contains(Double($0.box.midY)) && shows($0.text) }
             .min { $0.box.midY < $1.box.midY }
             .map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }

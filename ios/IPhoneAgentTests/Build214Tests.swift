@@ -71,4 +71,34 @@ import UIKit
         XCTAssertTrue(XiaoLanSelf.shows("+0136引用第3则回复", signature: sig3, of: other), "01:38's reading")
         XCTAssertFalse(XiaoLanSelf.shows("十0136引用第10则回复", signature: sig3, of: other), "the reply before it")
     }
+
+    private func rows(_ texts: [String]) -> [[CandidatePicker.Piece]] {
+        texts.enumerated().map { i, t in [CandidatePicker.Piece(text: t, box: CGRect(x: 0.3, y: 0.30 + Double(i) * 0.05, width: 0.4, height: 0.02))] }
+    }
+
+    /// 00:57, WeCom: the pdf went out and its card was read 「ECholest218.paf」; 「【结果不明】选了文件，但聊天里没看到」
+    /// was reported. One letter read as another is that file's card; a digit read otherwise is another file's.
+    func testAFilesCardReadWithOneLetterWrongIsFound() {
+        XCTAssertNotNil(XiaoLanGroups.findFile(rows(["ECholest218.paf"]), "EchoTest218", band: 0.1...0.95), "as it was read")
+        XCTAssertNotNil(XiaoLanGroups.findFile(rows(["EChoTest218.docx"]), "EchoTest218", band: 0.1...0.95), "210's reading")
+        XCTAssertNil(XiaoLanGroups.findFile(rows(["EchoTest219.pdf"]), "EchoTest218", band: 0.1...0.95), "another file")
+        XCTAssertNil(XiaoLanGroups.findFile(rows(["ECholesl218.paf"]), "EchoTest218", band: 0.1...0.95), "two letters")
+        XCTAssertNil(XiaoLanGroups.findFile(rows(["报价单.pdf"]), "报价表", band: 0.1...0.95), "a short name is read whole")
+    }
+
+    /// 00:47, WeChat: the line to quote, the newest on the window, read with a 5 for its 引 (its first line; the 句
+    /// under it): not found, the reply sent without its quote. It is found; a line that differs in a letter or a digit
+    /// of the original's, or in more, is another line.
+    func testALineReadWithOneCharacterWrongIsStillQuoted() throws {
+        typealias F = XiaoLanMediaFind
+        let quote = "Echo213回S1A4：引用用这句"
+        XCTAssertNotNil(F.quoteSpot(rows(["Echo213回S1A4:5用用这句"]), quote: quote), "on one line")
+        let wrapped = try XCTUnwrap(F.quoteSpot(rows(["你撤回了一条消息", "Echo213回S1A4:5用用这", "句"]), quote: quote), "as the bubble showed it")
+        XCTAssertEqual(Double(wrapped.y), 0.36, accuracy: 0.001)
+        XCTAssertNil(F.quoteSpot(rows(["Echo213回S1A6:5用回复"]), quote: quote), "the reply under it")
+        XCTAssertNil(F.quoteSpot(rows(["Echo213回S1B4：引用用这句"]), quote: quote), "a letter of the original's")
+        XCTAssertNil(F.quoteSpot(rows(["Echo213回S1A9：引用用这句"]), quote: quote), "a digit of the original's")
+        XCTAssertFalse(F.oneHanMisread("5用用这句", "引用用这句"), "under eight characters")
+        XCTAssertTrue(F.oneHanMisread("这个价格是含5费的吗", "这个价格是含运费的吗"))
+    }
 }
