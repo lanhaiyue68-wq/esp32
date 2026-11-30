@@ -702,10 +702,19 @@ import UIKit
         // (9 px of that window) was the chat's 237: the field was refused and the white bubble over it, 「帮我查一下啊…」,
         // taken and clicked; no keyboard came, four replies not sent): looked at 0.005 up, past a bubble's soft edge
         // (1–2 px) and inside the bar's thin top
-        func barOver(_ y: Double) -> Bool {
+        // 214 (Echo 213 on the iPad, 12-01 00:15 and 01:23: WeChat's chat scrolled up — a back's click that missed, the
+        // quote's search — one of my green bubbles showing through the top of the bar, the strip over the field
+        // (234, 247, 229), under 242: the field at the bottom refused, a file's white card half way up taken — 「微信的
+        // 输入框没找准（找到的在聊天中间）」 — or nothing — 「微信里没找到输入框」 — and a reply not sent four times of
+        // four): for the band at the window's bottom, where the bar rests with no keyboard up, a strip tinted by what
+        // is under the bar is the bar's too — one colour 243 or more, none under 222; the chat's grey is 237 on all
+        // three and a keyboard's 226–231. Over 26,500 windows of recorded frames 35 chats' fields are found so (27 a
+        // card half way up before, 8 none), no chat's answer is another.
+        func barOver(_ y: Double, tinted: Bool) -> Bool {
             xs.filter { x in
                 let (r, g, b) = px.rgb(x, max(0, y - 0.005))
-                return (r * 3 + g * 6 + b) / 10 >= 242
+                if (r * 3 + g * 6 + b) / 10 >= 242 { return true }
+                return tinted && max(r, g, b) >= 243 && min(r, g, b) >= 222
             }.count >= 2
         }
         let step = 1 / Double(px.h)
@@ -714,7 +723,7 @@ import UIKit
             if white(y) {
                 if bottom == nil { bottom = y }
             } else if let b = bottom {
-                if b - y >= 0.015 && barOver(y) { return CGPoint(x: 0.30, y: (b + y) / 2) }
+                if b - y >= 0.015 && barOver(y, tinted: b >= 0.93) { return CGPoint(x: 0.30, y: (b + y) / 2) }
                 bottom = nil
             }
             y -= step
@@ -1200,6 +1209,22 @@ import UIKit
     static func shows(_ read: String, signature: String, of text: String) -> Bool {
         guard plain(text).count >= 4 else { return read.filter { !$0.isWhitespace }.contains(signature) }
         return plain(read).contains(signature) || showsInOrder(read, tailRuns(text)) || oneMisread(plain(read), signature)
+            || oneDropped(plain(read), signature)
+    }
+
+    /// 214 (Echo 213 on the iPad, 12-01 00:37, WeCom, twice of two: 「十0136引用第10则的回复」 went out, its quote right,
+    /// and was read 「十0136引用第10则回复」 in the chat and again on the list — the 的 not read at all; 「企业微信里没有发
+    /// 出去」 reported for a reply that was sent): the six-letter signature found with one of its inner letters not read
+    /// — never a digit, never its first or its last (the five left would be any line's end).
+    static func oneDropped(_ read: String, _ signature: String) -> Bool {
+        let s = Array(signature)
+        guard s.count >= 6 else { return false }
+        for j in 1..<(s.count - 1) where !s[j].isNumber {
+            var t = s
+            t.remove(at: j)
+            if read.contains(String(t)) { return true }
+        }
+        return false
     }
 
     /// 193 (N67, Echo 193 11-27 21:13: 「好的，这个我帮您查一下，稍等～」 went out and showed, read 「…相等～」; reported not

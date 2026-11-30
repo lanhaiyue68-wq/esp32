@@ -40,20 +40,38 @@ enum WatchOCR {
 
         /// The top of the input bar or the keyboard: the first row below `from` that is white nearly edge to edge (the
         /// chat's own rows are grey at the sides).
+        /// 214 (Echo 213 on the iPad, 12-01 00:32, 00:39 and 01:22, each time WeCom typed with WeChat's chat open:
+        /// WeChat's bar rises with WeCom's keyboard and stays up when it goes, a blank white under it; WeCom's window,
+        /// the front one, darkens the right third of WeChat's with its shadow — 247 down to 243 at 0.74 of the window
+        /// and 214 at its edge — so no row was white edge to edge, no bar was told, the chat was read down to the
+        /// window's bottom, the voice button passed for an avatar and the field with the blank under it for a picture
+        /// of theirs: 「し[图片]」 reported three times of three, looked at and answered. A bubble showing through the
+        /// bar's top does the same to a chat scrolled up): with no such row, the first row white over its left or its
+        /// right 0.62 — the neighbour's shadow, or a bubble under the bar, is on one side; a chat's own rows have the
+        /// grey margin and the avatars' column on either. A row white edge to edge anywhere below comes first, as
+        /// before. Over 26,500 windows of recorded frames (11-28 to 12-01) every answer there was stays; where there was
+        /// none, the bar's top is given (WeChat's 0.78 raised, 0.93 at the bottom; WeCom's 0.75 and 0.88).
         func inputTop(from: Double) -> Double? {
             let step = max(1, h / 400), across = max(1, w / 60)
-            var y = Int(from * Double(h))
+            let n = (w + across - 1) / across
+            let part = max(1, Int((Double(n) * 0.62).rounded()))
+            var y = Int(from * Double(h)), onOneSide: Double?
             while y < h {
-                var white = 0, n = 0
+                var white = 0, left = 0, right = 0, k = 0
                 for x in stride(from: 0, to: w, by: across) {
-                    n += 1
                     let i = (y * w + x) * 4
-                    if bytes[i] >= 243 && bytes[i + 1] >= 243 && bytes[i + 2] >= 243 { white += 1 }  // the bar is 246, the chat 237
+                    if bytes[i] >= 243 && bytes[i + 1] >= 243 && bytes[i + 2] >= 243 {  // the bar is 246, the chat 237
+                        white += 1
+                        if k < part { left += 1 }
+                        if k >= n - part { right += 1 }
+                    }
+                    k += 1
                 }
                 if white * 10 >= n * 9 { return Double(y) / Double(h) }
+                if onOneSide == nil, left * 10 >= part * 9 || right * 10 >= part * 9 { onOneSide = Double(y) / Double(h) }
                 y += step
             }
-            return nil
+            return onOneSide
         }
     }
 
