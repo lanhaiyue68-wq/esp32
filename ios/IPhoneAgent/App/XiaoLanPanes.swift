@@ -367,7 +367,8 @@ import UIKit
     /// WeChat's for WeCom's — the two swapped (WeCom's back arrow clicked in WeChat's window) until a list was read):
     /// a WeCom chat told by its grey too, where its bar is not read.
     static func chatApp(_ rows: [[Piece]], crop: Data) -> XiaoLanOrders.App {
-        weworkBar(rows) || (WatchOCR.Pixels(crop).map { weworkGrey($0) } ?? false) ? .wework : .wechat
+        let grey = WatchOCR.Pixels(crop).flatMap { chatGrey($0) }
+        return grey == .wework || (weworkBar(rows) && grey != .wechat) ? .wework : .wechat
     }
 
     /// 213: WeCom's chat by its grey, bluish (236, 237, 241) where WeChat's is flat (237, 237, 237) — the strips
