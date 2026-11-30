@@ -201,6 +201,17 @@ extension AppModel {
                 }
             }
             left -= 1
+            // 212 (Echo 211 11-30 08:31: Safari across the whole screen — a link taken there, the two apps not brought back
+            // (辅助触控's button in the corner, the pointer not seen there) — 「window 0 not told」, and three backs clicked
+            // where WeChat's arrow is — the window read 「in place」, where WeChat's had been: Safari's sidebar opened): the
+            // screen one window with neither app told on it is another app across it — nothing clicked there (a black
+            // player or a dimmed page still has the other app's window beside it, told)
+            if let f = feed.frame, let px = WatchOCR.Pixels(f), XiaoLanPanes.windows(px).count == 1,
+               let whole = await paneLooks(after: nil).first(where: { $0.side == 2 }),
+               XiaoLanPanes.toldApp(whole.rows, crop: whole.crop) == nil, !XiaoLanPanes.weworkBar(whole.rows) {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): one window across the screen, neither WeChat's nor WeCom's (another app in front); no back clicked")
+                return false
+            }
             // 210 (Echo 209 11-30 23:43, WeChat: an article read to its comments, and the back left without a word — the
             // window at once 「a list」 or 「the chat」 — the article left open): which it was, said
             if l.view == .list {
@@ -1002,7 +1013,7 @@ extension AppModel {
     /// 191 (N37, measured 11-27 15:12–15:16): 「更多」 opens the whole message over the window (white, no title bar).
     /// Douyin's address there is blue, a link, and opens its page; Kuaishou's is black, plain words, and a click on it
     /// only closes the text: then WeChat's own copy of the message goes to Safari.
-    private func paneMediaFolded(_ job: MediaJob, _ chat: PaneLook, more: CGPoint, url: String) async -> (seen: String?, why: String?) {
+    private func paneMediaFolded(_ job: MediaJob, _ chat: PaneLook, more: CGPoint, url: String, retry: Bool = true) async -> (seen: String?, why: String?) {
         // 208 (Echo 207 11-29 17:48–17:53, WeChat's Douyin share, 「更多」 at (0.365, 0.786) clicked three times: landed
         // (0.358, 0.786) it opened; landed 0.007 and 0.008 under it nothing did — the usual landing is within 0.008, and
         // the words' link is about as tall as their letters): landed within 0.004 up or down; nothing opened, once more
@@ -1053,6 +1064,13 @@ extension AppModel {
         guard let again = await paneMediaChat(job, after: now()),
               let piece = XiaoLanMediaFind.linkLine(again.rows, text: job.text, rank: job.rank) else {
             return withWords((nil, "全文里的网址点不开，回聊天后没找到那条消息"))
+        }
+        // 212 (Echo 211 11-30 08:30, WeChat's Douyin share: its full text open, the click on its address only closed the
+        // text — the same message's address had opened its page 18 min before — so it was copied to Safari, and the two
+        // apps were not brought back from there): the full text opened and its address clicked once more first
+        if retry, let more = XiaoLanMediaFind.moreSpot(again.rows, from: piece) {
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the click on the full text's address closed it; opened and clicked once more")
+            return await paneMediaFolded(job, again, more: more, url: url, retry: false)
         }
         DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the full text's address is no link (\(address)); copied instead")
         return withWords(await paneMediaCopyToSafari(job, again, piece, url: address))
