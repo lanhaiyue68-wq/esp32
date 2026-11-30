@@ -1850,6 +1850,71 @@ enum XiaoLanMediaFind {
         return cells
     }
 
+    /// 213 (Echo 212 11-30 14:59–15:08, the owner away, pictures nobody had sent before — a striped jpg, a gif, a tall
+    /// png: 「相册里没找到刚存的那张」 four times of four. The album had grown past seven rows: scrolled to its end it
+    /// shows eight, the newest photo in the eighth, 0.84–0.955 down the window — and `albumCells(header:aspect:)` stops
+    /// at rows ending by 0.9; its rows, a quarter of the width tall, are also 1–2 px a row too tall (WeChat's 115.5 px
+    /// for 116.5, WeCom's 118 for 120), 0.009 off by the seventh — a cell of the very picture read 33 and 39 from its
+    /// look, over `lookSame`. The blue test picture had 「worked」 only by its dozens of older copies: an older one was
+    /// sent each time): the rows as they are on the picture — the thin lines between them are edges nearly all the
+    /// way across, one cell apart: the height (the width's quarter, up to 3 px either way) and phase with the most edge
+    /// on their lines. Checked on the recorded albums: WeChat's rows at 0.118 … 0.850, WeCom's 0.090 … 0.838, the new
+    /// jpg's cell 12 and 11 from its look, the gif's 4, the tall png's 20; the last blue copy still the one chosen.
+    static func albumRows(_ px: WatchOCR.Pixels, header: Double) -> (tops: [Double], height: Double)? {
+        let w = px.w, h = px.h
+        guard w > 80, h > 200 else { return nil }
+        func luma(_ x: Int, _ y: Int) -> Int {
+            let i = (y * w + x) * 4
+            return (Int(px.bytes[i]) * 3 + Int(px.bytes[i + 1]) * 6 + Int(px.bytes[i + 2])) / 10
+        }
+        let xs = (0..<48).map { min(w - 1, Int((Double($0) + 0.5) / 48 * Double(w))) }
+        let top = Int((header + 0.012) * Double(h)), foot = Int(0.985 * Double(h))
+        guard top >= 0, foot - top > 100 else { return nil }
+        var score = [Double](repeating: 0, count: h)
+        for y in (top + 2)..<foot {
+            score[y] = Double(xs.filter { abs(luma($0, y) - luma($0, y - 2)) >= 25 }.count) / Double(xs.count)
+        }
+        var best: (mean: Double, height: Double, phase: Int)?
+        for step in -6...6 {
+            let cell = Double(w) / 4 + Double(step) * 0.5
+            guard cell > 20 else { continue }
+            for phase in 0..<Int(cell) {
+                var sum = 0.0, lines = 0
+                var y = Double(top + phase)
+                while y < Double(foot) {
+                    let at = Int(y.rounded()), lo = max(top, at - 2), hi = min(foot - 1, at + 2)
+                    if lo <= hi { sum += score[lo...hi].max() ?? 0 }
+                    lines += 1
+                    y += cell
+                }
+                if lines >= 3, sum / Double(lines) > (best?.mean ?? -1) + 1e-9 { best = (sum / Double(lines), cell, phase) }
+            }
+        }
+        // lines nearly all the way across (0.94–1.00 on the recorded albums); less than half, no grid is told
+        guard let grid = best, grid.mean >= 0.5 else { return nil }
+        let height = grid.height / Double(h)
+        var tops: [Double] = []
+        var y = Double(top + grid.phase)
+        while y < Double(foot) {
+            if y / Double(h) + height <= 0.985 { tops.append(y / Double(h)) }
+            y += grid.height
+        }
+        return tops.isEmpty ? nil : (tops, height)
+    }
+
+    /// 213: the album's cells in view, four a row, its rows as found on its picture (`albumRows`); no grid told there,
+    /// the measured ones of 204.
+    static func albumCells(_ px: WatchOCR.Pixels, header: Double) -> [CGRect] {
+        guard let rows = albumRows(px, header: header) else { return albumCells(header: header, aspect: Double(px.w) / Double(px.h)) }
+        return rows.tops.flatMap { t in (0..<4).map { CGRect(x: Double($0) * 0.25, y: t, width: 0.25, height: rows.height) } }
+    }
+
+    /// 213: a cell with no photo in it — the album's own black (WeChat) or white (WeCom) throughout, after its last
+    /// photo: never the saved one, whatever that looks like.
+    static func emptyCell(_ look: [(Int, Int, Int)]) -> Bool {
+        !look.isEmpty && (look.allSatisfy { max($0.0, $0.1, $0.2) <= 30 } || blankLook(look))
+    }
+
     /// 204: a cell's ring (measured 11-28 on WeChat's first cell: (0.199, title + 0.052)).
     static func cellRing(_ cell: CGRect) -> CGPoint { CGPoint(x: Double(cell.minX) + 0.199, y: Double(cell.minY) + 0.025) }
 

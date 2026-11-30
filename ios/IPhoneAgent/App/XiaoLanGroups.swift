@@ -1726,9 +1726,12 @@ extension AppModel {
             await closeAlbum(album)
             return (false, "刚存进相册的那张没能拿来比对，没有发送")
         }
-        let cells = XiaoLanMediaFind.albumCells(header: XiaoLanGroups.albumHeaderY(album.rows), aspect: Double(px.w) / Double(px.h))
-        let gaps = cells.map { XiaoLanMediaFind.lookGap(XiaoLanMediaFind.squareLook(px, in: $0), want, video: saved.video) }
-        let near = cells.indices.filter { gaps[$0] <= XiaoLanMediaFind.lookSame }
+        // 213: the cells where the album's rows are on its picture (its last row, the newest photos, was never looked at;
+        // XiaoLanMediaFind.albumRows); an empty cell after the last photo is none
+        let cells = XiaoLanMediaFind.albumCells(px, header: XiaoLanGroups.albumHeaderY(album.rows))
+        let looks = cells.map { XiaoLanMediaFind.squareLook(px, in: $0) }
+        let gaps = looks.map { XiaoLanMediaFind.lookGap($0, want, video: saved.video) }
+        let near = cells.indices.filter { gaps[$0] <= XiaoLanMediaFind.lookSame && !XiaoLanMediaFind.emptyCell(looks[$0]) }
         DebugLog.write("watch: \(app.rawValue): album: \(cells.count) cell(s), gaps " + gaps.map { String(format: "%.0f", $0) }.joined(separator: " ")
                        + "; like the saved one: \(near.map { String($0) }.joined(separator: ","))")
         // 205 (Echo 205 11-29 17:37, WeChat: cells 0–4 the owner's photos, 5–15 copies of the test picture — WeChat's album
