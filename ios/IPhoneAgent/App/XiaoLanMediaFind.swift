@@ -1448,9 +1448,14 @@ enum XiaoLanMediaFind {
 
     /// Where an address starts on its line (a full text's 「最... https://v.douyin.com/」): its 「h」's place, a little in;
     /// 192: also a wrapped address's rest at a line's start (「xhslink.cn/o/…」).
+    /// 212 (Echo 211 11-30 08:13 and 08:30, WeChat's full text of a Douyin share, its line 「田# 丰... https://」: aimed
+    /// two characters in by `characterX`'s widths — which take 「t」 「:」 「/」 for 0.55 of a character and know no space
+    /// the reader dropped — the click fell on the address's very first edge: seen 0.150 across it opened the page, seen
+    /// 0.144 it hit the 「...」 before the 「h」, the text closed, and the link went to Safari): four characters in, or
+    /// half the run when it is shorter — still inside 「https://」, 0.03 of the screen further from that edge.
     static func addressStart(_ p: Piece) -> CGPoint {
         guard let r = hostRun(p.text) else { return CGPoint(x: Double(p.box.midX), y: Double(p.box.midY)) }
-        return CGPoint(x: characterX(p, at: Double(r.lowerBound) + 2), y: Double(p.box.midY))
+        return CGPoint(x: characterX(p, at: Double(r.lowerBound) + min(4, Double(r.count) / 2)), y: Double(p.box.midY))
     }
 
     /// 192 (N49): the middle of an address's characters on its line (the first click), else the line's middle.

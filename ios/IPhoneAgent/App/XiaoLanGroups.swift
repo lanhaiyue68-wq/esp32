@@ -1536,7 +1536,8 @@ extension AppModel {
         // over the input bar put down (WeChat opens a chat with 简体拼音 up: a system one switched to 小藍, which puts
         // itself down), the field looked for once more when not found
         chat = await groupSettled(chat)
-        for attempt in 0..<2 {
+        var barSeenAt: Double?  // 212: where on the screen the bar was found a look ago
+        for attempt in 0..<3 {
             var keyboard = XiaoLanPanes.keyboardTop(chat.rows) != nil || keyboardBridge.onScreen()
                 || CandidatePicker.ourKeyboardShown(rows: chat.rows)
             // 210 (Echo 209 11-30 22:58: 小藍's keyboard left up across the screen's foot — under the window, none of the
@@ -1549,13 +1550,19 @@ extension AppModel {
                 _ = await smallKeyboard(up: false, within: 1.5)
                 chat = await groupSettled(chat)
             }
-            // 212 (Echo 211 11-30 07:39, WeChat: no keyboard told as the chat opened, a white band 0.34 down the window
-            // taken for the field and ＋ clicked there, in the chat's middle — 「输入栏的＋没点开」; 小藍's keyboard was up
-            // 15 s on, so it was on its way): the bar is in the window's lower part (0.72 or lower in every send measured);
-            // a 「field」 found higher is none — the window looked at once more, a keyboard come since put down
+            // 212 (the screens Echo kept of two sends that failed 「输入栏的＋没点开」 — 211 11-30 07:39, WeChat: 小藍's
+            // keyboard on its way up, no keyboard told yet, the window measured only down to it, 0.824, the input bar
+            // under that cut off its picture, and a white file card 0.34 down taken for the field: ＋ clicked on my avatar
+            // beside the card; 210 11-29 23:41: the keyboard on its way down after WeCom's send, the bar found over it at
+            // 0.718 and ＋ clicked there, the bar by then at the bottom): the bar's place is taken when two looks in a row
+            // find it at one height (within 0.01 of the screen) in the window's lower part (0.72 or lower of the window in
+            // every send measured); else the window is looked at again when still — a keyboard come since is put down
             let barAt = WatchOCR.Pixels(chat.crop).flatMap({ XiaoLanPanes.inputField($0) })
-            if attempt == 1 || (barAt.map { Double($0.y) >= 0.6 } ?? false) { break }
-            if !keyboard { chat = await groupSettled(chat) }
+            let at = barAt.map { Double($0.y) * Double(chat.rect.height) }
+            if let barAt, let at, Double(barAt.y) >= 0.6, let before = barSeenAt, abs(before - at) <= 0.01 { break }
+            if attempt == 2 { break }
+            barSeenAt = at
+            chat = await groupSettled(chat)
         }
         guard XiaoLanPanes.keyboardTop(chat.rows) == nil else { return (false, "键盘盖住了输入栏，没能收起来") }
         // 202: with the ＋ panel already open (a send before left it), the bar above it, and the panel used as it is — its
