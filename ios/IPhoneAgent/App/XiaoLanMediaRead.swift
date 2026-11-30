@@ -204,12 +204,13 @@ extension AppModel {
             // 212 (Echo 211 11-30 08:31: Safari across the whole screen — a link taken there, the two apps not brought back
             // (辅助触控's button in the corner, the pointer not seen there) — 「window 0 not told」, and three backs clicked
             // where WeChat's arrow is — the window read 「in place」, where WeChat's had been: Safari's sidebar opened): the
-            // screen one window with neither app told on it is another app across it — nothing clicked there (a black
-            // player or a dimmed page still has the other app's window beside it, told)
-            if let f = feed.frame, let px = WatchOCR.Pixels(f), XiaoLanPanes.windows(px).count == 1,
-               let whole = await paneLooks(after: nil).first(where: { $0.side == 2 }),
-               XiaoLanPanes.toldApp(whole.rows, crop: whole.crop) == nil, !XiaoLanPanes.weworkBar(whole.rows) {
-                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): one window across the screen, neither WeChat's nor WeCom's (another app in front); no back clicked")
+            // screen not split in two, and the other app's window, read where it was, told as neither WeChat's nor
+            // WeCom's — another app is across the screen, nothing clicked there (193's black player or dimmed page still
+            // has the other app's window beside it, its list or quick bar told)
+            if job.side < 2, let f = feed.frame, let px = WatchOCR.Pixels(f), XiaoLanPanes.windows(px).count == 1,
+               let beside = await paneLookInPlace(job.side == 0 ? 1 : 0),
+               XiaoLanPanes.toldApp(beside.rows, crop: beside.crop) == nil, !XiaoLanPanes.weworkBar(beside.rows) {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the screen not split and the other window neither WeChat's nor WeCom's (another app in front); no back clicked")
                 return false
             }
             // 210 (Echo 209 11-30 23:43, WeChat: an article read to its comments, and the back left without a word — the
@@ -1526,6 +1527,27 @@ extension AppModel {
         if found == nil, let px = WatchOCR.Pixels(look.crop), let d = XiaoLanMediaFind.digitSpot(px, rows: look.rows, quote: quote) {
             DebugLog.write("watch: \(who): 「\(quote)」 in no words read; its bubble found by its digits' pixels (N77)")
             found = d
+        }
+        // 212 (Echo 211 11-30 09:56–09:58, WeCom: eleven messages answered in a row — every reply sent pushed the later
+        // ones' lines up, the last, 「这里发的是什么」, ten replies off the window: 「not on the window; replied without a
+        // quote」; the owner: 「他回我的時候沒有引用那句話」): a line of words (four or more — a short one or a kind's tag
+        // has older twins up there) looked for in the chat's older lines: dragged down three times at most, ~0.4 of the
+        // window each, held (no fling), the pointer seen at each drag's start; the send takes the chat to its bottom again
+        let quoteHead = quote.split(separator: "\n").first.map { String($0) } ?? quote
+        if found == nil, XiaoLanMediaFind.kind(of: quoteHead) == nil, XiaoLanMediaFind.plain(quote).count >= 4 {
+            for drag in 1...3 {
+                let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.32), CGPoint(x: 0.5, y: 0.72))
+                let a = XiaoLanPanes.onScreen(ends.a, in: look.rect), b = XiaoLanPanes.onScreen(ends.b, in: look.rect)
+                do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch { break }
+                await feed.settled(quiet: 0.4, least: 0.3, most: 2.0)
+                guard let up = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) else { break }
+                look = up
+                found = XiaoLanMediaFind.quoteSpot(look.rows, quote: quote, px: WatchOCR.Pixels(look.crop))
+                if found != nil {
+                    DebugLog.write("watch: \(who): the line to quote (「\(quote.prefix(20))」) found \(drag) drag(s) up the chat")
+                    break
+                }
+            }
         }
         guard var spot = found else {
             DebugLog.write("watch: \(who): the line to quote (「\(quote.prefix(20))」) is not on the window; replied without a quote")

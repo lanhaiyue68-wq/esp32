@@ -1036,8 +1036,23 @@ import UIKit
         let cut = trimmed.hasSuffix("…") || trimmed.hasSuffix("...")
         let pt = plain(text)  // 187 (B40): letters and digits on both sides
         return heads.contains { h in
-            shows(h, signature: tail, of: text) || (cut && plain(h).count >= min(6, pt.count) && pt.hasPrefix(plain(h)))
+            let ph = plain(h)
+            if shows(h, signature: tail, of: text) || (cut && ph.count >= min(6, pt.count) && pt.hasPrefix(ph)) { return true }
+            // 212 (Echo 211 11-30 09:58, WeCom: my reply 「这是挪瓦咖啡的订单页面，显示您有…」 on the list read 「…咖啡约订单…」,
+            // 「…咖啡钓订单…」, 「…咖啡订单…」 by turns — no beginning of mine by a character, so 「not the last line read」 and
+            // the chat opened again every 13 s for minutes): a cut preview of eight characters or more, its pairs of
+            // characters nine in ten those of my text's beginning, is that text
+            return cut && ph.count >= 8 && XiaoLanMediaFind.likeness(ph, String(pt.prefix(ph.count + 2))) >= 0.85
         }
+    }
+
+    /// 212: two readings of one list line (a character read otherwise, or dropped): ten characters or more, nearly the
+    /// same length, nine in ten of their pairs of characters shared. Shorter lines are the same only when equal.
+    static func sameReading(_ a: String, _ b: String) -> Bool {
+        let x = plain(a), y = plain(b)
+        if x == y { return true }
+        guard min(x.count, y.count) >= 10, abs(x.count - y.count) <= 2 else { return false }
+        return XiaoLanMediaFind.likeness(x, y) >= 0.85
     }
 
     /// 184 (C12): a "sender" that is one of WeCom's quick bar buttons (a line of the bar, not of a person).

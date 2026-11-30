@@ -469,6 +469,36 @@ import UIKit
         XCTAssertNil(XiaoLanGroups.sendSheet([p("发送", 0.7, 0.62, w: 0.08)]), "no 发送给, no sheet")
     }
 
+    /// 212 (Echo 211 11-30 09:58, WeCom): my reply's list line read a character otherwise by turns (「咖啡的订单」 as
+    /// 「咖啡约订单」, 「咖啡钓订单」, 「咖啡订单」) is my line still, and one line however it is read — the chat was opened
+    /// again for it every 13 s for minutes.
+    func testAListLineReadOtherwiseIsTheSameLine() {
+        let sent = "这是挪瓦咖啡的订单页面，显示您有深烘美式周卡3次卡（已用1次），凭取餐码T0109可到店自提。"
+        XCTAssertTrue(XiaoLanSelf.previewShowsSent("这是挪瓦咖啡约订单页面，显示您有深烘美式周…", sent))
+        XCTAssertTrue(XiaoLanSelf.previewShowsSent("这是挪瓦咖啡订单页面，显示您有深烘美式周卡…", sent))
+        XCTAssertFalse(XiaoLanSelf.previewShowsSent("这是一段5秒的自拍视频，内容是一位穿白底…", sent))
+        XCTAssertTrue(XiaoLanSelf.sameReading("这是挪瓦咖啡约订单页面，显示您有深烘美式周", "这是挪瓦咖啡钓订单页面，显示您有深烘美式周"))
+        XCTAssertTrue(XiaoLanSelf.sameReading("这是挪瓦咖啡约订单页面，显示您有深烘美式周", "这是挪瓦咖啡订单页面，显示您有深烘美式周卡"))
+        XCTAssertFalse(XiaoLanSelf.sameReading("好的收到", "好的收到了"), "a short line is the same only when equal")
+        XCTAssertFalse(XiaoLanSelf.sameReading("这是挪瓦咖啡的订单页面，显示您有深烘美式", "这是一段5秒的自拍视频，内容是一位穿白底黑"))
+    }
+
+    /// 212 (Echo 211 11-30 09:56): the line to quote read a Chinese character short when it was reported is the line
+    /// still; a digit or a letter apart is another line.
+    func testALineToQuoteOneCharacterApart() {
+        XCTAssertTrue(XiaoLanMediaFind.oneMisread("这里发是什么", "这里发的是什么"))
+        XCTAssertTrue(XiaoLanMediaFind.oneMisread("这是挪瓦咖啡约订单", "这是挪瓦咖啡的订单"))
+        XCTAssertTrue(XiaoLanMediaFind.oneMisread("我想问一下价格", "我想问一下价格吗"))
+        XCTAssertFalse(XiaoLanMediaFind.oneMisread("我要订A套餐谢谢", "我要订B套餐谢谢"))
+        XCTAssertFalse(XiaoLanMediaFind.oneMisread("明天3号过来", "明天8号过来"))
+        XCTAssertFalse(XiaoLanMediaFind.oneMisread("好的呀", "好的吧"), "under five characters")
+        XCTAssertFalse(XiaoLanMediaFind.oneMisread("这里发的是什么", "这里发的是什么"))
+        let rows = [p("这里发的是什么", 0.3, 0.5, w: 0.3), p("在吗在吗在吗", 0.3, 0.6, w: 0.3)]
+        XCTAssertEqual(Double(XiaoLanMediaFind.quoteSpot(rows, quote: "这里发是什么")?.y ?? 0), 0.5, accuracy: 0.001)
+        XCTAssertEqual(Double(XiaoLanMediaFind.quoteSpot(rows, quote: "在吗在吗在吗")?.y ?? 0), 0.6, accuracy: 0.001, "its own words first")
+        XCTAssertNil(XiaoLanMediaFind.quoteSpot(rows, quote: "这里收到什么了"))
+    }
+
     /// 198 (226 by fixed steps): my own line found on the right, the newest; the recall's grey lines counted (an older one
     /// already there is not this one's); an alert's yes.
     func testRecallSteps() {
@@ -482,6 +512,8 @@ import UIKit
         // 211: its words under the pointer, its 「重新编辑」 alone read; read as two pieces, one line
         XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("重新编辑", 0.6, 0.75, w: 0.1)]), 2)
         XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("你撤回了一条消息", 0.45, 0.75, w: 0.2), p("重新编辑", 0.6, 0.75, w: 0.1)]), 2)
+        // 212: the pointer on the line's middle — its head not read, 「重新编辑」 inside a piece
+        XCTAssertEqual(XiaoLanGroups.recalledCount(rows + [p("消息重新编辑", 0.55, 0.75, w: 0.2)]), 2)
         XCTAssertNotNil(XiaoLanGroups.recallConfirm([p("取消", 0.3, 0.6), p("撤回", 0.7, 0.6)]))
         // 211: 群公告's leave alert left by 退出; 退出 alone is no alert
         XCTAssertEqual(XiaoLanGroups.leaveEditing([p("退出本次编辑？", 0.5, 0.42), p("继续编辑", 0.33, 0.48), p("退出", 0.66, 0.48)])

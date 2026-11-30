@@ -1167,6 +1167,8 @@ extension AppModel {
             // that was the owner's own send, its line not read back after the send): what was sent there is no news
             let mine = state.sent.contains { $0.app == app && WatchChatOpen.sameChat($0.chat, listName: name)
                 && XiaoLanSelf.previewShowsSent(preview, $0.text) }
+            // 212: 「once per such line」 by its words as read — the same line read a character otherwise is that line still
+            if let opened = state.missedOpened[key], XiaoLanSelf.sameReading(opened, body) { continue }
             guard body.count >= 2, !mine, state.missedOpened[key] != body, !WatchReport.previewShows(body, last),
                   !XiaoLanSelf.readBefore(body, known: state.seen[key] ?? []),
                   let row = XiaoLanPanes.entries(look.rows).first(where: { $0.name == name }) else { continue }

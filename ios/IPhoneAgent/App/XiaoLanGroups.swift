@@ -310,16 +310,19 @@ import UIKit
     /// 211 (Echo 210 11-30 02:04, the night's test: the recall done — 「你撤回了一条消息 重新编辑」 under the pointer, which had
     /// clicked 撤回 just there — its words covered by the pointer, 「not seen」, the spot clicked once more and 「结果不明」
     /// told): a line with only its 「重新编辑」 read (its words covered) counts too; one line counts once.
+    /// 212 (Echo 211 11-30 07:30: the recall done, the pointer left on the line's middle — where the alert's 确定 was —
+    /// and nothing of it counted in six looks: 「结果不明」): 「重新编辑」 anywhere in a piece (「消息重新编辑」, its head
+    /// covered) counts, and a row's pieces are one line.
     static func recalledCount(_ rows: [[Piece]]) -> Int {
-        let ps = Array(rows.joined())
-        let lines = ps.filter { p in
+        var ys: [Double] = []
+        for p in rows.joined() {
             let t = bare(p.text)
-            return t.hasPrefix("你撤回") || t.hasPrefix("你已撤回") || t.contains("撤回了一条")
+            guard t.hasPrefix("你撤回") || t.hasPrefix("你已撤回") || t.contains("撤回了一")
+                    || t.contains("重新编辑") || t.contains("重新編輯") else { continue }
+            let y = Double(p.box.midY)
+            if !ys.contains(where: { abs($0 - y) < 0.012 }) { ys.append(y) }
         }
-        let edits = ps.filter { p in
-            bare(p.text).hasPrefix("重新编辑") && !lines.contains { abs(Double($0.box.midY) - Double(p.box.midY)) < 0.012 }
-        }
-        return lines.count + edits.count
+        return ys.count
     }
 
     /// 198 (226): an alert asking before taking it back (取消 beside 撤回 / 确定), its yes; nil when there is none.
@@ -1338,11 +1341,14 @@ extension AppModel {
             if let yes = XiaoLanGroups.recallConfirm(after.rows), XiaoLanGroups.recalledCount(after.rows) <= before {
                 guard await groupStep(after, yes, "撤回 confirmed", wide: 0.06, tall: 0.012, until: { XiaoLanGroups.recalledCount($0.rows) > before }) != nil else {
                     // 212 (Echo 211 11-30 07:30, WeChat: 确定 clicked, the window looked at for 6 s with no 「你撤回了」, 「结果
-                    // 不明」 told — and 12 s later the list's line read 「你撤回了一条消息」; the same recall twice after, its line
-                    // read 2–3 s on): the line may come late — looked for 6 s more before 「结果不明」
-                    if let late = await paneLook(after.side, after: now(), tries: 6, until: { XiaoLanGroups.recalledCount($0.rows) > before }),
+                    // 不明」 told — and 12 s later the list's line read 「你撤回了一条消息」; the recall's line comes where the
+                    // message was, under the alert's 确定 — under the pointer, as 211's night test saw): the pointer moved
+                    // off it to the window's middle (no click, as N70's menu) and the window looked at again
+                    let aside = XiaoLanPanes.onScreen(CGPoint(x: 0.5, y: 0.4), in: after.rect)
+                    try? await pointer.point(Double(aside.x), Double(aside.y), aim: false, rehome: false)
+                    if let late = await paneLook(after.side, after: now(), tries: 4, until: { XiaoLanGroups.recalledCount($0.rows) > before }),
                        XiaoLanGroups.recalledCount(late.rows) > before {
-                        DebugLog.write("watch: \(app.rawValue): \(order.chat): the recall's line read late")
+                        DebugLog.write("watch: \(app.rawValue): \(order.chat): the recall's line read with the pointer moved off it")
                         break
                     }
                     return (false, OrderOutcome.unknownMark + "确认撤回后没看到「你撤回了一条消息」")
@@ -1543,7 +1549,12 @@ extension AppModel {
                 _ = await smallKeyboard(up: false, within: 1.5)
                 chat = await groupSettled(chat)
             }
-            if attempt == 1 || WatchOCR.Pixels(chat.crop).flatMap({ XiaoLanPanes.inputField($0) }) != nil { break }
+            // 212 (Echo 211 11-30 07:39, WeChat: no keyboard told as the chat opened, a white band 0.34 down the window
+            // taken for the field and ＋ clicked there, in the chat's middle — 「输入栏的＋没点开」; 小藍's keyboard was up
+            // 15 s on, so it was on its way): the bar is in the window's lower part (0.72 or lower in every send measured);
+            // a 「field」 found higher is none — the window looked at once more, a keyboard come since put down
+            let barAt = WatchOCR.Pixels(chat.crop).flatMap({ XiaoLanPanes.inputField($0) })
+            if attempt == 1 || (barAt.map { Double($0.y) >= 0.6 } ?? false) { break }
             if !keyboard { chat = await groupSettled(chat) }
         }
         guard XiaoLanPanes.keyboardTop(chat.rows) == nil else { return (false, "键盘盖住了输入栏，没能收起来") }
@@ -1553,6 +1564,10 @@ extension AppModel {
         guard let px = WatchOCR.Pixels(chat.crop),
               let field = panelTop.flatMap({ XiaoLanGroups.barOverPanel(px, top: $0) }) ?? (panelTop == nil ? XiaoLanPanes.inputField(px) : nil) else {
             return (false, "没找到输入栏")
+        }
+        if panelTop == nil, Double(field.y) < 0.6 {  // 212: still a 「field」 up in the chat: nothing clicked there
+            DebugLog.write("watch: group: the input bar's field found \(String(format: "%.2f", Double(field.y))) down the window, no keyboard told; nothing clicked")
+            return (false, "没找到输入栏（键盘可能正在弹出），没有点")
         }
         // ＋ at the bar's right end (measured: WeChat 0.925, WeCom 0.935 of the window); its panel must show, else nothing more
         let plusAt = CGPoint(x: app == .wework ? 0.935 : 0.925, y: field.y)

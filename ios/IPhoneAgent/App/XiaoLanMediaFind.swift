@@ -320,7 +320,8 @@ enum XiaoLanMediaFind {
         guard !want.isEmpty else { return nil }
         // 202 (Echo 201 11-28 20:48: the newest line, just over WeChat's input bar with no keyboard, at 0.88–0.92 of the
         // window, was left out by 0.86): down to 0.93 (a quote bar's 「name：…」 never reads as the line itself)
-        let hit = pieces(rows, top: 0.1, bottom: 0.93).last { p in
+        let all = pieces(rows, top: 0.1, bottom: 0.93)
+        let hit = all.last { p in
             // 202 (Echo 201 11-28 21:14: the line to forward found in the grey quote box under a later reply and pressed
             // there — 「定位到原文位置」, no menu): words on the chat's grey (a quote box, a time) are no message's
             if let px, WatchOCR.kind(p.box, px) == .grey { return false }
@@ -330,7 +331,28 @@ enum XiaoLanMediaFind {
             if t == want { return true }
             return min(t.count, want.count) >= 4 && (want.hasPrefix(t) || t.hasPrefix(want) || want.contains(t))
         }
+        // 212 (Echo 211 11-30 09:56, WeCom: 「这里发的是什么」 reported as it was read then, 「这里发是什么」 — no line on the
+        // window by those words when it is read whole): none found, a line one Chinese character apart (oneMisread)
+        ?? all.last { p in
+            if let px, WatchOCR.kind(p.box, px) == .grey { return false }
+            return oneMisread(plain(p.text), want)
+        }
         return hit.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
+
+    /// 212: two lines of five characters or more one Chinese character apart — one read as another (「约」 for 「的」) or
+    /// one dropped (「这里发是什么」 for 「这里发的是什么」); never a digit or a letter (「A套餐」 is not 「B套餐」, 「3号」 not 「8号」).
+    static func oneMisread(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b)
+        guard a != b, min(x.count, y.count) >= 5, abs(x.count - y.count) <= 1 else { return false }
+        func han(_ c: Character) -> Bool { c.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) } }
+        if x.count == y.count {
+            let d = zip(x, y).filter { $0 != $1 }
+            return d.count == 1 && han(d[0].0) && han(d[0].1)
+        }
+        let (long, short) = x.count > y.count ? (x, y) : (y, x)
+        let i = zip(long, short).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? short.count
+        return han(long[i]) && Array(long[(i + 1)...]) == Array(short[i...])
     }
 
     /// The quote bar shown after 「引用」: 「主人蓝海乐：这是什么」 (WeChat, under the field) or 「主人蓝海乐: 这不对」
@@ -1648,9 +1670,9 @@ enum XiaoLanMediaFind {
         let knownLines = known.filter { $0.count >= 4 }
         let new = after.filter { p in
             let t = plain(p.text), y = Double(p.box.midY)
+            if t.count >= 4, knownLines.contains(where: { likeness(t, $0) >= 0.75 }) { return false }
             return y > floor && y <= ceiling && !t.isEmpty && !known.contains(t) && !t.contains("转换完成")
                 && !t.contains("转文字") && voiceSeconds(p.text) == nil && t != "✓"
-                && !(t.count >= 4 && knownLines.contains { likeness(t, $0) >= 0.75 })
         }.sorted { $0.box.midY < $1.box.midY }
         return new.map(\.text).joined()
     }
