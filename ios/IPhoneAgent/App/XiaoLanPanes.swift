@@ -241,8 +241,20 @@ import UIKit
     // MARK: What a window shows
 
     /// The app in a window, by its tab bar (shown on the chat list only).
+    /// 213 (Echo 212 on the iPad, 11-30 16:26, the owner away: 「栏1726请到工作台看一下审批」 sent to WeChat's 蓝海乐 — the
+    /// chat's last line, in the window's bottom band — and the chat read as WeCom's list: 「the new line not read on
+    /// the screen (… read list)」, then 「wework: 蓝海乐」 logged for WeChat's window): a piece of the tab bar is its
+    /// tabs' labels and little else (a count, a dot, one stray character); a line that says 工作台, or 邮件 and 文档,
+    /// in a sentence is a message.
+    static func tabPiece(_ text: String) -> Bool {
+        let t = text.filter { !$0.isWhitespace && !$0.isNumber && !"+•·・●○◎".contains($0) }
+        var rest = t
+        for label in tabLabels.sorted(by: { $0.count > $1.count }) { rest = rest.replacingOccurrences(of: label, with: "") }
+        return rest.count < t.count && rest.count <= 1
+    }
+
     static func app(_ rows: [[Piece]]) -> XiaoLanOrders.App? {
-        let bar = rows.joined().filter { $0.box.midY > 0.85 }.map(\.text).joined()
+        let bar = rows.joined().filter { $0.box.midY > 0.85 && tabPiece($0.text) }.map(\.text).joined()
         if bar.contains("工作台") || (bar.contains("邮件") && bar.contains("文档")) || (bar.contains("郵件") && bar.contains("文檔")) {
             return .wework
         }
@@ -341,7 +353,7 @@ import UIKit
     /// 183: a window's app told by the window alone (its tab bar or list title, WeCom's quick bar, the chosen tab's colour).
     static func toldApp(_ rows: [[Piece]], crop: Data) -> XiaoLanOrders.App? {
         if let a = app(rows) { return a }
-        if weworkBar(rows) { return .wework }
+        if weworkBar(rows, crop: crop) { return .wework }  // 213: not on a chat of WeChat's grey
         guard view(rows) == .list, let px = WatchOCR.Pixels(crop) else { return nil }
         return tabApp(px)
     }
@@ -362,7 +374,12 @@ import UIKit
     /// `chatBackground` reads; five or more of their points the chat's grey, four in five of those 3 or more bluer than
     /// red. Over 4,400 frames recorded on the iPad (11-28 to 11-30: lists, chats, pages, pictures, both windows)
     /// WeChat's window never read so; a window that does not read so is not thereby WeChat's.
-    static func weworkGrey(_ px: WatchOCR.Pixels) -> Bool {
+    static func weworkGrey(_ px: WatchOCR.Pixels) -> Bool { chatGrey(px) == .wework }
+
+    /// 213: whose chat a window's grey is — WeCom's (above), or WeChat's: four in five of those points no bluer than
+    /// red by more than 1. Neither: nil (another page, a chat mid-slide, a screen whose greys read otherwise). On the
+    /// same frames WeCom's window read as WeChat's once in 1,423 chats (a chat sliding out over its list).
+    static func chatGrey(_ px: WatchOCR.Pixels) -> XiaoLanOrders.App? {
         var tints: [Int] = []
         for x in [0.015, 0.03, 0.985] {
             for y in stride(from: 0.3, through: 0.7, by: 0.05) {
@@ -371,7 +388,17 @@ import UIKit
                 tints.append(b - r)
             }
         }
-        return tints.count >= 5 && tints.filter { $0 >= 3 }.count * 5 >= tints.count * 4
+        guard tints.count >= 5 else { return nil }
+        if tints.filter({ $0 >= 3 }).count * 5 >= tints.count * 4 { return .wework }
+        if tints.filter({ $0 <= 1 }).count * 5 >= tints.count * 4 { return .wechat }
+        return nil
+    }
+
+    /// 213 (the kernel's 「发送前核对 · 渠道与目标」, the channel): the window a message for `app` is about to be typed into
+    /// is a chat of the other app's — WeCom's grey when the message is WeChat's; WeChat's grey and no quick bar read
+    /// when it is WeCom's.
+    static func otherAppsChat(_ app: XiaoLanOrders.App, grey: XiaoLanOrders.App?, bar: Bool) -> Bool {
+        app == .wechat ? grey == .wework : (grey == .wechat && !bar)
     }
 
     /// 182 (Echo 181, 11-26: WeCom left in 企微测试群, a title WeChat has too, was nobody's window: "no chat of WeChat or
@@ -386,8 +413,87 @@ import UIKit
         rows.joined().filter { echoWords.contains($0.text.filter { !$0.isWhitespace }) }.count >= 2
     }
 
+    /// 213 (found reading the code with the owner away, 11-30): any piece holding one of the bar's words was the bar —
+    /// a line of a WeChat chat that says 「客户转账」 or 「企业名片」 in a sentence made WeChat's window WeCom's. A
+    /// button of the bar reads as its word and an icon's misread at most (「山企业名片」, 「¥发起收款」, 「时服务总结」),
+    /// or two of its words run into one piece; a longer line is a message.
     static func weworkBar(_ rows: [[Piece]]) -> Bool {
-        rows.joined().contains { p in WatchOCR.quickBarWords.contains { p.text.contains($0) } }
+        rows.joined().contains { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            let words = WatchOCR.quickBarWords.filter { t.contains($0) }
+            return words.count >= 2 || words.contains { t.count <= $0.count + 2 }
+        }
+    }
+
+    /// 213: the quick bar read in a window that is not a chat of WeChat's grey (a line of a WeChat chat that is just
+    /// 「企业名片」 reads as a button of the bar).
+    static func weworkBar(_ rows: [[Piece]], crop: Data) -> Bool {
+        weworkBar(rows) && (WatchOCR.Pixels(crop).map { chatGrey($0) != .wechat } ?? true)
+    }
+
+    /// 213: what tells one window's app, for `tell`: its own signs' telling (tab bar, list title, WeCom's quick bar, the
+    /// chosen tab's colour) and — looked at only when those tell nothing — whether it shows a chat's grey, whether
+    /// that grey is WeCom's, whether it is Echo's own window.
+    struct SideSign {
+        var side: Int
+        var told: XiaoLanOrders.App?
+        var chat = false, blue = false, echo = false
+    }
+
+    /// 213: each side's app after a look at the windows — 181's rules and two more — with nothing read here: `paneTell`
+    /// reads the signs and keeps the result.
+    /// - A window told by its own signs is that app's (181).
+    /// - One not told and nobody's yet whose grey is WeCom's chat's is WeCom's, unless another window is (213).
+    /// - Of two windows, one told or known: the other, showing a chat's grey and nobody's yet (or held to be the same
+    ///   app), is the other app's (181).
+    /// - Still nobody's, of two windows, not Echo's own: the app that side held when both were last told by their own
+    ///   signs (`hint`, kept between watches) — unless the other window is that app's, or the window is a chat of the
+    ///   other app's grey. (Echo 212, 11-30 16:06 and 16:18: WeCom left on a file's preview, WeChat on 聊天详情, as the
+    ///   watch started were nobody's for good: 「no chat of WeChat or WeCom; left alone」, 「屏幕上没有…的窗口」.)
+    /// `by`: the sides the two 213 rules told now ("grey", "hint"), for the log.
+    static func tell(_ signs: [SideSign], known: [Int: XiaoLanOrders.App], hint: [Int: XiaoLanOrders.App])
+        -> (apps: [Int: XiaoLanOrders.App], by: [Int: String]) {
+        var apps = known
+        var by: [Int: String] = [:]
+        for (i, s) in signs.enumerated() where s.told == nil && apps[s.side] == nil && s.blue {
+            let taken = signs.indices.contains { $0 != i && (signs[$0].told ?? apps[signs[$0].side]) == .wework }
+            if !taken {
+                apps[s.side] = .wework
+                by[s.side] = "grey"
+            }
+        }
+        for (i, s) in signs.enumerated() {
+            if let a = s.told {
+                apps[s.side] = a
+                continue
+            }
+            guard signs.count == 2 else { continue }
+            let beside = signs[1 - i]
+            if let o = beside.told ?? apps[beside.side], apps[s.side] == nil || apps[s.side] == o, s.chat {
+                apps[s.side] = o == .wework ? .wechat : .wework
+            }
+            if apps[s.side] == nil, s.side != 2, !s.echo, let h = hint[s.side], (beside.told ?? apps[beside.side]) != h,
+               !(h == .wework && s.chat && !s.blue), !(h == .wechat && s.blue) {
+                apps[s.side] = h
+                by[s.side] = "hint"
+            }
+        }
+        return (apps, by)
+    }
+
+    /// 213: which app each side held when both windows were last told by their own signs, kept between watches.
+    static let sidesKey = "paneSidesV1"
+    static func savedSides(_ store: UserDefaults = .standard) -> [Int: XiaoLanOrders.App] {
+        var sides: [Int: XiaoLanOrders.App] = [:]
+        for (k, v) in store.dictionary(forKey: sidesKey) ?? [:] {
+            if let side = Int(k), let name = v as? String, let app = XiaoLanOrders.App(rawValue: name) { sides[side] = app }
+        }
+        return sides
+    }
+    static func saveSides(_ sides: [Int: XiaoLanOrders.App], _ store: UserDefaults = .standard) {
+        var raw: [String: String] = [:]
+        for (side, app) in sides { raw[String(side)] = app.rawValue }
+        store.set(raw, forKey: sidesKey)
     }
 
     /// 182 (Echo 181, 11-26: a chat left on its 按住 说话 bar, the white button taken for the input field: "小蓝输入法没有
@@ -445,7 +551,21 @@ import UIKit
         return Set(plusMenuWords.filter { w in texts.contains { $0.contains(w) } }).count >= 2
     }
     /// Where a click closes that menu and does nothing else: the title bar's bare left part (the list has no button there).
+    /// 213 (Echo 212, 11-30 16:08–16:11, the owner away: WeChat's ＋ menu open over a full list — a back click meant
+    /// for WeCom's arrow had gone to WeChat's ＋ — was clicked there, seen on the spot, 50 times, every 2 s, and stayed
+    /// open; WeChat's orders failed 「微信的＋菜单没有关掉」): a click on the title bar does not close it. Kept for
+    /// the tests that name it; `menuCloseAt(_:)` is where the click goes.
     static let menuCloseSpot = CGPoint(x: 0.25, y: 0.058)
+    /// 213: where a click does close it, the menu open: the search box's left end, under the title bar (the menu's
+    /// own cover takes the click: the search does not open). On the iPad 11-30: WeChat's closed by a click at (0.100,
+    /// 0.097) of the screen, WeCom's at (0.600, 0.097) — 0.205 across each window, the box 0.110 down it; the box's own
+    /// 「搜索」 gives its height when read.
+    static func menuCloseAt(_ rows: [[Piece]]) -> CGPoint {
+        let box = rows.joined().first { p in
+            (0.085...0.16).contains(Double(p.box.midY)) && ["搜索", "搜尋", "Search"].contains { p.text.contains($0) }
+        }
+        return CGPoint(x: 0.205, y: box.map { Double($0.box.midY) } ?? 0.110)
+    }
 
     /// 183 (user 11-25: "所有紅點都要消失…行业资讯也要點掉"; logs 11-26: its mark stayed all night): the marked rows that
     /// are no one's chat (news, team, tools). Opened after any chat's, read into the notices, never reported.

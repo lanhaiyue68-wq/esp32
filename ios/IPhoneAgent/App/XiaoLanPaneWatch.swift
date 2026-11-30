@@ -8,6 +8,9 @@ import UIKit
 struct PaneWatchState {
     /// Which app each side holds (0 left, 1 right, 2 the whole screen), from its tab bar when last on a list.
     var apps: [Int: XiaoLanOrders.App] = [:]
+    /// 213: which app each side held when both windows were last told by their own signs — kept between watches
+    /// (`XiaoLanPanes.savedSides`), read on the first telling; nil: not read yet.
+    var hint: [Int: XiaoLanOrders.App]?
     /// What was read last in each chat ("wechat|测试群"), for what is new.
     var history: [String: [WatchReport.Line]] = [:]
     /// Since when each side has been in a chat with nothing new (back to the list after a while).
@@ -589,26 +592,43 @@ extension AppModel {
     func paneTell(_ looks: [PaneLook], _ state: inout PaneWatchState) {
         let told: [XiaoLanOrders.App?] = looks.map { l in
             if let a = XiaoLanPanes.app(l.rows) { return a }
-            if XiaoLanPanes.weworkBar(l.rows) { return .wework }  // 182: a WeCom chat, by its quick bar
+            if XiaoLanPanes.weworkBar(l.rows, crop: l.crop) { return .wework }  // 182: a WeCom chat, by its quick bar (213: not on WeChat's grey)
             guard l.view == .list, let px = WatchOCR.Pixels(l.crop) else { return nil }
             return XiaoLanPanes.tabApp(px)  // 181: the chosen tab's colour, when no word was read
         }
-        // 213: a window nobody's yet, no sign of its app read, whose grey is WeCom's chat's (its quick bar under a quote
-        // bar or not read) is WeCom's — unless another window is WeCom's already; told before the loop, so that the
-        // other window, a chat too, is WeChat's by the rule below whichever side it is on.
-        for (i, l) in looks.enumerated() where told[i] == nil && state.apps[l.side] == nil {
-            guard !looks.indices.contains(where: { $0 != i && (told[$0] ?? state.apps[looks[$0].side]) == .wework }),
-                  let px = WatchOCR.Pixels(l.crop), XiaoLanPanes.weworkGrey(px) else { continue }
-            state.apps[l.side] = .wework
-            DebugLog.write("watch: side \(l.side): WeCom's chat by its grey (no bar of its own read)")
-        }
-        for (i, l) in looks.enumerated() {
-            if let a = told[i] { state.apps[l.side] = a; continue }
-            if looks.count == 2, let o = told[1 - i] ?? state.apps[looks[1 - i].side],
-               state.apps[l.side] == nil || state.apps[l.side] == o,
-               let px = WatchOCR.Pixels(l.crop), XiaoLanPanes.chatBackground(px) {
-                state.apps[l.side] = o == .wework ? .wechat : .wework
+        // 213: the rules themselves are `XiaoLanPanes.tell` (181's, and two more: a WeCom chat by its grey where its
+        // quick bar is not read; a window with no sign of its app taken for the app its side held when both were last
+        // told). Here the signs are read off the windows — a window's pixels only when its own signs tell nothing.
+        let hint = state.hint ?? XiaoLanPanes.savedSides()
+        if state.hint == nil { state.hint = hint }
+        let signs: [XiaoLanPanes.SideSign] = looks.enumerated().map { i, l in
+            var s = XiaoLanPanes.SideSign(side: l.side, told: told[i])
+            guard told[i] == nil else { return s }
+            if let px = WatchOCR.Pixels(l.crop) {
+                s.chat = XiaoLanPanes.chatBackground(px)
+                s.blue = s.chat && XiaoLanPanes.weworkGrey(px)
             }
+            s.echo = XiaoLanPanes.echoWindow(l.rows)
+            return s
+        }
+        let result = XiaoLanPanes.tell(signs, known: state.apps, hint: hint)
+        state.apps = result.apps
+        for side in result.by.keys.sorted() {
+            if result.by[side] == "grey" {
+                DebugLog.write("watch: side \(side): WeCom's chat by its grey (no bar of its own read)")
+            } else {
+                DebugLog.write("watch: side \(side): no sign of its app on it now; taken for \(result.apps[side]?.rawValue ?? "?")'s, as when both windows were last told")
+            }
+        }
+        // 213: kept for the next watch: both windows told by their own signs at once, two different apps
+        if looks.count == 2, let a = told[0], let b = told[1], a != b {
+            let sides = [looks[0].side: a, looks[1].side: b]
+            if state.hint != sides {
+                state.hint = sides
+                XiaoLanPanes.saveSides(sides)
+            }
+        }
+        for l in looks {
             guard state.apps[l.side] == nil, state.untold.count < 20 else { continue }
             let note = String(format: "side %ld x %.3f-%.3f h %.3f", l.side, Double(l.rect.minX), Double(l.rect.maxX), Double(l.rect.height))
                 + " title「\(XiaoLanPanes.titleLine(l.rows))」 bottom「\(XiaoLanPanes.bottomText(l.rows))」"
@@ -638,6 +658,19 @@ extension AppModel {
         }
         paneTell(looks, &state)
         return looks.first { state.apps[$0.side] == app }
+    }
+
+    /// 213: the window about to be typed into for `app` is a chat of the other app's (`XiaoLanPanes.otherAppsChat`), on
+    /// this look and on one more (a chat sliding in or out reads otherwise for a frame).
+    /// `low`: the first look's lower rows (a look of the title band alone has no bar in its own).
+    func paneOtherAppsChat(_ look: PaneLook, _ low: [[CandidatePicker.Piece]], _ app: XiaoLanOrders.App) async -> Bool {
+        func other(_ l: PaneLook, _ rows: [[CandidatePicker.Piece]]) -> Bool {
+            guard let px = WatchOCR.Pixels(l.crop) else { return false }
+            return XiaoLanPanes.otherAppsChat(app, grey: XiaoLanPanes.chatGrey(px), bar: XiaoLanPanes.weworkBar(rows))
+        }
+        guard other(look, low) else { return false }
+        guard let again = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) else { return false }
+        return other(again, again.rows)
     }
 
     /// 213: a quote bar left under WeChat's field (`XiaoLanPanes.quoteBarClose`) closed by its ✕ before a message that
@@ -1326,7 +1359,9 @@ extension AppModel {
         if below < 0.8 {
             _ = await paneTap(CGPoint(x: 0.2, y: below), in: look.rect, wide: 0.1)
         } else {
-            _ = await paneTap(XiaoLanPanes.menuCloseSpot, in: look.rect, wide: 0.05)
+            // 213: the title bar's bare part never closed it (50 clicks of 50 on the iPad, 11-30); the search box's
+            // left end does, the menu's cover taking the click
+            _ = await paneTap(XiaoLanPanes.menuCloseAt(look.rows), in: look.rect, wide: 0.05, tall: 0.008)
         }
     }
 
@@ -1989,6 +2024,17 @@ extension AppModel {
         if !focused, openedHere, app == .wechat, await smallKeyboard(up: true, within: 0.6) {
             DebugLog.write("watch: \(app.rawValue): the keyboard came up with \(chat); its field not tapped")
             focused = true
+        }
+        // 213 (the kernel's 「发送前核对 · 渠道与目标」, the channel): the window held to be this app's shows a chat of the
+        // other app's grey, on two looks — the sides held wrongly (212, 11-30 15:32: WeCom's chat taken for WeChat's and
+        // the two swapped; a message for WeCom's 蓝海乐 would have gone into WeChat's 蓝海乐). Nothing typed, nothing
+        // sent; both windows are told anew on the next look.
+        if await paneOtherAppsChat(look, low, app) {
+            DebugLog.write("watch: \(app.rawValue): about to send to \(chat), but the window shows a chat of the other app's grey; not sent, the windows told anew")
+            state.apps = [:]
+            state.hint = [:]
+            XiaoLanPanes.saveSides([:])
+            return (false, "发送前核对：要发到\(appName)，可这个窗口是\(app == .wechat ? "企业微信" : "微信")的聊天，没有发", nil)
         }
         // 188 (user 11-27: 「給別人回消息要引用那條消息回復」): the line answered (the order's originalContent) quoted first;
         // 引用 puts the caret in the field (WeChat: 小藍's keyboard up; WeCom: 简体拼音, switched to 小藍 below). Not

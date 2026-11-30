@@ -101,6 +101,142 @@ import UIKit
         }
     }
 
+    /// Each side's app after a look at the windows (XiaoLanPanes.tell): 181's rules as they were, a WeCom chat by its
+    /// grey, and a window with no sign of its app taken for the app its side held when both were last told.
+    func testEachSidesAppIsTold() {
+        typealias S = XiaoLanPanes.SideSign
+        let kept: [Int: XiaoLanOrders.App] = [0: .wechat, 1: .wework]
+        func tell(_ signs: [S], known: [Int: XiaoLanOrders.App] = [:], hint: [Int: XiaoLanOrders.App] = [:])
+            -> (apps: [Int: XiaoLanOrders.App], by: [Int: String]) { XiaoLanPanes.tell(signs, known: known, hint: hint) }
+        // 181: both told by their own signs; one told and the other a chat — the other app's
+        var r = tell([S(side: 0, told: .wechat), S(side: 1, told: .wework)])
+        XCTAssertEqual(r.apps, [0: .wechat, 1: .wework])
+        XCTAssertTrue(r.by.isEmpty)
+        XCTAssertEqual(tell([S(side: 0, told: .wechat), S(side: 1, chat: true)]).apps, [0: .wechat, 1: .wework])
+        XCTAssertEqual(tell([S(side: 0, chat: true), S(side: 1, told: .wechat)]).apps, [0: .wework, 1: .wechat])
+        // 181: a window that is no chat beside a told one stays nobody's (Settings, 180) — with no sides kept
+        XCTAssertEqual(tell([S(side: 0, told: .wechat), S(side: 1)]).apps, [0: .wechat])
+        // what is known stays; a told window's telling wins over it
+        XCTAssertEqual(tell([S(side: 0, chat: true), S(side: 1, chat: true)], known: [0: .wechat, 1: .wework]).apps, [0: .wechat, 1: .wework])
+        XCTAssertEqual(tell([S(side: 0, told: .wework), S(side: 1, chat: true)], known: [0: .wechat, 1: .wework]).apps, [0: .wework, 1: .wechat])
+        // 212, 15:32: both in chats as the watch starts, WeCom's quick bar under a quote bar — both nobody's then
+        // (「屏幕上没有企业微信的窗口」), a second later the two swapped. Its grey tells WeCom's, whichever side it is on
+        r = tell([S(side: 0, chat: true), S(side: 1, chat: true, blue: true)])
+        XCTAssertEqual(r.apps, [0: .wechat, 1: .wework])
+        XCTAssertEqual(r.by, [1: "grey"])
+        XCTAssertEqual(tell([S(side: 0, chat: true, blue: true), S(side: 1, chat: true)]).apps, [0: .wework, 1: .wechat])
+        // two chats of WeChat's grey and nothing kept: nobody's, as before
+        XCTAssertTrue(tell([S(side: 0, chat: true), S(side: 1, chat: true)]).apps.isEmpty)
+        // 16:06: WeCom left on a file's preview, WeChat on its list; 16:18: WeChat on 聊天详情, WeCom on its list; both on
+        // pages — the sides as kept
+        r = tell([S(side: 0, told: .wechat), S(side: 1)], hint: kept)
+        XCTAssertEqual(r.apps, [0: .wechat, 1: .wework])
+        XCTAssertEqual(r.by, [1: "hint"])
+        r = tell([S(side: 0), S(side: 1, told: .wework)], hint: kept)
+        XCTAssertEqual(r.apps, [0: .wechat, 1: .wework])
+        XCTAssertEqual(r.by, [0: "hint"])
+        XCTAssertEqual(tell([S(side: 0), S(side: 1)], hint: kept).apps, [0: .wechat, 1: .wework])
+        // told once, not said again on the next look
+        XCTAssertTrue(tell([S(side: 0, told: .wechat), S(side: 1)], known: [0: .wechat, 1: .wework], hint: kept).by.isEmpty)
+        // the windows the other way round since: the kept app is the other window's now — not taken
+        XCTAssertEqual(tell([S(side: 0, told: .wework), S(side: 1)], hint: kept).apps, [0: .wework])
+        XCTAssertEqual(tell([S(side: 0), S(side: 1, told: .wechat)], hint: kept).apps, [1: .wechat])
+        // kept as WeCom's, but a chat of WeChat's grey; kept as WeChat's, but of WeCom's: not taken by what was kept
+        XCTAssertNil(tell([S(side: 0, echo: true), S(side: 1, chat: true)], hint: kept).apps[1])
+        XCTAssertEqual(tell([S(side: 0, chat: true, blue: true), S(side: 1, echo: true)], hint: kept).apps, [0: .wework])
+        // Echo's own window is nobody's; the whole screen (side 2) has no side kept
+        XCTAssertNil(tell([S(side: 0, echo: true), S(side: 1, told: .wework)], hint: kept).apps[0])
+        XCTAssertTrue(tell([S(side: 2)], hint: [2: .wechat]).apps.isEmpty)
+    }
+
+    /// The sides kept between watches; and the quick bar: its buttons as read on the iPad, not a line that says one of
+    /// its words (a WeChat chat was WeCom's by 「客户转账」 in a sentence).
+    func testTheSidesAreKeptAndTheQuickBarIsItsButtons() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "Build213Tests.sides"))
+        store.removePersistentDomain(forName: "Build213Tests.sides")
+        XCTAssertTrue(XiaoLanPanes.savedSides(store).isEmpty)
+        XiaoLanPanes.saveSides([0: .wechat, 1: .wework], store)
+        XCTAssertEqual(XiaoLanPanes.savedSides(store), [0: .wechat, 1: .wework])
+        XiaoLanPanes.saveSides([:], store)
+        XCTAssertTrue(XiaoLanPanes.savedSides(store).isEmpty)
+        store.removePersistentDomain(forName: "Build213Tests.sides")
+
+        func rows(_ words: [String]) -> [[CandidatePicker.Piece]] {
+            [words.enumerated().map { i, w in CandidatePicker.Piece(text: w, box: CGRect(x: 0.1 + 0.2 * Double(i), y: 0.9, width: 0.15, height: 0.02)) }]
+        }
+        XCTAssertTrue(XiaoLanPanes.weworkBar(rows(["时服务总结", "山企业名片", "¥发起收款", "台客户转账"])), "11-30 15:29, as read")
+        XCTAssertTrue(XiaoLanPanes.weworkBar(rows(["：服务总结", "口企业名片"])))
+        XCTAssertTrue(XiaoLanPanes.weworkBar(rows(["企业名片 ¥发起收款 •推荐客服"])), "two of its words in one piece")
+        XCTAssertTrue(XiaoLanPanes.weworkBar(rows(["快捷回复"])))
+        XCTAssertFalse(XiaoLanPanes.weworkBar(rows(["问一下客户转账到了没有"])), "a message")
+        XCTAssertFalse(XiaoLanPanes.weworkBar(rows(["把你的企业名片发我一下", "好的"])))
+        XCTAssertFalse(XiaoLanPanes.weworkBar(rows(["你好", "在吗"])))
+    }
+
+    /// 发送前核对 · 渠道: a message for WeChat is not typed into a chat of WeCom's grey, nor one for WeCom into a chat of
+    /// WeChat's grey with no quick bar read; a grey that tells nothing holds nothing up.
+    func testAMessageIsNotTypedIntoTheOtherAppsChat() throws {
+        XCTAssertTrue(XiaoLanPanes.otherAppsChat(.wechat, grey: .wework, bar: false))
+        XCTAssertTrue(XiaoLanPanes.otherAppsChat(.wework, grey: .wechat, bar: false))
+        XCTAssertFalse(XiaoLanPanes.otherAppsChat(.wework, grey: .wechat, bar: true), "its quick bar read: WeCom's")
+        XCTAssertFalse(XiaoLanPanes.otherAppsChat(.wechat, grey: .wechat, bar: false))
+        XCTAssertFalse(XiaoLanPanes.otherAppsChat(.wework, grey: .wework, bar: false))
+        XCTAssertFalse(XiaoLanPanes.otherAppsChat(.wechat, grey: nil, bar: false))
+        XCTAssertFalse(XiaoLanPanes.otherAppsChat(.wework, grey: nil, bar: false))
+        // the iPad's two chats, 15:36
+        let frame = try Data(contentsOf: fixture("echo212-quotebar-both"))
+        let left = try XCTUnwrap(XiaoLanPanes.crop(frame, CGRect(x: 0, y: 0, width: 0.487, height: 0.881)))
+        let right = try XCTUnwrap(XiaoLanPanes.crop(frame, CGRect(x: 0.5, y: 0, width: 0.5, height: 0.876)))
+        XCTAssertEqual(XiaoLanPanes.chatGrey(try XCTUnwrap(WatchOCR.Pixels(left))), .wechat)
+        XCTAssertEqual(XiaoLanPanes.chatGrey(try XCTUnwrap(WatchOCR.Pixels(right))), .wework)
+        XCTAssertNil(XiaoLanPanes.chatGrey(try XCTUnwrap(WatchOCR.Pixels(try Data(contentsOf: fixture("echo212-album-wechat"))))))
+        // a line that is just 「企业名片」 in WeChat's chat is no quick bar; in WeCom's window it is its bar
+        let button = [[CandidatePicker.Piece(text: "企业名片", box: CGRect(x: 0.3, y: 0.5, width: 0.2, height: 0.02))]]
+        XCTAssertTrue(XiaoLanPanes.weworkBar(button))
+        XCTAssertFalse(XiaoLanPanes.weworkBar(button, crop: left))
+        XCTAssertTrue(XiaoLanPanes.weworkBar(button, crop: right))
+        XCTAssertNil(XiaoLanPanes.toldApp(button, crop: left))
+        XCTAssertEqual(XiaoLanPanes.toldApp(button, crop: right), .wework)
+    }
+
+    /// A chat's last line that says a tab's word is no tab bar (16:26: 「请到工作台看一下审批」 made WeChat's chat WeCom's
+    /// list); the tab bars as read are.
+    func testAChatsLastLineIsNoTabBar() {
+        func rows(_ title: String, _ foot: [String]) -> [[CandidatePicker.Piece]] {
+            [[CandidatePicker.Piece(text: title, box: CGRect(x: 0.4, y: 0.05, width: 0.2, height: 0.02))],
+             foot.enumerated().map { i, w in CandidatePicker.Piece(text: w, box: CGRect(x: 0.05 + 0.2 * Double(i), y: 0.88, width: 0.18, height: 0.02)) }]
+        }
+        XCTAssertEqual(XiaoLanPanes.app(rows("消息", ["消息", "邮件", "文档", "工作台", "通讯录"])), .wework)
+        XCTAssertEqual(XiaoLanPanes.app(rows("", ["消息 12", "邮件", "文档", "口工作台"])), .wework, "a count, a stray character")
+        XCTAssertEqual(XiaoLanPanes.app(rows("", ["邮件 文档"])), .wework, "two labels read as one piece")
+        XCTAssertEqual(XiaoLanPanes.app(rows("微信", ["微信", "通讯录", "发现", "我"])), .wechat)
+        XCTAssertEqual(XiaoLanPanes.app(rows("", ["微信 通讯录 发现 我"])), .wechat)
+        for line in ["栏1726请到工作台看一下审批", "把邮件里的文档发我一下", "通讯录里发现一个人", "工作台打不开了"] {
+            let chat = rows("蓝海乐", [line])
+            XCTAssertNil(XiaoLanPanes.app(chat), line)
+            XCTAssertEqual(XiaoLanPanes.view(chat), .chat("蓝海乐"), line)
+            XCTAssertFalse(XiaoLanPanes.tabPiece(line), line)
+        }
+        XCTAssertTrue(XiaoLanPanes.tabPiece("工作台"))
+        XCTAssertTrue(XiaoLanPanes.tabPiece("发现 99+"))
+        XCTAssertFalse(XiaoLanPanes.tabPiece("你好"))
+    }
+
+    /// The ＋ menu over a full list is closed by a click on the search box's left end, under the title bar (a click on
+    /// the title bar never closed it: 50 of 50 on the iPad).
+    func testThePlusMenuIsClosedByTheSearchBoxsLeftEnd() {
+        func piece(_ t: String, _ x: Double, _ y: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.05, y: y - 0.01, width: 0.1, height: 0.02))
+        }
+        let read = XiaoLanPanes.menuCloseAt([[piece("微信", 0.5, 0.06)], [piece("Q搜索", 0.5, 0.113)], [piece("发起群聊", 0.8, 0.12)]])
+        XCTAssertEqual(Double(read.x), 0.205, accuracy: 0.001)
+        XCTAssertEqual(Double(read.y), 0.113, accuracy: 0.001)
+        let unread = XiaoLanPanes.menuCloseAt([[piece("微信", 0.5, 0.06)]])
+        XCTAssertEqual(Double(unread.y), 0.110, accuracy: 0.001)
+        XCTAssertGreaterThan(Double(unread.y), XiaoLanPanes.topBand, "an ordinary click, under the title bar")
+        XCTAssertLessThan(Double(read.x), 0.4, "clear of the menu's rows")
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))
