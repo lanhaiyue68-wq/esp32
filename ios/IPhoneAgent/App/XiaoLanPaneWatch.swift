@@ -115,6 +115,15 @@ extension AppModel {
             let allowed = await self.notifier.ensurePermission()
             DebugLog.write("watch: notifications \(allowed)" + (allowed == "allowed" ? "" : ": the owner will not see the watch's notices"))
         }
+        // 214 (Echo 213 on the iPad, 12-01 00:05: installed over 212, iOS asked for the photo library again at the
+        // first picture's order — no one by the iPad, the watch stood still under the question for five minutes, both
+        // apps unread, the order timed out): never answered and Echo in front, it is asked now, when the one who started
+        // the watch is there, and nothing is clicked until it is answered (a click under it could answer it).
+        if XiaoLanMedia.photosNeverAsked, UIApplication.shared.applicationState == .active {
+            DebugLog.write("watch: iOS asks for the photo library first; the watch goes on when it is answered")
+            let photos = await XiaoLanMedia.photosAllowed()
+            DebugLog.write("watch: adding to the photo library " + (photos ? "allowed" : "NOT allowed: a picture's or a video's order will fail (设置 › 小藍 › 照片)"))
+        }
         while watching && !Task.isCancelled {
             // 199 (the kernel's 「设备占用 排队等候」「令牌持锁」; Echo 198 11-28 17:58: a tap by hand on the list as the watch
             // opened the same row — its own click then landed in the opened chat, on a picture): while a hand drives the

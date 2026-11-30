@@ -86,9 +86,20 @@ enum XiaoLanMedia {
          "video/mp4": "mp4", "video/quicktime": "mov", "application/pdf": "pdf"][mime.lowercased()]
     }
 
-    static func saveToPhotos(_ file: URL, mime: String) async throws {
+    /// 214 (Echo 213 on the iPad, 12-01 00:05: installed over 212, iOS asked 「允许“Echo”将照片和视频添加到照片图库？」
+    /// again at the first picture's order, no one by the iPad — the watch stood still under it for five minutes, both
+    /// apps unread, the order timed out): iOS's leave to add to the photo library, asked for when never answered; true
+    /// when a picture can be saved. The watch asks as it starts, when the one who started it is there.
+    /// iOS has never asked (a first install, or one installed over another: 213 over 212 asked again).
+    static var photosNeverAsked: Bool { PHPhotoLibrary.authorizationStatus(for: .addOnly) == .notDetermined }
+
+    static func photosAllowed() async -> Bool {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else {
+        return status == .authorized || status == .limited
+    }
+
+    static func saveToPhotos(_ file: URL, mime: String) async throws {
+        guard await photosAllowed() else {
             throw Failure(reason: "小藍没有存入相册的权限（设置 › 小藍 › 照片 › 仅添加照片）")
         }
         let video = mime.hasPrefix("video") || ["mp4", "mov", "m4v"].contains(file.pathExtension.lowercased())
