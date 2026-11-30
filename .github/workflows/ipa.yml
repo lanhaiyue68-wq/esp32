@@ -133,8 +133,10 @@ jobs:
               CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log
           }
           run_tests || status=$?
-          if [ "$status" != 0 ] && grep -q "simulator runtime is not available" test.log; then
-            echo "---- the simulator runtime was not there; waiting a minute and trying once more"
+          # 211, 11-30: 「Launching IPhoneAgentTests Finished with error: Invalid device state」 — the simulator not ready,
+          # no test ran, the job failed and was started again by hand: that too is waited for once.
+          if [ "$status" != 0 ] && grep -qE "simulator runtime is not available|Invalid device state" test.log; then
+            echo "---- the simulator was not ready; waiting a minute and trying once more"
             sleep 60; xcrun simctl list runtimes || true
             status=0
             run_tests || status=$?
