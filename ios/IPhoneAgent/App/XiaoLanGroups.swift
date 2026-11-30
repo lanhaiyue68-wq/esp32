@@ -560,6 +560,22 @@ import UIKit
         return d
     }
 
+    /// 211: the window's lowest time label, what it stands for (XiaoLanBatch.pick's `stale` when two hours or more back).
+    /// 212 (Echo 211 11-30 08:12–08:16, WeChat: the owner's video's length 「0:05」, white on its thumbnail at 0.40 of the
+    /// window, read as a time label — 00:05, 487 min back — so the video, an article, a voice note and two quotes sent
+    /// while the chat was open were taken for older lines, 「none new」): a label is centred (±0.06) and printed on the
+    /// chat's own grey (measured 237 beside WeChat's 「01:57」 and 「07:29」), looked at just left of it.
+    static func lowestTimeLabel(_ rows: [[Piece]], _ px: WatchOCR.Pixels?, now: Date = Date()) -> Date? {
+        rows.joined().compactMap { p -> (Double, Date)? in
+            guard abs(Double(p.box.midX) - 0.5) <= 0.06, let d = chatTime(p.text, now: now) else { return nil }
+            if let px {
+                let (r, g, b) = px.rgb(max(0, Double(p.box.minX) - 0.015), Double(p.box.midY))
+                guard max(r, g, b) - min(r, g, b) <= 12, (220...250).contains((r * 3 + g * 6 + b) / 10) else { return nil }
+            }
+            return (Double(p.box.midY), d)
+        }.max { $0.0 < $1.0 }?.1
+    }
+
     /// When a chat's time line stands for: 「01:20」 today, 「昨天12:10」, 「星期一 10:08」, 「11月20日 10:08」,
     /// 「2025年6月25日 10:08」, with 上午 / 下午 / 晚上 … for a 12-hour clock; nil for anything else.
     static func chatTime(_ label: String, now: Date = Date()) -> Date? {

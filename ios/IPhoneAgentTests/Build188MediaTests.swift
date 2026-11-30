@@ -368,6 +368,25 @@ import UIKit
         XCTAssertEqual(XiaoLanPanes.windows(page).count, 2)  // not one window: no "a window is gone", the watch goes on
     }
 
+    /// 212 (Echo 211 11-30 08:12): a video's length over its thumbnail is no time label — off the middle, or on no chat grey
+    func testAVideosLengthIsNoTimeLabel() throws {
+        let now = Date()
+        let label = piece("昨天 22:13", 0.5, 0.2, w: 0.12), length = piece("0:05", 0.40, 0.6, w: 0.04)
+        XCTAssertEqual(XiaoLanGroups.lowestTimeLabel([[label], [length]], nil, now: now), XiaoLanGroups.chatTime("昨天 22:13", now: now))
+        XCTAssertNil(XiaoLanGroups.lowestTimeLabel([[length]], nil, now: now), "0.40 across: no label")
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let chat = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 960), format: format).jpegData(withCompressionQuality: 0.95) { r in
+            let c = r.cgContext
+            c.setFillColor(red: 237 / 255, green: 237 / 255, blue: 237 / 255, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 480, height: 960))
+            c.setFillColor(red: 0.15, green: 0.12, blue: 0.1, alpha: 1); c.fill(CGRect(x: 144, y: 480, width: 192, height: 192))
+        }
+        let px = try XCTUnwrap(WatchOCR.Pixels(chat))
+        let centred = piece("0:05", 0.5, 0.65, w: 0.04)  // a wide thumbnail's length, its middle at 0.5, on the picture
+        XCTAssertEqual(XiaoLanGroups.lowestTimeLabel([[piece("1:56", 0.5, 0.3, w: 0.06)], [centred]], px, now: now),
+                       XiaoLanGroups.chatTime("1:56", now: now), "the label on the grey; the length on the picture is none")
+    }
+
     /// 212 (Echo 211 11-30 07:31): WeChat's album over the left window — columns of the same blue picture, the dark lines
     /// between them sharp as far down as the windows' own edges (each 0.96, as theirs with a band of wallpaper across) —
     /// the first equal pair, a cell line, was taken for the gap; the gap found before the album opened is kept.

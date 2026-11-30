@@ -1442,13 +1442,11 @@ extension AppModel {
         }
         // 211: the window's lowest time label (centred grey 「昨天 22:13」, 「1:56」) two hours or more back — the chat
         // scrolled up to older lines (XiaoLanBatch.pick's `stale`)
-        let lowestLabel = look.rows.joined().compactMap { p -> (Double, Date)? in
-            guard (0.3...0.7).contains(Double(p.box.midX)), let d = XiaoLanGroups.chatTime(p.text) else { return nil }
-            return (Double(p.box.midY), d)
-        }.max { $0.0 < $1.0 }
-        let stale = lowestLabel.map { Date().timeIntervalSince($0.1) >= 2 * 3600 } ?? false
+        // 212: only a centred label on the chat's grey (a video's 「0:05」 over its thumbnail was taken for 00:05)
+        let lowestLabel = XiaoLanGroups.lowestTimeLabel(look.rows, WatchOCR.Pixels(look.crop))
+        let stale = lowestLabel.map { Date().timeIntervalSince($0) >= 2 * 3600 } ?? false
         if stale, let l = lowestLabel {
-            DebugLog.write("watch: \(app.rawValue): \(name): its lowest time label is \(Int(Date().timeIntervalSince(l.1) / 60)) min back (scrolled up?)")
+            DebugLog.write("watch: \(app.rawValue): \(name): its lowest time label is \(Int(Date().timeIntervalSince(l) / 60)) min back (scrolled up?)")
         }
         let pick = XiaoLanBatch.pick(lines, history: before, opened: opened, firstSinceLaunch: firstSinceLaunch,
                                      seen: state.seen[key] ?? [], isEcho: { XiaoLanMediaFind.isEcho($0.text, of: echoList) },
