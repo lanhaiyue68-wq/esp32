@@ -281,6 +281,31 @@ import UIKit
         return nil
     }
 
+    /// 213 (Echo 212 on the iPad, 11-30 16:33–16:36, the owner away: both windows left on 通讯录 — a hand's, or a search
+    /// run from there — stayed there for good, 「a window shows 通讯录, no chat of WeChat or WeCom; left alone」, WeCom's
+    /// taken for its chat list with its contacts for rows; nothing new would ever be seen): a window on another tab of
+    /// its bar — the bar read (two of its pieces, its first tab's label among them at the left), the title no chat
+    /// list's, and the first tab not in its app's colour (measured that day: WeChat's chosen first tab 56 green points,
+    /// WeCom's 34 blue, either on 通讯录 none). Where to click to go back: the first tab (window fractions); nil
+    /// otherwise.
+    static func otherTab(_ rows: [[Piece]], _ px: WatchOCR.Pixels) -> CGPoint? {
+        guard let app = app(rows), listApp(WatchOCR.titled(titleLine(rows)).name) == nil else { return nil }
+        let pieces = rows.joined().filter { Double($0.box.midY) > 0.85 && tabPiece($0.text) }
+        let firsts = app == .wechat ? ["微信", "徽信"] : ["消息"]
+        guard pieces.count >= 2,
+              let label = pieces.first(where: { p in Double(p.box.midX) < 0.3 && firsts.contains { p.text.contains($0) } }) else { return nil }
+        let upto = app == .wechat ? 0.23 : 0.18
+        var hits = 0
+        for fy in stride(from: 0.90, through: 0.995, by: 0.005) {
+            for fx in stride(from: 0.02, through: upto, by: 0.005) {
+                let (r, g, b) = px.rgb(fx, fy)
+                if (g > 150 && r < 90 && b < 150 && g - r > 80) || (b > 190 && r < 110 && b - r > 100 && g < 190) { hits += 1 }
+            }
+        }
+        guard hits <= 3 else { return nil }
+        return CGPoint(x: Double(label.box.midX), y: Double(label.box.midY) - 0.014)
+    }
+
     /// 181: the app whose chat list carries this title (WeChat's 微信, WeCom's 消息).
     static func listApp(_ title: String) -> XiaoLanOrders.App? {
         switch title {

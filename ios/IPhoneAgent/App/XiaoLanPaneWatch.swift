@@ -56,6 +56,8 @@ struct PaneWatchState {
     var systemOpen: Set<Int> = []
     /// 204: since when each side has shown a page with no title (no list, chat or search), and its backs tried for it.
     var titleless: [Int: Double] = [:], titlelessBacks: [Int: (n: Int, at: Double)] = [:]
+    /// 213: when each side's first tab was last clicked to bring it back from another tab of its bar.
+    var tabBack: [Int: Double] = [:]
     /// 188: voice notes, videos, pictures, files and links read and not reported yet: opened, looked at and reported
     /// right after the read (XiaoLanMediaRead), the other window waiting meanwhile.
     var media: [MediaJob] = []
@@ -881,6 +883,17 @@ extension AppModel {
         if let app = XiaoLanPanes.app(look.rows) { state.apps[look.side] = app }
         if look.view == .list { (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil) }  // 204; 205: a list ends it
         if XiaoLanPanes.plusMenu(look.rows) { await paneCloseMenu(look); return }  // 183
+        // 213: a window left on another tab of its bar (通讯录, 工作台, 发现, 我): its first tab clicked, 5 s apart at most;
+        // its rows there are no chats and are not looked at
+        if look.view == .list, let px = WatchOCR.Pixels(look.crop), let first = XiaoLanPanes.otherTab(look.rows, px) {
+            let t = now()
+            if t - (state.tabBack[look.side] ?? -Double.infinity) >= 5 {
+                state.tabBack[look.side] = t
+                DebugLog.write("watch: side \(look.side) is on another tab of its bar (「\(XiaoLanPanes.titleLine(look.rows))」); its first tab clicked")
+                _ = await paneTap(first, in: look.rect, wide: 0.04, tall: 0.012)
+            }
+            return
+        }
         switch look.view {
         case .list:
             state.quietSince[look.side] = nil
@@ -1943,6 +1956,18 @@ extension AppModel {
                 look = back
             }
             guard look.view == .list else { return (false, "\(appName)没有回到会话列表", nil) }
+            // 213 (212, 11-30 16:31: WeCom on 通讯录 as an order came — 「蓝海乐 is not in view on the list; searching for
+            // it」, the contacts' own search, four 蓝海乐 in its results): on another tab of its bar, the first tab first
+            if let px = WatchOCR.Pixels(look.crop), let first = XiaoLanPanes.otherTab(look.rows, px) {
+                DebugLog.write("watch: \(app.rawValue): on another tab of its bar (「\(XiaoLanPanes.titleLine(look.rows))」) as a message comes; its first tab clicked")
+                _ = await paneTap(first, in: look.rect, wide: 0.04, tall: 0.012)
+                guard let list = await paneLook(look.side, after: now(), tries: 6, until: { l in
+                    l.view == .list && (WatchOCR.Pixels(l.crop).map { XiaoLanPanes.otherTab(l.rows, $0) == nil } ?? false)
+                }), list.view == .list, let lpx = WatchOCR.Pixels(list.crop), XiaoLanPanes.otherTab(list.rows, lpx) == nil else {
+                    return (false, "\(appName)停在别的分页（通讯录／工作台…），没有切回会话列表", nil)
+                }
+                look = list
+            }
             shownBefore = XiaoLanPanes.previewText(look.rows, of: chat).map { XiaoLanSelf.previewShowsSent($0, text) }
             var target = XiaoLanPanes.entries(look.rows).first { WatchChatOpen.sameChat(chat, listName: $0.name) }
                 .map { CGPoint(x: 0.5, y: $0.box.midY) }

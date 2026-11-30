@@ -244,6 +244,42 @@ import UIKit
         XCTAssertFalse(XiaoLanPanes.plusMenu([[piece("扫一扫", 0.8, 0.7)], [piece("收付款", 0.8, 0.8)]]), "low in the window")
     }
 
+    /// Both windows left on 通讯录 (the iPad, 16:37; all between the title bars and the tab bars painted out), their
+    /// bars as read there: each is on another tab of its bar, and its first tab is where to click. On their chat lists
+    /// (16:20) neither is — by the title, and, the title not read, by the first tab's colour.
+    func testAWindowLeftOnAnotherTabGoesBackToItsFirst() throws {
+        func piece(_ t: String, _ x: Double, _ y: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.04, y: y - 0.008, width: 0.08, height: 0.016))
+        }
+        func pixels(_ name: String, _ r: CGRect) throws -> WatchOCR.Pixels {
+            try XCTUnwrap(WatchOCR.Pixels(try XCTUnwrap(XiaoLanPanes.crop(try Data(contentsOf: fixture(name)), r))))
+        }
+        let left = CGRect(x: 0, y: 0, width: 0.487, height: 0.881), right = CGRect(x: 0.5, y: 0, width: 0.5, height: 0.878)
+        func wechat(_ title: String) -> [[CandidatePicker.Piece]] {
+            [[piece(title, 0.49, 0.057)], [piece("微信", 0.125, 0.981), piece("通讯录", 0.376, 0.981), piece("发现", 0.626, 0.981), piece("我", 0.877, 0.981)]]
+        }
+        func wecom(_ title: String) -> [[CandidatePicker.Piece]] {
+            [[piece(title, 0.5, 0.057)], [piece("消息", 0.10, 0.98), piece("邮件", 0.30, 0.98), piece("文档", 0.50, 0.98),
+                                          piece("工作台", 0.70, 0.98), piece("通讯录", 0.90, 0.98)]]
+        }
+        let spot = try XCTUnwrap(XiaoLanPanes.otherTab(wechat("通讯录"), try pixels("echo212-tabs-contacts", left)), "WeChat on 通讯录")
+        XCTAssertEqual(Double(spot.x), 0.125, accuracy: 0.001, "its first tab, 微信")
+        XCTAssertEqual(Double(spot.y), 0.967, accuracy: 0.001)
+        let spot2 = try XCTUnwrap(XiaoLanPanes.otherTab(wecom("青石信息咨询"), try pixels("echo212-tabs-contacts", right)), "WeCom on 通讯录")
+        XCTAssertEqual(Double(spot2.x), 0.10, accuracy: 0.001, "its first tab, 消息")
+        // 我 has no title at all
+        XCTAssertNotNil(XiaoLanPanes.otherTab(wechat(""), try pixels("echo212-tabs-contacts", left)))
+        // on their chat lists: the title says so; the title not read (or read as something else), the first tab's colour does
+        XCTAssertNil(XiaoLanPanes.otherTab(wechat("微信"), try pixels("echo212-tabs-lists", left)))
+        XCTAssertNil(XiaoLanPanes.otherTab(wecom("消息"), try pixels("echo212-tabs-lists", right)))
+        XCTAssertNil(XiaoLanPanes.otherTab(wechat(""), try pixels("echo212-tabs-lists", left)), "56 green points in its first tab")
+        XCTAssertNil(XiaoLanPanes.otherTab(wecom("青石信息咨询"), try pixels("echo212-tabs-lists", right)), "34 blue points in its first tab")
+        // a chat (no tab bar read), and a bar whose first label is not read: nothing to click
+        XCTAssertNil(XiaoLanPanes.otherTab([[piece("蓝海乐", 0.5, 0.057)], [piece("你好", 0.3, 0.9)]], try pixels("echo212-tabs-contacts", left)))
+        XCTAssertNil(XiaoLanPanes.otherTab([[piece("通讯录", 0.49, 0.057)], [piece("通讯录", 0.376, 0.981), piece("发现", 0.626, 0.981)]],
+                                           try pixels("echo212-tabs-contacts", left)))
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))
