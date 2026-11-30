@@ -364,6 +364,26 @@ import UIKit
         XCTAssertTrue(noNumber.orders.isEmpty)
     }
 
+    /// The album as it was at 18:37 (WeChat's window: a part of a row at its top, eight whole rows, the newest picture —
+    /// the blue test picture, twenty-six copies of it on the window — the second cell of the last row). At 18:25 212
+    /// took cell 28 for it, clicked its ring twice, 「the window did not show what should follow」, and nothing was sent
+    /// (「相册里没选上刚存的那张」). The last of the cells like the saved picture is that second cell; the two empty
+    /// cells after it are none.
+    func testTheNewestOfManyCopiesIsTheLastCellLikeIt() async throws {
+        let saved = await XiaoLanMedia.photoLook(try fixture("echo212-picture"), video: false)
+        let want = try XCTUnwrap(saved)
+        let px = try XCTUnwrap(WatchOCR.Pixels(try Data(contentsOf: fixture("echo212-album-full"))))
+        let header = 0.0626
+        let rows = try XCTUnwrap(XiaoLanMediaFind.albumRows(px, header: header), "no grid told")
+        XCTAssertEqual(rows.tops.count, 8, "\(rows.tops)")
+        let cells = XiaoLanMediaFind.albumCells(px, header: header)
+        let looks = cells.map { XiaoLanMediaFind.squareLook(px, in: $0) }
+        let gaps = looks.map { Int(XiaoLanMediaFind.lookGap($0, want)) }
+        let near = cells.indices.filter { XiaoLanMediaFind.lookGap(looks[$0], want) <= XiaoLanMediaFind.lookSame && !XiaoLanMediaFind.emptyCell(looks[$0]) }
+        XCTAssertEqual(near.last, 29, "row 8, the second cell: gaps \(gaps)")
+        XCTAssertFalse(near.contains(30) || near.contains(31), "the empty cells after it: gaps \(gaps)")
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))
