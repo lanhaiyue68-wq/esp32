@@ -347,6 +347,23 @@ import UIKit
         XCTAssertTrue(ok2)
     }
 
+    /// An order whose type is written as a string is that order (the iPad, 18:22: 「"type": "203"」 was dropped without
+    /// a word, its sender left waiting); a type that is no number is no order, as before.
+    func testAnOrdersTypeWrittenAsAStringIsRead() {
+        let asString = ChatToolLink.incoming(#"{"socketType":2,"messageId":"m1","list":[{"type":"203","titleList":["蓝海乐"],"receivedContent":"你好"}]}"#,
+                                             app: .wework)
+        XCTAssertEqual(asString.orders.count, 1)
+        guard case .send(let command)? = asString.orders.first else { return XCTFail("\(asString.orders)") }
+        XCTAssertEqual(command.chat, "蓝海乐")
+        XCTAssertEqual(command.text, "你好")
+        XCTAssertEqual(command.type, 203)
+        let asNumber = ChatToolLink.incoming(#"{"socketType":2,"messageId":"m1","list":[{"type":203,"titleList":["蓝海乐"],"receivedContent":"你好"}]}"#,
+                                             app: .wework)
+        XCTAssertEqual(asNumber.orders.count, 1)
+        let noNumber = ChatToolLink.incoming(#"{"socketType":2,"messageId":"m2","list":[{"type":"abc","titleList":["蓝海乐"]}]}"#, app: .wework)
+        XCTAssertTrue(noNumber.orders.isEmpty)
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))

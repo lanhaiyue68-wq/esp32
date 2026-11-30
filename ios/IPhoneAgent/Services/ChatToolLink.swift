@@ -384,7 +384,10 @@ import Foundation
         let list = obj["list"] as? [[String: Any]] ?? []
         var orders: [Order] = []
         for (index, item) in list.enumerated() {
-            let type = item["type"] as? Int ?? 0, raw = json(item) ?? ""
+            // 213 (11-30 18:22, the owner away: an order with "type": "203" — a string — was dropped without a word,
+            // its sender left waiting): a number written as a string is that number
+            let type = item["type"] as? Int ?? (item["type"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 0
+            let raw = json(item) ?? ""
             let f = XiaoLanOrders.Fields(item)
             switch type {
             case _ where notOrders.contains(type): continue
