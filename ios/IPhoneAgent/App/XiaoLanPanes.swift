@@ -375,6 +375,15 @@ import UIKit
         }.map { CGPoint(x: 0.055, y: $0.box.midY) }
     }
 
+    /// 213 (Echo 212 11-30 15:41): WeCom's side drawer over its list — the owner's name, 「我的名片」, the enterprises to
+    /// switch between, 「高级功能」, 「创建/加入企业」, 「设置」 (read on the iPad: 「我的名片」 at 0.157, 「创建/加入企业」 by its
+    /// foot): 「我的名片」 with either of the foot's two.
+    static func weworkDrawer(_ rows: [[Piece]]) -> Bool {
+        let t = rows.joined().map { $0.text.filter { !$0.isWhitespace } }
+        guard t.contains(where: { $0.contains("我的名片") }) else { return false }
+        return t.contains { $0.contains("高级功能") || $0.contains("高級功能") || $0.contains("加入企业") || $0.contains("加入企業") }
+    }
+
     /// 182 (user 11-26: "點聊天空白處收鍵盤"; Esc did not put 小藍's keyboard down, and it covered the other window's
     /// tab bar): a spot of bare chat background above the input bar, clear across the middle (no bubble, no time line;
     /// avatars stay outside 0.15–0.85), lowest first. Nil when there is none.

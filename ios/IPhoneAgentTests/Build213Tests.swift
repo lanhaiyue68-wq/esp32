@@ -42,6 +42,20 @@ import UIKit
         XCTAssertFalse(wecom.old.contains { $0 > 26 }, "212's 28 cells end with the seventh row")
     }
 
+    /// WeCom's side drawer as it read on the iPad (15:41): told by 「我的名片」 with its foot's 「高级功能」 or 「创建/加入
+    /// 企业」; its list, a chat, or 「我的名片」 alone are not it.
+    func testWeComsSideDrawerIsTold() {
+        func rows(_ words: [String]) -> [[CandidatePicker.Piece]] {
+            words.enumerated().map { i, w in [CandidatePicker.Piece(text: w, box: CGRect(x: 0.2, y: 0.05 + 0.08 * Double(i), width: 0.3, height: 0.02))] }
+        }
+        XCTAssertTrue(XiaoLanPanes.weworkDrawer(rows(["蓝海乐＞", "智能助理", "青石信息咨询♥", "我的名片", "兰海乐文化传媒", "青石信息咨询",
+                                                      "V高级功能", "0D创建/加入企业", "识设置"])))
+        XCTAssertTrue(XiaoLanPanes.weworkDrawer(rows(["我的名片", "0D创建/加入企业"])), "its 高级功能 not read")
+        XCTAssertFalse(XiaoLanPanes.weworkDrawer(rows(["消息", "搜索", "蓝海乐＠微信", "企微测试群", "消息", "邮件", "文档", "工作台", "通讯录"])))
+        XCTAssertFalse(XiaoLanPanes.weworkDrawer(rows(["蓝海乐", "＠微信", "我的名片", "服务总结", "企业名片", "发起收款"])), "a chat that says 我的名片")
+        XCTAssertFalse(XiaoLanPanes.weworkDrawer(rows(["设置", "高级功能"])), "no 我的名片")
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))

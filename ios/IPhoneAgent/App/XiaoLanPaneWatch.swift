@@ -622,9 +622,28 @@ extension AppModel {
             let told = XiaoLanPanes.toldApp(l.rows, crop: l.crop)
             if told == app || (told == nil && app == .wechat && l.view != .list && !XiaoLanPanes.weworkBar(l.rows)) { return l }
         }
-        let looks = await paneLooks(reuse: true)
+        var looks = await paneLooks(reuse: true)
+        // 213: WeCom's side drawer over its list as an order comes: closed first, the windows looked at again
+        if app == .wework, let drawer = looks.first(where: { XiaoLanPanes.weworkDrawer($0.rows) }), await paneCloseDrawer(drawer) {
+            looks = await paneLooks(after: now())
+        }
         paneTell(looks, &state)
         return looks.first { state.apps[$0.side] == app }
+    }
+
+    /// 213: WeCom's side drawer (`XiaoLanPanes.weworkDrawer`) closed by a click on the strip of its list left showing
+    /// beside it — the window's last tenth; the window measured only as far as the drawer's edge (11-30: 0.500–0.941
+    /// of the screen), the strip is just past it. Its own rows are never clicked: they switch the enterprise. True:
+    /// it was the drawer and the click went.
+    func paneCloseDrawer(_ look: PaneLook) async -> Bool {
+        guard XiaoLanPanes.weworkDrawer(look.rows) else { return false }
+        let r = look.rect
+        // the window whole (half the screen, or what the gap leaves it): the strip inside its picture; cut at the drawer: past it
+        let whole = Double(r.width) >= 0.47
+        let x = whole ? Double(r.minX) + 0.955 * Double(r.width) : min(Double(r.maxX) + 0.03, 0.985)
+        let spot = CGPoint(x: x, y: 0.45 * Double(r.height))
+        DebugLog.write(String(format: "watch: WeCom's side drawer is open; closed by a click beside it at (%.3f, %.3f)", Double(spot.x), Double(spot.y)))
+        return await paneSeenTap(spot, half: (0.012, 0.03))
     }
 
     /// 181: how many windows the screen shows (after `since`, and the animation of a window going away); -1 unknown.
@@ -960,6 +979,11 @@ extension AppModel {
                 _ = await smallKeyboard(up: false, within: 1.0)
                 return
             }
+            // 213 (Echo 212 11-30 15:41, the owner away: WeCom's side drawer open — its ≡ sits at the list's top left, where
+            // a chat's back arrow is; a back clicked on the list opens it — 「a window shows 蓝海乐＞, no chat of WeChat or
+            // WeCom; left alone」 for good, WeCom unwatched, an order 「屏幕上没有企业微信的窗口」; an arrow's click there
+            // opens the owner's profile): closed by a click on the strip of the list beside it, never inside it
+            if await paneCloseDrawer(look) { return }
             guard let px = WatchOCR.Pixels(look.crop), XiaoLanPanes.chatBackground(px) || XiaoLanPanes.weworkBar(look.rows) else {
                 if state.notChat[look.side] != title {
                     state.notChat[look.side] = title
