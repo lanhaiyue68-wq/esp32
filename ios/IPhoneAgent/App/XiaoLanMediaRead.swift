@@ -213,6 +213,9 @@ extension AppModel {
                 _ = await paneTap(cancel, in: l.rect, wide: 0.04, tall: 0.012)
                 continue
             }
+            // 212 (Echo 211 11-30 08:15, WeCom: a PDF closed by 关闭, the chat back on the window 2 s on — and backed out of
+            // to the list, the picture after it 「not on the window」): what the window was taken for, said before the back
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): back from \(l.view), title 「\(XiaoLanPanes.titleLine(l.rows))」")
             guard await paneBackClick(l, job.app.rawValue) else {
                 DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the back arrow not clicked on its page (N57)")
                 return false
