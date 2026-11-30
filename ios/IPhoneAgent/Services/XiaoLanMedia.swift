@@ -37,6 +37,10 @@ enum XiaoLanMedia {
             let (temp, response) = try await URLSession.shared.download(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { throw Failure(reason: "下载返回 \(code)：\(s)") }
+            // 213 (Echo 212 11-30 15:05: a file of 0 bytes — WeChat sends none such; the picker was gone through for
+            // 58 s and 「结果不明」 told): an empty download is told at once
+            let size = ((try? FileManager.default.attributesOfItem(atPath: temp.path))?[.size] as? NSNumber)?.intValue ?? -1
+            guard size != 0 else { throw Failure(reason: "下载下来的文件是空的（0 字节）：\(s)") }
             let mime = response.mimeType ?? ""
             var name = i < names.count ? names[i] : url.lastPathComponent
             if name.isEmpty || name == "/" { name = "file\(i)" }
