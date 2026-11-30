@@ -547,9 +547,15 @@ import UIKit
     /// 183 (Echo 182 overnight, 11-26: a second 取消 after a search, clicked unseen, hit WeChat's ＋ on the list behind
     /// it, and its menu stayed open for three minutes): the ＋ menu, by two of its rows.
     static let plusMenuWords = ["发起群聊", "發起群聊", "添加朋友", "加好友", "扫一扫", "掃一掃", "收付款", "加入企业", "添加客户"]
+    /// 213 (the owner away, 11-30; the same fault as the quick bar's and the tab bar's that day): two of its words
+    /// anywhere in a window were the menu — a chat with 「你扫一扫添加朋友就行」 in it was a window with its ＋ menu
+    /// open, clicked to close it every 2 s and never read. The menu's rows are its words and an icon's misread at most
+    /// (「•发起群聊」, 「2+添加朋友」, 「日扫一扫」), in the window's right part under its title bar (on the iPad
+    /// 11-30: 0.74–0.80 across, 0.11–0.42 down).
     static func plusMenu(_ rows: [[Piece]]) -> Bool {
-        let texts = rows.joined().map { $0.text.filter { !$0.isWhitespace } }
-        return Set(plusMenuWords.filter { w in texts.contains { $0.contains(w) } }).count >= 2
+        let texts = rows.joined().filter { Double($0.box.midX) > 0.55 && Double($0.box.midY) < 0.5 }
+            .map { $0.text.filter { !$0.isWhitespace } }
+        return Set(plusMenuWords.filter { w in texts.contains { $0.contains(w) && $0.count <= w.count + 2 } }).count >= 2
     }
     /// Where a click closes that menu and does nothing else: the title bar's bare left part (the list has no button there).
     /// 213 (Echo 212, 11-30 16:08–16:11, the owner away: WeChat's ＋ menu open over a full list — a back click meant

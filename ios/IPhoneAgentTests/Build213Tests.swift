@@ -235,6 +235,13 @@ import UIKit
         XCTAssertEqual(Double(unread.y), 0.110, accuracy: 0.001)
         XCTAssertGreaterThan(Double(unread.y), XiaoLanPanes.topBand, "an ordinary click, under the title bar")
         XCTAssertLessThan(Double(read.x), 0.4, "clear of the menu's rows")
+        // the menu as read on the iPad (WeChat's 16:11, WeCom's 16:14); a chat that says two of its words is none
+        XCTAssertTrue(XiaoLanPanes.plusMenu([[piece("微信", 0.5, 0.06)], [piece("•发起群聊", 0.8, 0.12)], [piece("2+添加朋友", 0.8, 0.18)],
+                                             [piece("扫一扫", 0.78, 0.24)], [piece("收付款", 0.78, 0.30)]]))
+        XCTAssertTrue(XiaoLanPanes.plusMenu([[piece("•发起群聊", 0.74, 0.11)], [piece("添加客户", 0.78, 0.24)], [piece("日扫一扫", 0.72, 0.36)]]))
+        XCTAssertFalse(XiaoLanPanes.plusMenu([[piece("蓝海乐", 0.5, 0.06)], [piece("你扫一扫添加朋友就行", 0.6, 0.3)]]), "one line of a chat")
+        XCTAssertFalse(XiaoLanPanes.plusMenu([[piece("扫一扫", 0.25, 0.3)], [piece("收付款", 0.25, 0.4)]]), "two short lines of theirs, at the left")
+        XCTAssertFalse(XiaoLanPanes.plusMenu([[piece("扫一扫", 0.8, 0.7)], [piece("收付款", 0.8, 0.8)]]), "low in the window")
     }
 
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
