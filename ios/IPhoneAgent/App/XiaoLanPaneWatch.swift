@@ -2059,13 +2059,27 @@ extension AppModel {
                 DebugLog.write("watch: \(app.rawValue): the ＋ panel open over \(chat); its ＋ (bar at \(String(format: "%.3f", Double(bar.y)))) clicked again to close it")
                 _ = await paneTap(CGPoint(x: app == .wework ? 0.935 : 0.925, y: bar.y), in: look.rect, wide: 0.012, tall: 0.008)
                 await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
-                if let again = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) {
+                // 213 (Echo 212 11-30 15:46 and 15:50, WeChat, a message come with the ＋ panel left open: its ＋ clicked,
+                // the panel gone for 小藍's keyboard some 2 s on — recorded — but the one look after the click still
+                // read its tiles: 「微信的＋面板没关上」, the message not sent, twice of two): looked at until the panel
+                // is gone, five times at most
+                if let again = await paneLook(look.side, after: now(), tries: 5, until: { !XiaoLanGroups.plusPanel($0.rows) }) {
                     (look, low) = (again, again.rows)
                     keys = XiaoLanPanes.keyboardTop(low)
                 }
                 if XiaoLanGroups.plusPanel(low) {
                     DebugLog.write("watch: \(app.rawValue): the ＋ panel still open over \(chat) after its ＋; nothing more clicked")
                     return (false, "\(appName)的＋面板没关上，没有点输入框", nil)
+                }
+            }
+            // 213 (Echo 212 11-30 15:48, WeChat: 小藍's keyboard put down, the window looked at 1.6 s on — the bar still on
+            // its way down — no field found, 「微信里没找到输入框」, the message not sent): not found, the window looked at
+            // once more when it is still
+            if WatchOCR.Pixels(look.crop).flatMap({ XiaoLanPanes.inputField($0, above: keys.map { $0 - 0.005 } ?? 1) }) == nil {
+                await feed.settled(quiet: 0.4, least: 0.3, most: 2.0)
+                if let again = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) {
+                    (look, low) = (again, again.rows)
+                    keys = XiaoLanPanes.keyboardTop(low)
                 }
             }
             guard let px = WatchOCR.Pixels(look.crop), var field = XiaoLanPanes.inputField(px, above: keys.map { $0 - 0.005 } ?? 1) else {
