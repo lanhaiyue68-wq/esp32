@@ -1546,8 +1546,15 @@ extension AppModel {
         // quote」; the owner: 「他回我的時候沒有引用那句話」): a line of words (four or more — a short one or a kind's tag
         // has older twins up there) looked for in the chat's older lines: dragged down three times at most, ~0.4 of the
         // window each, held (no fling), the pointer seen at each drag's start; the send takes the chat to its bottom again
+        // 213 (Echo 212 11-30 13:33–13:40, the owner's test again — ten 「1」…「10」 and a picture to WeCom; a Douyin share,
+        // a video and 「1」…「4」 to WeChat: 212 looked up the chat only for a line of four characters or more that is no
+        // kind's, so none of these was looked for — 「3」…「10」, the picture, the share and the video all answered
+        // unquoted. On the iPad 212's drag found 「引用测试原句甲乙丙丁」 one drag up and quoted it): any line is looked for
+        // up there the way it is on the window — its kind's place, its words, a lone digit by its pixels. Going up from
+        // the chat's bottom the first one found is the newest of its like; only a kind's `fromEnd`-th (not its newest)
+        // is left alone, for the ones under it may be off the window.
         let quoteHead = quote.split(separator: "\n").first.map { String($0) } ?? quote
-        if found == nil, XiaoLanMediaFind.kind(of: quoteHead) == nil, XiaoLanMediaFind.plain(quote).count >= 4 {
+        if found == nil, XiaoLanMediaFind.kind(of: quoteHead) == nil || fromEnd <= 1 {
             for drag in 1...3 {
                 let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.32), CGPoint(x: 0.5, y: 0.72))
                 let a = XiaoLanPanes.onScreen(ends.a, in: look.rect), b = XiaoLanPanes.onScreen(ends.b, in: look.rect)
@@ -1555,7 +1562,10 @@ extension AppModel {
                 await feed.settled(quiet: 0.4, least: 0.3, most: 2.0)
                 guard let up = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) else { break }
                 look = up
-                found = XiaoLanMediaFind.quoteSpot(look.rows, quote: quote, px: WatchOCR.Pixels(look.crop))
+                let upx = WatchOCR.Pixels(look.crop)
+                media = XiaoLanMediaFind.mediaQuoteSpot(look.rows, upx, quote: quote, fromEnd: fromEnd)
+                found = media ?? XiaoLanMediaFind.quoteSpot(look.rows, quote: quote, px: upx)
+                if found == nil, let upx, let d = XiaoLanMediaFind.digitSpot(upx, rows: look.rows, quote: quote) { found = d }
                 if found != nil {
                     DebugLog.write("watch: \(who): the line to quote (「\(quote.prefix(20))」) found \(drag) drag(s) up the chat")
                     break
