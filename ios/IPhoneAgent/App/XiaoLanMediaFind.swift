@@ -1643,10 +1643,14 @@ enum XiaoLanMediaFind {
                 ceiling = floor + 0.2
             }
         }
+        // 212 (Echo 211 11-30 08:37, WeChat: the message under the note, 「这里写的是什么」, read 「这里写是什么」 once the words
+        // came, and joined to them as new): a line much like one on the window before (0.75 of its pairs) is no new word
+        let knownLines = known.filter { $0.count >= 4 }
         let new = after.filter { p in
             let t = plain(p.text), y = Double(p.box.midY)
             return y > floor && y <= ceiling && !t.isEmpty && !known.contains(t) && !t.contains("转换完成")
                 && !t.contains("转文字") && voiceSeconds(p.text) == nil && t != "✓"
+                && !(t.count >= 4 && knownLines.contains { likeness(t, $0) >= 0.75 })
         }.sorted { $0.box.midY < $1.box.midY }
         return new.map(\.text).joined()
     }

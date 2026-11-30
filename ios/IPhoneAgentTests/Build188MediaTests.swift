@@ -86,6 +86,15 @@ import UIKit
         XCTAssertEqual(F.added(before: before, after: after), "你说什么？你说什么？你说什么？你说什么？")
     }
 
+    /// 212 (Echo 211 11-30 08:37): the message under the note read a character short once the words came — no new word
+    func testVoiceWordsLeaveAMisreadLineBelow() {
+        let before = [piece("5\"", 0.12, 0.566), piece("这里写的是什么", 0.18, 0.734)]
+        let after = [piece("5\"", 0.12, 0.566), piece("那我晚上必須要睡，哎，不", 0.2, 0.62), piece("對，我馬上就睡。", 0.15, 0.64),
+                     piece("这里写是什么", 0.18, 0.80)]
+        XCTAssertEqual(F.added(before: before, after: after, below: 0.2, seconds: 5), "那我晚上必須要睡，哎，不對，我馬上就睡。")
+        XCTAssertEqual(F.added(before: before, after: after, below: 0.2), "那我晚上必須要睡，哎，不對，我馬上就睡。")
+    }
+
     func testQuoteSpotAndBar() {
         let rows = [[piece("主人蓝海乐", 0.25, 0.65)], [piece("这是什么", 0.29, 0.682)], [piece("发消息或按住", 0.4, 0.92)]]
         XCTAssertEqual(F.quoteSpot(rows, quote: "这是什么")?.y ?? 0, 0.682, accuracy: 0.001)
