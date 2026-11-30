@@ -214,11 +214,15 @@ import UIKit
         XCTAssertNotNil(XiaoLanMediaFind.moreSpot(rows, from: dy))
         XCTAssertNil(XiaoLanMediaFind.moreSpot(rows, from: xhs), "Xiaohongshu's is not folded")
         XCTAssertGreaterThan(XiaoLanMediaFind.addressStart(p("最... https://v.douyin.com/", 0.5, 0.8, x: 0.1)).x, 0.25)
-        // 212 (Echo 211 11-30 08:30: two characters in fell on the address's first edge, the click on 「...」 closed the
-        // text): four characters into 「https://」, inside the address
+        // 212 (Echo 211 11-30 08:30: an address cut at 「https://」 by the line's end has no dot — no run to hostRun, and
+        // the line's middle, the edge between 「...」 and the address, was clicked: the text closed): its run from 「http」
+        // on, clicked four characters in
+        XCTAssertNil(XiaoLanMediaFind.hostRun("田#丰..https://"), "no host on this line")
+        XCTAssertEqual(XiaoLanMediaFind.schemeRun("田#丰..https://"), 5..<13)
+        XCTAssertNil(XiaoLanMediaFind.schemeRun("这哥们纯属来炫耀的"))
         let wrapped = Double(XiaoLanMediaFind.addressStart(p("田#丰..https://", 0.5, 0.5, x: 0.1)).x)
-        XCTAssertGreaterThan(wrapped, 0.1 + 0.5 * (3.65 + 2.0) / 8.05, "past where two characters in were")
-        XCTAssertLessThan(wrapped, 0.6, "on the line")
+        XCTAssertEqual(wrapped, 0.1 + 0.5 * (3.65 + 4 * 0.55) / 8.05, accuracy: 0.001, "four characters into 「https://」")
+        XCTAssertGreaterThan(wrapped, 0.35 + 0.05, "well right of the line's middle, where 211 clicked")
     }
 
     /// 191: Douyin's app-only page, the ··· menu's 「用默认浏览器打开」, Xiaohongshu's video page, a 视频号 card and player.

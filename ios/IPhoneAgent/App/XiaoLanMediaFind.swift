@@ -1448,14 +1448,27 @@ enum XiaoLanMediaFind {
 
     /// Where an address starts on its line (a full text's 「最... https://v.douyin.com/」): its 「h」's place, a little in;
     /// 192: also a wrapped address's rest at a line's start (「xhslink.cn/o/…」).
-    /// 212 (Echo 211 11-30 08:13 and 08:30, WeChat's full text of a Douyin share, its line 「田# 丰... https://」: aimed
-    /// two characters in by `characterX`'s widths — which take 「t」 「:」 「/」 for 0.55 of a character and know no space
-    /// the reader dropped — the click fell on the address's very first edge: seen 0.150 across it opened the page, seen
-    /// 0.144 it hit the 「...」 before the 「h」, the text closed, and the link went to Safari): four characters in, or
-    /// half the run when it is shorter — still inside 「https://」, 0.03 of the screen further from that edge.
+    /// 212 (Echo 211 11-30 08:13 and 08:30, WeChat's full text of a Douyin share, its line 「田# 丰... https://」 — the
+    /// address cut at its scheme by the line's end, its host on the next line: 「https://」 has no dot, so `hostRun` gave
+    /// no run and the click went to the line's middle, 0.157 across — the very edge between 「...」 and 「https://」
+    /// (measured on the frames: the address starts at 0.167): seen 0.150 it opened the page, seen 0.144 it hit the
+    /// 「...」, the text closed, and the link went to Safari; the first unit test of this, on the simulator, said so):
+    /// such a line's run is from its 「http」 on (`schemeRun`), and the click four characters into the run, or half of
+    /// it when shorter — on that line 0.205 across, as clicked on the iPad four times of four.
     static func addressStart(_ p: Piece) -> CGPoint {
-        guard let r = hostRun(p.text) else { return CGPoint(x: Double(p.box.midX), y: Double(p.box.midY)) }
+        guard let r = hostRun(p.text) ?? schemeRun(p.text) else { return CGPoint(x: Double(p.box.midX), y: Double(p.box.midY)) }
         return CGPoint(x: characterX(p, at: Double(r.lowerBound) + min(4, Double(r.count) / 2)), y: Double(p.box.midY))
+    }
+
+    /// 212: an address's scheme alone at a line's end (「… https://」): from 「http」 through the address's characters
+    /// that follow on the line; nil without 「http」.
+    static func schemeRun(_ text: String) -> Range<Int>? {
+        let chars = Array(text), lower = text.lowercased()
+        guard let r = lower.range(of: "http") else { return nil }
+        let s = lower.distance(from: lower.startIndex, to: r.lowerBound)
+        var e = s
+        while e < chars.count, chars[e].isASCII, !chars[e].isWhitespace { e += 1 }
+        return e - s >= 4 ? s..<e : nil
     }
 
     /// 192 (N49): the middle of an address's characters on its line (the first click), else the line's middle.
