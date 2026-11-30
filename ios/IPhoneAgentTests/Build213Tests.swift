@@ -80,6 +80,27 @@ import UIKit
         }
     }
 
+    /// A quote bar left under WeChat's field (the iPad's screen 15:36, the keyboard up; and 14:54, none up, WeChat's
+    /// window alone): its ✕ found where it was — (0.3375, 0.716) and (0.3375, 0.836) of the screen. 212 typed the next
+    /// plain message with the bar there and it went out quoting that line. WeCom's bar over its field, a chat with no
+    /// bar and an album have none.
+    func testAQuoteBarLeftUnderWeChatsFieldIsFound() throws {
+        let frame = try Data(contentsOf: fixture("echo212-quotebar-both"))
+        let left = try XCTUnwrap(XiaoLanPanes.crop(frame, CGRect(x: 0, y: 0, width: 0.487, height: 0.881)))
+        let close = try XCTUnwrap(XiaoLanPanes.quoteBarClose(try XCTUnwrap(WatchOCR.Pixels(left))), "the bar under the field, the keyboard up")
+        XCTAssertEqual(Double(close.x) * 0.487, 0.3375, accuracy: 0.006)
+        XCTAssertEqual(Double(close.y) * 0.881, 0.716, accuracy: 0.006)
+        let right = try XCTUnwrap(XiaoLanPanes.crop(frame, CGRect(x: 0.5, y: 0, width: 0.5, height: 0.876)))
+        XCTAssertNil(XiaoLanPanes.quoteBarClose(try XCTUnwrap(WatchOCR.Pixels(right))), "WeCom's bar is over its field")
+        let alone = try XCTUnwrap(WatchOCR.Pixels(try Data(contentsOf: fixture("echo212-quotebar-nokeys"))))
+        let spot = try XCTUnwrap(XiaoLanPanes.quoteBarClose(alone), "the bar under the field, no keyboard")
+        XCTAssertEqual(Double(spot.x) * 0.487, 0.3375, accuracy: 0.006)
+        XCTAssertEqual(Double(spot.y) * 0.881, 0.836, accuracy: 0.006)
+        for name in ["echo212-album-wechat", "echo212-album-wecom"] {
+            XCTAssertNil(XiaoLanPanes.quoteBarClose(try XCTUnwrap(WatchOCR.Pixels(try Data(contentsOf: fixture(name))))), name)
+        }
+    }
+
     /// An empty cell — the album's black or white after its last photo — is no photo; a dark photo is.
     func testAnEmptyCellIsNoPhoto() {
         XCTAssertTrue(XiaoLanMediaFind.emptyCell(Array(repeating: (12, 12, 14), count: 9)))

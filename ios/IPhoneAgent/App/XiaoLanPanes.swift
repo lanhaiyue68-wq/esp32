@@ -570,6 +570,45 @@ import UIKit
         return nil
     }
 
+    /// 213 (Echo 212 on the iPad, 11-30 15:46, the owner away: a quote bar left under WeChat's field — a quote that
+    /// stopped half way, or a hand's; WeChat keeps it with the chat's draft — and the next plain message went out
+    /// quoting that old line): the ✕ of a quote bar under the field (window fractions); nil: no bar there. The bar is a
+    /// flat grey box (234) about as wide as the field, right under it on the input bar's ground (246), the ground again
+    /// at its sides and under it, its ✕ a darker disc by its right end. Measured on the iPad: the field 0.6438–0.6875
+    /// of the screen, the box 0.693–0.738, its ✕ at (0.3375, 0.716). Over 11,388 recorded frames (11-28 to 11-30) it
+    /// is found where a bar is (125 frames) and nowhere else; WeCom's bar sits over its field and is not this one.
+    static func quoteBarClose(_ px: WatchOCR.Pixels, above: Double = 1) -> CGPoint? {
+        guard let field = inputField(px, above: above) else { return nil }
+        let w = px.w, h = px.h
+        func at(_ x: Int, _ y: Int) -> (Int, Int, Int) { px.rgb((Double(x) + 0.5) / Double(w), (Double(y) + 0.5) / Double(h)) }
+        func luma(_ p: (Int, Int, Int)) -> Int { (p.0 * 3 + p.1 * 6 + p.2) / 10 }
+        func white(_ p: (Int, Int, Int)) -> Bool { p.0 >= 250 && p.1 >= 250 && p.2 >= 250 }
+        func flat(_ p: (Int, Int, Int)) -> Bool { (224...241).contains(p.0) && abs(p.0 - p.1) <= 3 && abs(p.1 - p.2) <= 3 }
+        let xm = Int(0.30 * Double(w))
+        var y = Int(Double(field.y) * Double(h))
+        while y < h - 4, white(at(xm, y)) { y += 1 }  // down the field to its bottom
+        var ground = 0
+        while y < h - 4, luma(at(xm, y)) >= 242, !white(at(xm, y)) { y += 1; ground += 1 }
+        guard ground >= 1, Double(ground) <= 0.016 * Double(h) else { return nil }
+        let top = y, row = top + 3  // the box's top padding, over its words
+        guard row < h, flat(at(xm, row)) else { return nil }
+        var xl = xm, xr = xm
+        while xl > 2, flat(at(xl - 1, row)) { xl -= 1 }
+        while xr < w - 3, flat(at(xr + 1, row)) { xr += 1 }
+        guard Double(xr - xl) >= 0.45 * Double(w), Double(xr - xl) <= 0.80 * Double(w),
+              luma(at(max(0, xl - 4), row)) >= 242, luma(at(min(w - 1, xr + 4), row)) >= 242 else { return nil }
+        var bottom = top
+        while bottom < h - 1, flat(at(xl + 4, bottom + 1)) { bottom += 1 }  // down its left padding
+        guard Double(bottom - top) >= 0.018 * Double(h), Double(bottom - top) <= 0.085 * Double(h),
+              bottom + 3 >= h || luma(at(xl + 4, bottom + 3)) >= 242 else { return nil }
+        let mid = (top + bottom) / 2
+        let from = xr - Int(0.10 * Double(w)), to = xr - Int(0.02 * Double(w))
+        guard from < to else { return nil }
+        let dark = (from..<to).filter { (140...215).contains(luma(at($0, mid))) }
+        guard dark.count >= 6, let a = dark.first, let b = dark.last, b - a <= 26 else { return nil }
+        return CGPoint(x: (Double(a + b) / 2 + 0.5) / Double(w), y: (Double(mid) + 0.5) / Double(h))
+    }
+
     /// 205 (user 11-29: 「起點隨機，弧度隨機，長度隨機，只有終點是對的」; every drag set off from one fixed spot — reading a
     /// page down, thirty times from the window's middle): a drag's two ends (window fractions) as they go this time —
     /// both moved together by up to ±0.06 across and ±0.03 down, the drag up to a twelfth longer or shorter, kept

@@ -640,6 +640,24 @@ extension AppModel {
         return looks.first { state.apps[$0.side] == app }
     }
 
+    /// 213: a quote bar left under WeChat's field (`XiaoLanPanes.quoteBarClose`) closed by its ✕ before a message that
+    /// quotes nothing is typed. Seen at one place on two looks (a chat sliding in shows its bar on the way, 11-30
+    /// 16:34:09), then clicked; the window as it is after. Still there after the click, the message goes as 212's did.
+    func paneDropQuoteBar(_ look: PaneLook, _ low: [[CandidatePicker.Piece]], _ chat: String) async -> (PaneLook, [[CandidatePicker.Piece]]) {
+        guard let px = WatchOCR.Pixels(look.crop), let first = XiaoLanPanes.quoteBarClose(px) else { return (look, low) }
+        guard let again = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }),
+              let px2 = WatchOCR.Pixels(again.crop), let close = XiaoLanPanes.quoteBarClose(px2),
+              abs(Double(close.x - first.x)) <= 0.01, abs(Double(close.y - first.y)) <= 0.01 else { return (look, low) }
+        DebugLog.write("watch: wechat: a quote bar left under \(chat)'s field; its ✕ at (" + String(format: "%.3f, %.3f", Double(close.x), Double(close.y)) + ") of the window clicked")
+        guard await paneTap(close, in: again.rect, wide: 0.014, tall: 0.005) else { return (again, again.rows) }
+        await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
+        guard let after = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }) else { return (again, again.rows) }
+        if let px3 = WatchOCR.Pixels(after.crop), XiaoLanPanes.quoteBarClose(px3) != nil {
+            DebugLog.write("watch: wechat: the quote bar under \(chat)'s field still there after its ✕; the message goes with it")
+        }
+        return (after, after.rows)
+    }
+
     /// 213: WeCom's side drawer (`XiaoLanPanes.weworkDrawer`) closed by a click on the strip of its list left showing
     /// beside it — the window's last tenth; the window measured only as far as the drawer's edge (11-30: 0.500–0.941
     /// of the screen), the strip is just past it. Its own rows are never clicked: they switch the enterprise. True:
@@ -2012,6 +2030,10 @@ extension AppModel {
                 }
             }
         }
+        // 213 (Echo 212, 11-30 15:46, the owner away: a quote bar left under WeChat's field from before — WeChat keeps
+        // it with the chat's draft — and the plain message sent next went out quoting that old line): no quote made
+        // here, a bar under the field has its ✕ clicked first. WeCom drops its own when the field is cleared (15:42).
+        if !quoted, app == .wechat { (look, low) = await paneDropQuoteBar(look, low, chat) }
         // The input field: the white box at the bottom of the window (WeCom's row of buttons above it is left alone).
         // 180 (Echo 178, 11-25): always tapped, keyboard up or not. The keyboard is the whole screen's: up from a send in
         // WeCom, a reply meant for WeChat was typed into WeCom's field and went out there, as the WeCom account.
