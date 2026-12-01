@@ -893,12 +893,28 @@ import Foundation
     /// Calibration check: the pointer still rests where its real click landed; move it by the measured miss
     /// (screen fractions) and click there, without re-homing.
     func clickBy(_ ex: Double, _ ey: Double) async throws {
+        try await moveBy(ex, ey)
+        try await device.send("click")
+        try await Task.sleep(nanoseconds: UInt64(Self.tapGap * 1e9))
+    }
+
+    /// 214 (Echo 213, 12-01 00:30–02:10: thirty short hops to the back arrow clicked unseen, two missed — WeChat's top
+    /// clicked, its chat scrolled to the top; twenty-seven clicks seen on the arrow, none missed; user 12-01 「改」):
+    /// clickBy's move alone, the same move; the click is left to a look at where it rests (seenAtRest).
+    func moveBy(_ ex: Double, _ ey: Double) async throws {
         guard let span else { throw DeviceError(message: "pointer not calibrated") }
         let mx = Int((ex * Double(span.w)).rounded(.toNearestOrEven)), my = Int((ey * Double(span.h)).rounded(.toNearestOrEven))
         if maps != nil { try await ProbeMotion.move(device, mx, my) } else { try await device.send("move \(mx) \(my)") }
         if let p = pos { pos = (p.0 + mx, p.1 + my) }
-        try await device.send("click")
-        try await Task.sleep(nanoseconds: UInt64(Self.tapGap * 1e9))
+    }
+
+    /// 214: the red pointer looked for where it rests near (x, y), in the frame at rest only — no nudge, nothing moved
+    /// for the look (~0.2 s for the frame to settle); nil when it is not seen.
+    func seenAtRest(_ x: Double, _ y: Double) async -> CGPoint? {
+        guard let screen, screen.live else { return nil }
+        await screen.settled(quiet: 0.15, least: 0.2, most: 0.8)
+        guard let frame = screen.frame else { return nil }
+        return Vision.seenPointer(frame, near: CGPoint(x: x, y: y), window: 0.08)
     }
 
     /// 184: where the pointer is now, looked for around (x, y) (on an iPad by a slow nudge); nil when it is not seen.

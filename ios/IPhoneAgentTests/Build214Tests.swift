@@ -101,4 +101,18 @@ import UIKit
         XCTAssertFalse(F.oneHanMisread("5用用这句", "引用用这句"), "under eight characters")
         XCTAssertTrue(F.oneHanMisread("这个价格是含5费的吗", "这个价格是含运费的吗"))
     }
+
+    /// 214 (user 12-01 「改」): after the short hop to the back arrow, clicked only with the pointer seen on it — within
+    /// 0.012 across and 0.005 up or down of the hop's target; not seen, or seen farther off, nothing clicked.
+    func testTheShortHopClicksOnlyWithThePointerSeenOnTheArrow() {
+        let aim = CGPoint(x: 0.020, y: 0.044)
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(nil, aim: aim), "not seen")
+        XCTAssertTrue(XiaoLanPanes.hopOnArrow(aim, aim: aim))
+        XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.031, y: 0.048), aim: aim), "a little right and down, on the arrow")
+        XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.010, y: 0.040), aim: aim), "a little left and up, on the arrow")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.020, y: 0.037), aim: aim), "0.007 up: toward the window's top")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.020, y: 0.051), aim: aim), "0.007 down")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.035, y: 0.044), aim: aim), "0.015 right")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.069, y: 0.122), aim: aim), "a far first stop's hop gone wrong")
+    }
 }

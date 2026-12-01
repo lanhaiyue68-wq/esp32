@@ -894,6 +894,16 @@ import UIKit
     /// the arrow (hovering there does nothing), before the short hop up to the arrow. A second spot if not seen there.
     static let backStages = [CGPoint(x: 0.16, y: 0.14), CGPoint(x: 0.30, y: 0.22)]
 
+    /// 214 (Echo 213, 12-01: two of thirty short hops to the back arrow, clicked unseen, missed and clicked WeChat's top;
+    /// user 12-01 「改」): after the short hop the pointer is clicked only when seen on the arrow — within the straight
+    /// way's own half (0.012 across, 0.005 down or up) of the hop's target `aim`; not seen, or seen off it, nothing is
+    /// clicked this round.
+    static let hopOnArrowHalf = (x: 0.012, y: 0.005)
+    static func hopOnArrow(_ seen: CGPoint?, aim: CGPoint) -> Bool {
+        guard let seen else { return false }
+        return abs(Double(seen.x - aim.x)) <= hopOnArrowHalf.x && abs(Double(seen.y - aim.y)) <= hopOnArrowHalf.y
+    }
+
     // MARK: Delete (174, user 11-25: "苹果设备删除聊天窗口长按删不了，要横滑，有一个红色的删除")
 
     /// The red 删除 a swipe brought out on the row titled `row` (window fractions): the word read there, or else the
