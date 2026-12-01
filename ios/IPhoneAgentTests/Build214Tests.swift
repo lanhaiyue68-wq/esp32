@@ -102,17 +102,62 @@ import UIKit
         XCTAssertTrue(F.oneHanMisread("这个价格是含5费的吗", "这个价格是含运费的吗"))
     }
 
-    /// 214 (user 12-01 「改」): after the short hop to the back arrow, clicked only with the pointer seen on it — within
-    /// 0.012 across and 0.005 up or down of the hop's target; not seen, or seen farther off, nothing clicked.
+    /// 214 (12-01, the test records' lines each tried against every other): a shorter line that begins as the original
+    /// does and differs at its own last character is another message, not the original's first line; a first line with
+    /// a character inside it read wrong, and the whole line with its last character read wrong, still are.
+    func testAShorterLineDifferingAtItsEndIsNotTheLineToQuote() {
+        typealias F = XiaoLanMediaFind
+        XCTAssertFalse(F.oneHanMisread(F.plain("【模拟服务器】收到：嗨"), F.plain("【模拟服务器】收到：主人蓝海乐：你好")))
+        XCTAssertFalse(F.oneHanMisread(F.plain("Echo建群测试2"), F.plain("Echo建群测试 外部｜你已经解散群聊，所有群成员被移出了群聊")))
+        XCTAssertFalse(F.oneHanMisread(F.plain("【第三方测试】185企微群1"), F.plain("【第三方测试】185企微群分工")))
+        XCTAssertTrue(F.oneHanMisread(F.plain("这是挪瓦咖啡约订单页面，显示您有深烘美式"),
+                                      F.plain("这是挪瓦咖啡的订单页面，显示您有深烘美式周卡3次卡（已用1次）")), "a first line, a character inside it read wrong")
+        XCTAssertTrue(F.oneHanMisread(F.plain("Echo213回S1A4:5用用这"), F.plain("Echo213回S1A4：引用用这句")), "the night's own reading")
+        XCTAssertTrue(F.oneHanMisread("这个价格是含运费的5", "这个价格是含运费的吗"), "the whole line, its last character read wrong")
+    }
+
+    /// 214 (user 12-01 「改」): after the short hop to the back arrow, clicked only with the pointer seen on it. The spots
+    /// are where the pointer was seen after that hop on the iPad (12-01 20:10–20:17, 213, the two test chats): clicked
+    /// there, every one went back; the two not clicked rested over the box. Then 205's and 202's measured spots.
     func testTheShortHopClicksOnlyWithThePointerSeenOnTheArrow() {
-        let aim = CGPoint(x: 0.020, y: 0.044)
-        XCTAssertFalse(XiaoLanPanes.hopOnArrow(nil, aim: aim), "not seen")
-        XCTAssertTrue(XiaoLanPanes.hopOnArrow(aim, aim: aim))
-        XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.031, y: 0.048), aim: aim), "a little right and down, on the arrow")
-        XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.010, y: 0.040), aim: aim), "a little left and up, on the arrow")
-        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.020, y: 0.037), aim: aim), "0.007 up: toward the window's top")
-        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.020, y: 0.051), aim: aim), "0.007 down")
-        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.035, y: 0.044), aim: aim), "0.015 right")
-        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.069, y: 0.122), aim: aim), "a far first stop's hop gone wrong")
+        let wechat = CGPoint(x: 0.030, y: 0.051), wework = CGPoint(x: 0.531, y: 0.051)
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(nil, arrow: wechat), "not seen")
+        let back: [(Double, Double, CGPoint)] = [
+            (0.0292, 0.0500, wechat), (0.0292, 0.0531, wechat), (0.0250, 0.0453, wechat), (0.0208, 0.0563, wechat),
+            (0.0396, 0.0437, wechat), (0.0271, 0.0531, wechat), (0.0292, 0.0516, wechat), (0.0187, 0.0484, wechat),
+            (0.5375, 0.0469, wework), (0.5229, 0.0563, wework), (0.5167, 0.0469, wework), (0.5229, 0.0531, wework),
+            (0.5292, 0.0531, wework), (0.5208, 0.0469, wework), (0.5250, 0.0531, wework), (0.5188, 0.0453, wework),
+            (0.5375, 0.0437, wework)]
+        for (x, y, arrow) in back {
+            XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: x, y: y), arrow: arrow), "\(x), \(y): clicked there, it went back")
+        }
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.5188, y: 0.0391), arrow: wework), "rested over the arrow, toward the window's buttons")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.5229, y: 0.0422), arrow: wework), "rested over the arrow")
+        // 205 (11-29 16:12, WeChat's arrow): seen there, the click went back — and did nothing
+        XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.019, y: 0.061), arrow: wechat))
+        XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.044, y: 0.061), arrow: wechat))
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.033, y: 0.066), arrow: wechat))
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.029, y: 0.072), arrow: wechat))
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.062, y: 0.058), arrow: wechat))
+        // 202 (11-28 21:03): clicked with the pointer seen there, WeChat's window came out narrower
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.015, y: 0.041), arrow: wechat))
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.069, y: 0.122), arrow: wechat), "a first stop: the hop did not go")
+    }
+
+    /// 214: the frames at rest after two of those hops (12-01 20:17, WeChat in 测试群 and WeCom in 企微测试群; everything
+    /// under the windows' tops painted out): Echo's own eye sees the pointer by the arrow, about where the copy of it
+    /// used that night did (a ring's tip wanders along its edge), and it is on the arrow.
+    func testThePointerAtRestAfterAShortHopIsSeenOnTheArrow() throws {
+        let cases: [(String, CGPoint, CGPoint)] = [
+            ("echo213-hop-wechat-on", CGPoint(x: 0.030, y: 0.051), CGPoint(x: 0.027, y: 0.053)),
+            ("echo213-hop-wework-on", CGPoint(x: 0.531, y: 0.051), CGPoint(x: 0.525, y: 0.053))]
+        for (name, arrow, was) in cases {
+            let frame = try Data(contentsOf: fixture(name))
+            let aim = CGPoint(x: arrow.x - 0.0115, y: arrow.y - 0.0075)
+            let seen = try XCTUnwrap(Vision.seenPointer(frame, near: aim, window: 0.08), name)
+            XCTAssertEqual(Double(seen.x), Double(was.x), accuracy: 0.006, name)
+            XCTAssertEqual(Double(seen.y), Double(was.y), accuracy: 0.006, name)
+            XCTAssertTrue(XiaoLanPanes.hopOnArrow(seen, arrow: arrow), name)
+        }
     }
 }

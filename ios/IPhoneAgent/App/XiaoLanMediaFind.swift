@@ -351,12 +351,19 @@ enum XiaoLanMediaFind {
     /// 214: `read`, eight characters or more, is `want` — or as much of its beginning (a bubble's first line) — with one
     /// Chinese character of the original's read as something else (「5」 for 「引」). The original's digits and letters
     /// must be read as they are (「A套餐」 is not 「B套餐」, 「3号」 not 「8号」).
+    /// 214 (12-01, before the build: every 「…」 line in the test records, 1,892 of them, tried against every other — 14
+    /// pairs taken as one line, 10 of them another, shorter message that begins as the original does and ends one
+    /// character on: 「【模拟服务器】收到：嗨」 for 「【模拟服务器】收到：主人蓝海乐：你好」, 「Echo建群测试2」 for a line
+    /// beginning 「Echo建群测试 外部」): a line shorter than the original whose one difference is its own last character
+    /// is not it; the four left were all the original read wrong (引 a 5, 的 a 约 or a 钓).
     static func oneHanMisread(_ read: String, _ want: String) -> Bool {
-        let r = Array(read), w = Array(want.prefix(read.count))
+        let full = Array(want)
+        let r = Array(read), w = Array(full.prefix(r.count))
         guard r.count >= 8, r.count == w.count else { return false }
-        let d = zip(r, w).filter { $0 != $1 }
+        let d = zip(r, w).enumerated().filter { $0.element.0 != $0.element.1 }
         guard d.count == 1 else { return false }
-        return d[0].1.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) }
+        if r.count < full.count, d[0].offset == r.count - 1 { return false }
+        return d[0].element.1.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) }
     }
 
     /// 212: two lines of five characters or more one Chinese character apart — one read as another (「约」 for 「的」) or

@@ -827,7 +827,7 @@ extension AppModel {
             }
             if let s = pointer.seenOff {
                 pointer.seenOff = nil
-                guard await paneHopClick(from: s, to: arrowAim, who) else { return false }  // 214
+                guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, who) else { return false }  // 214
                 DebugLog.write("watch: \(who): back: " + String(format: "the first stop seen at (%.3f, %.3f), then the short hop to the arrow (%.3f, %.3f), seen on it",
                                                                 Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
                 if windows == 2, await paneWindowCount(after: t) == 1 {
@@ -847,7 +847,7 @@ extension AppModel {
             guard pointer.aimSaw else { continue }
             let windows = await paneWindowCount()
             let t = now()
-            guard await paneHopClick(from: s, to: arrowAim, who) else { return false }  // 214
+            guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, who) else { return false }  // 214
             DebugLog.write("watch: \(who): back: pointer seen at "
                 + String(format: "(%.3f, %.3f), then up to the arrow (%.3f, %.3f), seen on it", Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
             if windows == 2, await paneWindowCount(after: t) == 1 {
@@ -876,20 +876,23 @@ extension AppModel {
     /// scrolled to the top, an order lost; twenty-seven clicks seen on the arrow, none missed; user 12-01 「改」): the
     /// short hop from where the pointer was seen to the arrow — the same move, no stop on the way — then a look where it
     /// rests (the frame at rest, no nudge, ~0.2 s); clicked in place only when seen on the arrow
-    /// (XiaoLanPanes.hopOnArrow). Not seen there, nothing is clicked by the window's top this round: the next round
+    /// (XiaoLanPanes.hopOnArrow: its box, and what the iPad showed of it). Not seen there, nothing is clicked by the window's top this round: the next round
     /// backs again (an order's back says 「返回键旁看不到鼠标，没有点」, as when it is not seen below the arrow).
-    private func paneHopClick(from s: CGPoint, to aim: CGPoint, _ who: String) async -> Bool {
+    private func paneHopClick(from s: CGPoint, to aim: CGPoint, arrow: CGPoint, _ who: String) async -> Bool {
         do { try await pointer.moveBy(Double(aim.x - s.x), Double(aim.y - s.y)) } catch {
             DebugLog.write("watch: \(who): back: the short hop failed: \(error.localizedDescription)")
             return false
         }
-        let seen = await pointer.seenAtRest(Double(aim.x), Double(aim.y))
-        guard XiaoLanPanes.hopOnArrow(seen, aim: aim) else {
-            let where_ = seen.map { String(format: "seen at (%.3f, %.3f)", Double($0.x), Double($0.y)) } ?? "not seen"
+        let rest = await pointer.seenAtRest(Double(aim.x), Double(aim.y))
+        guard let seen = rest, XiaoLanPanes.hopOnArrow(seen, arrow: arrow) else {
+            let where_ = rest.map { String(format: "seen at (%.3f, %.3f)", Double($0.x), Double($0.y)) } ?? "not seen"
             DebugLog.write("watch: \(who): back: " + String(format: "after the short hop to (%.3f, %.3f) the pointer is %@; nothing clicked this round",
                                                             Double(aim.x), Double(aim.y), where_))
             return false
         }
+        // kept for the record: where each hop rests, to see the box against after the build
+        DebugLog.write("watch: \(who): back: " + String(format: "after the short hop to (%.3f, %.3f) the pointer seen at (%.3f, %.3f), on the arrow",
+                                                        Double(aim.x), Double(aim.y), Double(seen.x), Double(seen.y)))
         do { try await pointer.clickInPlace() } catch {
             DebugLog.write("watch: \(who): back: the click failed: \(error.localizedDescription)")
             return false

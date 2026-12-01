@@ -895,13 +895,23 @@ import UIKit
     static let backStages = [CGPoint(x: 0.16, y: 0.14), CGPoint(x: 0.30, y: 0.22)]
 
     /// 214 (Echo 213, 12-01: two of thirty short hops to the back arrow, clicked unseen, missed and clicked WeChat's top;
-    /// user 12-01 「改」): after the short hop the pointer is clicked only when seen on the arrow — within the straight
-    /// way's own half (0.012 across, 0.005 down or up) of the hop's target `aim`; not seen, or seen off it, nothing is
-    /// clicked this round.
-    static let hopOnArrowHalf = (x: 0.012, y: 0.005)
-    static func hopOnArrow(_ seen: CGPoint?, aim: CGPoint) -> Bool {
+    /// user 12-01 「改」): after the short hop the pointer is clicked only when seen on the arrow; not seen, or seen off
+    /// it, nothing is clicked this round.
+    /// The box is where the arrow is known to take a click, as the pointer is seen (its tip; the click lands
+    /// Pointer.padClickOffset right of and under that), about the arrow's own spot on the screen: up and left as far as
+    /// the straight way clicks (27 of 27 that night), down and right as far as 205 measured a click still going back
+    /// (seen 0.010 under and 0.014 right of the arrow; 0.015 under and 0.032 right did nothing).
+    /// Tried on the iPad 12-01 20:10–20:17 before the build (213, the two test chats, this hop sent from outside and
+    /// looked at with a copy of Vision.seenPointer): 23 hops, all seen. The hop rests under its aim (up to 0.013) and
+    /// right of it (up to 0.020), and the tip told on the pointer's ring wanders ~0.004 along its edge from frame to
+    /// frame — the aim ±0.012 × ±0.005, this judgement as first written, took 8 of the 23. This box took 21: clicked,
+    /// all 21 went back. The two it left rested over it (starts within 0.02 of the arrow, moves of 26 and 61 units
+    /// lengthened as short ones are), where the first box would have clicked, toward the window's own buttons.
+    static let hopBox = (left: 0.0205, right: 0.014, up: 0.0085, down: 0.010)
+    static func hopOnArrow(_ seen: CGPoint?, arrow: CGPoint) -> Bool {
         guard let seen else { return false }
-        return abs(Double(seen.x - aim.x)) <= hopOnArrowHalf.x && abs(Double(seen.y - aim.y)) <= hopOnArrowHalf.y
+        let dx = Double(seen.x - arrow.x), dy = Double(seen.y - arrow.y), e = 1e-9
+        return dx >= -hopBox.left - e && dx <= hopBox.right + e && dy >= -hopBox.up - e && dy <= hopBox.down + e
     }
 
     // MARK: Delete (174, user 11-25: "苹果设备删除聊天窗口长按删不了，要横滑，有一个红色的删除")
