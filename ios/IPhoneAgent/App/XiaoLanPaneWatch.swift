@@ -2058,9 +2058,17 @@ extension AppModel {
         // 183 (Echo 182 overnight, 11-26, n=95: WeCom already in 企微测试群 was sent back to its list, 20 s, and the
         // order failed): another title read is looked at once more, on a fresh frame (a chat scrolling as a line comes
         // in reads wrong), before the window leaves its chat; what was read is logged.
+        // 218 (Echo 217, 12-02 16:13, WeChat: 测试群（6） read by its title, then a banner came down — WeCom writing
+        // to a group both are in — and on the look made again the chat under the banner was taken for 蓝海乐, the one
+        // last read there (N20): 「蓝海乐 is open after all」, its line to quote looked for up three screens of 测试群,
+        // nothing sent): on the look made again the chat is told by its own title only.
+        func titledSo(_ l: PaneLook) -> Bool {
+            guard case .chat(let t) = l.view else { return false }
+            return WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: chat)
+        }
         if !isChat(look), case .chat(let seen) = look.view {
-            if let again = await paneLook(look.side, after: now(), tries: 2, band: (0, XiaoLanPanes.topBand), until: isChat),
-               isChat(again) {
+            if let again = await paneLook(look.side, after: now(), tries: 2, band: (0, XiaoLanPanes.topBand), until: titledSo),
+               titledSo(again) {
                 DebugLog.write("watch: \(app.rawValue): \(chat) is open after all (read as \(seen) first)")
                 (look, banded) = (again, true)
             } else {

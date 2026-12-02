@@ -830,6 +830,20 @@ extension AppModel {
             // still there, nothing else read, the spot is clicked once more
             guard attempt == 0, let still = await paneLooks(side: l.side).first(where: { $0.side == l.side }),
                   XiaoLanPanes.titleLine(still.rows) == XiaoLanPanes.titleLine(l.rows) else { break }
+            // 218 (Echo 217, 12-02 16:06 and 16:12, WeChat's ＋ for a file with its bar held up the window — WeCom's
+            // keyboard just gone down: the click only let the bar drop to the window's bottom, the chat's lines moved
+            // with it, so the window was not "the same" and nothing more was tried, 「输入栏的＋没点开」; the picture kept
+            // shows the ＋ 0.15 of the window lower and the pointer left on my avatar): the spot itself moved — it is
+            // clicked where it is now, once.
+            if done(still) {  // what should follow is there on this look after all: nothing more is clicked
+                DebugLog.write("watch: group: \(what) (shown a look later)")
+                return still
+            }
+            if let again, let q = again(still), abs(Double(q.x - p.x)) > 0.01 || abs(Double(q.y - p.y)) > 0.01 {
+                DebugLog.write("watch: group: \(what): the spot moved, (\(String(format: "%.3f, %.3f", Double(p.x), Double(p.y)))) to (\(String(format: "%.3f, %.3f", Double(q.x), Double(q.y)))), and nothing followed its click; clicked where it is now")
+                p = q
+                continue
+            }
             let readNow = Set(still.rows.joined().map { XiaoLanGroups.bare($0.text) })
             guard !words.isEmpty, Double(words.intersection(readNow).count) / Double(words.count) >= 0.8 else { break }
             // 217 (Echo 216, 12-02 14:47, WeChat's ＋ for a file: its input bar was held up the window — WeCom's keyboard
