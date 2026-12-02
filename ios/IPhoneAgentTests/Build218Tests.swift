@@ -525,4 +525,16 @@ import UIKit
         XCTAssertEqual(XiaoLanBatch.pick(down, history: Array(up.suffix(20)), opened: .live, justRead: true).lines.filter { !$0.mine }.map(\.text),
                        (7...10).map { "\($0)" })
     }
+
+    /// The owner's rule of 12-02: a red packet or a transfer is never clicked. Its bubble's words tell it; a picture's
+    /// do not.
+    func testARedPacketOrATransferIsNoPicture() {
+        func p(_ t: String, _ y: Double) -> WatchOCR.Piece { WatchOCR.Piece(text: t, box: CGRect(x: 0.2, y: y, width: 0.3, height: 0.02), kind: .other) }
+        let block = CGRect(x: 0.15, y: 0.40, width: 0.45, height: 0.12)
+        XCTAssertTrue(XiaoLanMediaFind.moneyBlock([p("恭喜发财，大吉大利", 0.43), p("微信红包", 0.50)], in: block))
+        XCTAssertTrue(XiaoLanMediaFind.moneyBlock([p("¥100.00", 0.43), p("微信转账", 0.50)], in: block))
+        XCTAssertTrue(XiaoLanMediaFind.moneyBlock([p("已收款", 0.45)], in: block))
+        XCTAssertFalse(XiaoLanMediaFind.moneyBlock([p("一张室内照片", 0.45)], in: block))
+        XCTAssertFalse(XiaoLanMediaFind.moneyBlock([p("微信红包", 0.80)], in: block), "words of another message, far under it")
+    }
 }

@@ -889,10 +889,22 @@ enum XiaoLanMediaFind {
     /// A message beside someone's avatar (the window's left strip) that is a block of picture rather than a bubble of
     /// words: at least 0.12 wide and 0.06 tall, under half of it a bubble's plain colour (white, WeChat's green, WeCom's
     /// blue). Its top is level with the avatar's, under the sender's name in a group.
+    /// 218 (user 12-02 22:00: 「轉賬什么的，也不用你點」 — calls, red packets and transfers are left alone): a red packet's or a
+    /// transfer's bubble — orange, little of a bubble's plain colour, its words on the orange — takes a picture's place;
+    /// its words tell it (any part of them, read on or by the block), and it is never a picture to click.
+    static let moneyWords = ["红包", "紅包", "恭喜发财", "恭喜發財", "大吉大利", "转账", "轉賬", "转帐", "轉帳", "收款", "已收款", "已领取", "已領取",
+                             "已被领完", "已被領完", "专属红包", "拼手气", "拼手氣", "￥", "¥", "企业红包", "企業紅包"]
+    static func moneyBlock(_ pieces: [WatchOCR.Piece], in r: CGRect) -> Bool {
+        let around = r.insetBy(dx: -0.01, dy: -0.02)
+        return pieces.contains { p in
+            around.contains(CGPoint(x: p.box.midX, y: p.box.midY)) && moneyWords.contains { p.text.contains($0) }
+        }
+    }
+
     static func pictureBlocks(_ px: WatchOCR.Pixels, pieces: [WatchOCR.Piece], top: Double, bottom: Double, lenient: Bool = false) -> [CGRect] {
         var blocks: [CGRect] = []
         func consider(_ start: Double, cut: Bool) {
-            guard let r = block(px, from: start, bottom: bottom), r.width >= 0.12, r.height >= 0.06,
+            guard let r = block(px, from: start, bottom: bottom), r.width >= 0.12, r.height >= 0.06, !moneyBlock(pieces, in: r),  // 218
                   !cut || (Double(r.minX) < 0.25 && Double(r.maxX) < 0.78),
                   isPicture(px, r, pieces: pieces, lenient: lenient), !blocks.contains(where: { $0.intersects(r) }) else { return }
             blocks.append(r)
