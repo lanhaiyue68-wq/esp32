@@ -1714,7 +1714,9 @@ extension AppModel {
         }
         let pick = XiaoLanBatch.pick(lines, history: before, opened: opened, firstSinceLaunch: firstSinceLaunch,
                                      seen: state.seen[key] ?? [], isEcho: { XiaoLanMediaFind.isEcho($0.text, of: echoList) },
-                                     avatarTops: avatarTops, previewY: previewY, justRead: justRead, stale: stale)
+                                     avatarTops: avatarTops, previewY: previewY, justRead: justRead, stale: stale,
+                                     // 218: a message was sent to this chat by this watch in the last 20 s
+                                     justSent: state.sent.contains { $0.app == app && now() - $0.at < 20 && WatchChatOpen.sameChat($0.chat, listName: name) })
         var fresh = pick.lines
         // 195 (N86, WeCom 11-28 01:09 and 01:16: its mark said 2, only 「2」 came, its lone 「1」 neither read nor read off its
         // bubble, though both were on the window — the cause not found off the iPad): fewer new than its mark, what was

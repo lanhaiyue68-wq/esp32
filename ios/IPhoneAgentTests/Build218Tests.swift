@@ -400,4 +400,21 @@ import UIKit
         XCTAssertTrue(XiaoLanBatch.tagAlreadyRead(.voice, history: [line("[语音] 3\""), line("你好你能听到吗")]), "193: a note's words under it")
         XCTAssertFalse(XiaoLanBatch.tagAlreadyRead(.video, history: answered), "no such message read there")
     }
+
+    /// 21:08, 测试群, as the frame kept shows it: 「哈喽」 (the last line read) and 「1」 pushed off the window's top,
+    /// 「2」…「10」 over the answer just sent — none was taken. With the answer just sent they are new; without (a chat
+    /// opened again later, an old reply at its foot), nothing is, as before.
+    func testLinesOverAnAnswerJustSentAreNewWhenTheLastLineReadIsGone() {
+        func line(_ t: String, mine: Bool = false) -> WatchReport.Line { WatchReport.Line(sender: mine ? "" : "蓝海乐", text: t, mine: mine) }
+        let history = [line("Echo217补微信2：转发用这句", mine: true), line("哈喽")]
+        let window = (2...10).map { line("\($0)") } + [line("您好！我是小蓝助手，请问有什么需要？", mine: true)]
+        let seen = Set((1...10).map { "\($0)" })
+        let sent = XiaoLanBatch.pick(window, history: history, opened: .live, seen: seen, justSent: true)
+        XCTAssertEqual(sent.lines.map(\.text), (2...10).map { "\($0)" }, sent.why)
+        XCTAssertTrue(XiaoLanBatch.pick(window, history: history, opened: .live, seen: seen, justSent: false).lines.isEmpty)
+        // a line of the history still on the window is not taken again
+        let partly = [line("哈喽"), line("5")] + [line("您好！我是小蓝助手，请问有什么需要？", mine: true)]
+        let old = [line("别的话别的话"), line("哈喽")]
+        XCTAssertEqual(XiaoLanBatch.pick(partly, history: old, opened: .live, seen: seen, justSent: true).lines.filter { !$0.mine }.map(\.text), ["5"])
+    }
 }

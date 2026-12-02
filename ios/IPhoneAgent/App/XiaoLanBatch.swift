@@ -25,7 +25,8 @@ import Foundation
     /// came in after the mark was read is among them).
     static func pick(_ lines: [WatchReport.Line], history: [WatchReport.Line]?, opened: Opened, firstSinceLaunch: Bool = false,
                      seen: Set<String> = [], isEcho: (WatchReport.Line) -> Bool = { _ in false },
-                     avatarTops: [Double]? = nil, previewY: Double? = nil, justRead: Bool = false, stale: Bool = false) -> Pick {
+                     avatarTops: [Double]? = nil, previewY: Double? = nil, justRead: Bool = false, stale: Bool = false,
+                     justSent: Bool = false) -> Pick {
         let mineAt = lines.lastIndex { $0.mine }
         let afterMine = mineAt.map { $0 + 1 } ?? 0
         let start = anchor(lines, history: history ?? [])
@@ -83,6 +84,22 @@ import Foundation
                 return Pick(lines: [], anchored: false, why: "the window shows older lines (its lowest time label two hours or more back): none new")
             }
             guard let start else {
+                // 218 (Echo 217, 12-02 21:08, 测试群, the frame kept: 「哈喽」 answered, 「1」…「10」 come in while the answer
+                // was typed — 「哈喽」 and 「1」 pushed off the window's top, 「2」…「10」 over my answer at its foot — and
+                // nothing 「goes on from the last line read」: none taken): `justSent`, my newest line the answer this
+                // pass has just sent — theirs between it and the line of mine before it (or the window's top), none of
+                // them a line of the history, came in after the line that was answered: new, read before or not.
+                // (What was pushed off the window's top with it is not seen here.)
+                if justSent, let mineAt {
+                    func key(_ l: WatchReport.Line) -> String { XiaoLanSelf.plain(l.text) + (l.mine ? "|me" : "") }
+                    let from = lines[..<mineAt].lastIndex { $0.mine }.map { $0 + 1 } ?? 0
+                    let read = Set((history ?? []).map(key))
+                    let came = lines[from..<mineAt].filter { !$0.mine && !isEcho($0) && !read.contains(key($0)) && !XiaoLanMediaFind.quoteHead($0.text) }
+                    if !came.isEmpty {
+                        return Pick(lines: Array(came), anchored: false,
+                                    why: "the last line read pushed off the window: theirs over the answer just sent, come in while it was typed")
+                    }
+                }
                 // 198 (B16/B17, Echo 197 11-28 15:41–15:43: 「你工号多少 我要表扬你」 and a 个人名片 came in while 蓝海乐 was
                 // open — no mark — the last line read not found on the window, and both were lost): theirs under my newest
                 // line came after my reply; those never read here before (not a quote box's 「name：…」) are new
