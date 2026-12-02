@@ -40,7 +40,11 @@ struct XiaoLanWatchTab: View {
     /// two apps the watch opens and looks at, chosen before it starts; kept in the two switches the settings always had.
     private var watched: Binding<Int> {
         Binding(get: { WatchSettings.choice(weworkOn: weworkOn, wechatOff: wechatOff) ?? -1 },
-                set: { (weworkOn, wechatOff) = WatchSettings.switches(forChoice: $0) })
+                set: { c in
+                    let s = WatchSettings.switches(forChoice: c)
+                    weworkOn = s.weworkOn
+                    wechatOff = s.wechatOff
+                })
     }
 
     var body: some View {

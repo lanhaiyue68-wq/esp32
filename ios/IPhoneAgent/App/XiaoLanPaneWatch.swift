@@ -505,8 +505,9 @@ extension AppModel {
         if rects.count == 1, let at = XiaoLanPanes.columns(px) {
             let chat = CGRect(x: at, y: 0, width: 1 - at, height: 1)
             var open = false
-            if let top = XiaoLanPanes.crop(frame, chat) {
-                if case .chat = XiaoLanPanes.view(await CandidatePicker.rowsOffMain(in: top, top: 0, bottom: 0.12)) { open = true }
+            if let strip = XiaoLanPanes.crop(frame, chat) {
+                let titled = await CandidatePicker.rowsOffMain(in: strip, top: 0, bottom: 0.12)
+                if case .chat = XiaoLanPanes.view(titled) { open = true }
             }
             rects = [open ? chat : CGRect(x: 0, y: 0, width: at, height: 1)]
         }
