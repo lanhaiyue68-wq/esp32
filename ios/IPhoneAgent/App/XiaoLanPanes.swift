@@ -36,7 +36,13 @@ import UIKit
         for e in scored {
             // 181 (user 11-25: "寬度他可能會自由調整…有時候左邊寬一些，有時候右邊寬一些"): the owner drags the windows;
             // the gap is wherever it is and may be wider than 180's 4% (now up to 10%).
-            for f in scored where f.x - e.x >= max(2, w * 3 / 1000) && f.x - e.x <= w / 10 {
+            // 218 (Echo 217, 12-02 18:10 and 18:17, WeChat's album opened for a picture, three orders of three: the album
+            // had grown a last row half empty, black against the dark wallpaper, so the windows' own gap scored 1.85 and
+            // the two sides of ONE cell line, 3 px apart at 0.124–0.126, 1.92 — more than 212's 0.05 over — and WeChat's
+            // window was cut at its first column again, 「＋面板的「照片」没打开相册」; on 1,168 frames kept from this iPad
+            // every gap between the windows was 12 px wide, 9 px on 11-25): the wallpaper between two windows is 6 px
+            // wide at least; the two sides of a thin line are no gap
+            for f in scored where f.x - e.x >= max(6, w * 6 / 1000) && f.x - e.x <= w / 10 {
                 let s = e.s + f.s
                 if best == nil || s > best!.s { best = (e.x, f.x, s) }
             }
@@ -67,8 +73,46 @@ import UIKit
         let outerRight = stride(from: w - 1, to: min(w - 1, gap.b + w / 5), by: -1).first { edge($0) >= 0.7 } ?? w
         let (l0, l1) = (Double(outerLeft) / Double(w), Double(gap.a) / Double(w))
         let (r0, r1) = (Double(gap.b) / Double(w), Double(outerRight) / Double(w))
-        return [CGRect(x: l0, y: 0, width: l1 - l0, height: windowBottom(px, luma, from: outerLeft, to: gap.a)),
-                CGRect(x: r0, y: 0, width: r1 - r0, height: windowBottom(px, luma, from: gap.b, to: outerRight))]
+        let (lt, rt) = (windowTop(px, from: outerLeft, to: gap.a), windowTop(px, from: gap.b, to: outerRight))
+        return [CGRect(x: l0, y: lt, width: l1 - l0, height: windowBottom(px, luma, from: outerLeft, to: gap.a) - lt),
+                CGRect(x: r0, y: rt, width: r1 - r0, height: windowBottom(px, luma, from: gap.b, to: outerRight) - rt)]
+    }
+
+    /// 218 (Echo 217, 12-02 17:42: the two windows called back by 开始守候 lay 38 px lower than in the morning, the Home
+    /// Screen's wallpaper over them — tops at 0.030, titles at 0.082; every spot here is a fraction of a window taken to
+    /// begin at the screen's top, so a back arrow's click would have gone by the window's own buttons, and the watch
+    /// was turned off by hand): where a window begins (a fraction of the screen). Light on the screen's first rows
+    /// nearly all the way across: the screen's top. Else the first row within 0.08 of the top where the wallpaper turns
+    /// into window (light, no colour) and stays window for the title bar's height, on seven columns in ten — the status
+    /// bar's letters are on a few columns only. Neither (a dark page open: an album, a picture): the top last measured
+    /// at that place; never measured, the screen's top as before. On 1,115 frames kept from this iPad: 0 for 2,200
+    /// windows, 38 and 39 px for the two lowered ones, none for 28 dark pages.
+    private struct KeptTop { var w: Int; var h: Int; var from: Int; var to: Int; var top: Double }
+    private static var keptTops: [KeptTop] = []
+    static func windowTop(_ px: WatchOCR.Pixels, from: Int, to: Int) -> Double {
+        let w = px.w, h = px.h, span = to - from
+        guard span > 20, h > 200, from >= 0, to <= w else { return 0 }
+        let xs = stride(from: from + span / 10, to: to - span / 10, by: max(1, span / 40)).map { $0 }
+        guard xs.count >= 8 else { return 0 }
+        let need = (xs.count * 7 + 9) / 10
+        func window(_ x: Int, _ y: Int) -> Bool {
+            let i = (y * w + x) * 4
+            let r = Int(px.bytes[i]), g = Int(px.bytes[i + 1]), b = Int(px.bytes[i + 2])
+            return max(r, g, b) - min(r, g, b) < 40 && (r * 3 + g * 6 + b) / 10 >= 170
+        }
+        func share(_ y: Int) -> Int { xs.filter { window($0, y) }.count }
+        func same(_ k: KeptTop) -> Bool { k.w == w && k.h == h && abs(k.from - from) <= 6 && abs(k.to - to) <= 6 }
+        func keep(_ top: Double) -> Double {
+            keptTops.removeAll { same($0) }
+            keptTops = Array((keptTops + [KeptTop(w: w, h: h, from: from, to: to, top: top)]).suffix(8))
+            return top
+        }
+        if (0..<4).allSatisfy({ share($0) >= need }) { return keep(0) }
+        let limit = Int(0.08 * Double(h)), run = max(8, h / 32)
+        for y in 2..<limit where share(y) >= need && share(y - 2) <= xs.count - need {
+            if stride(from: y, to: min(h, y + run), by: 4).allSatisfy({ share($0) >= need }) { return keep(Double(y) / Double(h)) }
+        }
+        return keptTops.last { same($0) }?.top ?? 0
     }
 
     /// 183: a window's bottom measured for sure (the wallpaper or the Dock right under its edge), by where the window is.

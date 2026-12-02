@@ -1024,7 +1024,8 @@ import Foundation
     func tap(_ x: Double, _ y: Double, aim: Bool = false) async throws { try await oneAtATime { try await tapNow(x, y, aim: aim) } }
     private func tapNow(_ x: Double, _ y: Double, aim: Bool) async throws {
         let (x, y) = Self.padAim(x, y)  // 209: on the iPad, where to aim so the click lands on (x, y)
-        defer { targetHalf = nil; tightHalf = nil }  // for one tap only
+        let seenOnly = self.seenOnly && CommandChannel.onPad()  // 218
+        defer { targetHalf = nil; tightHalf = nil; self.seenOnly = false }  // for one tap only
         if aim { targetHalf = nil }  // an aimed tap (after one that changed nothing) lands on the spot
         drawChain = false  // a tap ends a drawing run: its drift must not carry into the next stroke
         if y < Self.bannerBand { try await swipeAwayStuckBanner() }  // D116
@@ -1084,7 +1085,11 @@ import Foundation
                 log(String(format: "tap (%.3f, %.3f): hop %ld not seen on the target near the top or a border; from the corner after all", x, y, hops))
                 (before, began) = (screen?.frame, now())
             } else {
-                if arrival == .offTarget { try await self.aim(x, y) }
+                if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true) { try withholdUnseen(x, y) }  // 218
+                if arrival == .offTarget {
+                    try await self.aim(x, y)
+                    if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
+                }
                 // D102: a hop seen on the target starts the next from a known spot; only hops not seen add up.
                 if arrival == .onTarget { hops = 0 }
                 try await clearOfBanners(y)
@@ -1117,7 +1122,12 @@ import Foundation
             // 126 over the cloud 11-12 (g6): Taobao's 购物车 at (0.300, 0.916) was seen at (0.472, 0.953), "too far to
             // trust", and clicked there six times: on 加入购物车, five more in the cart. Seen off target, the wiggle
             // search finds the pointer and corrects it before the click (2-4 s, only then).
-            if try await arrive(x, y, before: before, began: began) == .offTarget { try await self.aim(x, y) }
+            let arrival = try await arrive(x, y, before: before, began: began)
+            if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true) { try withholdUnseen(x, y) }  // 218
+            if arrival == .offTarget {
+                try await self.aim(x, y)
+                if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
+            }
         }
         if viaBorder, let first = firstSeen { learnBorderLift(missedBy: Double(first.y) - y) }
         try await clearOfBanners(y)
@@ -1486,6 +1496,18 @@ import Foundation
     /// within this of its spot (each way), corrected till it does; for that one tap only.
     var tightHalf: (x: Double, y: Double)?
     func aimTightly(_ halfX: Double, _ halfY: Double) { tightHalf = (max(halfX, 0.002), max(halfY, 0.002)) }
+    /// 218 (Echo 217, 12-02 18:22, twenty orders at once: the move to WeCom's field left the pointer 0.10 under it, on
+    /// the Dock, whose red wallpaper takes the red pointer in — 「pointer not seen; clicking at the estimate」, clicked
+    /// twice there; the next tap, reckoned from that place, fell on the Dock's Messages, which opened over both windows,
+    /// and seventeen orders found no window): the next tap, on an iPad, is clicked only where the pointer was seen
+    /// after its move; not seen, nothing is clicked and the tap throws. For that one tap only.
+    var seenOnly = false
+    static func clicksUnseen(_ arrival: Arrival, seenOnly: Bool, pad: Bool) -> Bool { !(pad && seenOnly && arrival == .unseen) }
+    private func withholdUnseen(_ x: Double, _ y: Double) throws -> Never {
+        lastClick = nil
+        log(String(format: "tap (%.3f, %.3f): the pointer not seen there; nothing clicked", x, y))
+        throw DeviceError(message: "没看到游标停在要点的地方，没有点")
+    }
     func aimLoosely(_ halfX: Double, _ halfY: Double) {
         guard UserDefaults.standard.object(forKey: "tapTargetToleranceV1") as? Bool ?? true else { return }
         targetHalf = (min(max(halfX, 0), 0.2), min(max(halfY, 0), 0.035))

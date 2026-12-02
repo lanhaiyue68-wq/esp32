@@ -553,6 +553,7 @@ extension AppModel {
             return await paneSeenTap(s, half: (wide * Double(r.width), tall))
         }
         pointer.aimLoosely(wide * Double(r.width), tall)
+        pointer.seenOnly = true  // 218: not seen after its move, not clicked (the Dock lies under both windows)
         do { try await pointer.tap(s.x, s.y, aim: false); return true } catch {
             DebugLog.write("watch: tap at (\(String(format: "%.3f, %.3f", s.x, s.y))) failed: \(error.localizedDescription)")
             return false
@@ -744,7 +745,7 @@ extension AppModel {
         // the window whole (half the screen, or what the gap leaves it): the strip inside its picture; cut at the drawer: past it
         let whole = Double(r.width) >= 0.47
         let x = whole ? Double(r.minX) + 0.955 * Double(r.width) : min(Double(r.maxX) + 0.03, 0.985)
-        let spot = CGPoint(x: x, y: 0.45 * Double(r.height))
+        let spot = CGPoint(x: x, y: Double(r.minY) + 0.45 * Double(r.height))  // 218: a window may begin under the screen's top
         DebugLog.write(String(format: "watch: WeCom's side drawer is open; closed by a click beside it at (%.3f, %.3f)", Double(spot.x), Double(spot.y)))
         return await paneSeenTap(spot, half: (0.012, 0.03))
     }
