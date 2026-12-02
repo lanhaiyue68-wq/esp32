@@ -152,4 +152,29 @@ import UIKit
         XCTAssertEqual(WatchSettings.choice(weworkOn: false, wechatOff: false), 2, "WeChat alone: WeCom's orders off")
         XCTAssertNil(WatchSettings.choice(weworkOn: false, wechatOff: true), "neither")
     }
+
+    /// One app alone, full screen (the owner's iPad, 12-02 17:00–17:35): what the reader as it is makes of each screen,
+    /// printed for the build's log (ECHO218 full …) — nothing asserted yet.
+    func testPrintsWhatFullScreensReadAs() throws {
+        for name in ["echo218-full-wechat-list", "echo218-full-wechat-chat", "echo218-full-wecom-list", "echo218-full-wecom-chat"] {
+            let frame = try fixture(name)
+            let px = try XCTUnwrap(WatchOCR.Pixels(frame))
+            let wins = XiaoLanPanes.windows(px)
+            print("ECHO218 full \(name) windows \(wins.map { String(format: "x %.3f-%.3f y %.3f-%.3f", Double($0.minX), Double($0.maxX), Double($0.minY), Double($0.maxY)) })")
+            let rows = CandidatePicker.rows(in: frame, top: 0, bottom: 1)
+            let view = XiaoLanPanes.view(rows)
+            print("ECHO218 full \(name) view \(view) title 「\(XiaoLanPanes.titleLine(rows))」 told \(String(describing: XiaoLanPanes.toldApp(rows, crop: frame))) tab \(String(describing: XiaoLanPanes.tabApp(px))) wecomBar \(XiaoLanPanes.weworkBar(rows))")
+            let top = rows.joined().filter { Double($0.box.midY) < 0.09 }.map { String(format: "「%@」@%.3f,%.3f", $0.text, Double($0.box.midX), Double($0.box.midY)) }
+            let foot = rows.joined().filter { Double($0.box.midY) > 0.9 }.map { String(format: "「%@」@%.3f,%.3f", $0.text, Double($0.box.midX), Double($0.box.midY)) }
+            print("ECHO218 full \(name) top \(top) foot \(foot)")
+            let entries = XiaoLanPanes.entries(rows).map { String(format: "「%@」@%.3f,%.3f", $0.name, Double($0.box.minX), Double($0.box.midY)) }
+            print("ECHO218 full \(name) entries \(entries)")
+            let field = XiaoLanPanes.inputField(px)
+            print("ECHO218 full \(name) field \(field.map { String(format: "%.3f,%.3f", Double($0.x), Double($0.y)) } ?? "none") chatBackground \(XiaoLanPanes.chatBackground(px))")
+            if case .chat(let t) = view, let screen = WatchOCR.screen(frame, title: t, rows: rows, banner: false) {
+                for l in screen.lines.suffix(8) { print(String(format: "ECHO218 full %@ line %@「%@」@%.3f", name, l.mine ? "me " : "", String(l.text.prefix(24)), l.y ?? -1)) }
+                print("ECHO218 full \(name) avatars \(XiaoLanMediaFind.avatarTops(px, bottom: px.inputTop(from: 0.12) ?? 0.95).map { String(format: "%.3f", $0) })")
+            }
+        }
+    }
 }
