@@ -408,9 +408,13 @@ enum XiaoLanMediaFind {
             guard Double(p.box.midY) > 0.5, Double(p.box.minX) < 0.4, abs(fieldY - Double(p.box.midY)) <= 0.07,
                   abs(fieldY - Double(p.box.midY)) >= 0.015 else { return false }
             let t = p.text.filter { !$0.isWhitespace }
-            guard let colon = t.firstIndex(where: { $0 == ":" || $0 == "：" }), colon != t.startIndex else { return false }
-            let after = String(t[t.index(after: colon)...])
-            return after.isEmpty || tag(after) != nil
+            if let colon = t.firstIndex(where: { $0 == ":" || $0 == "：" }), colon != t.startIndex {
+                let after = String(t[t.index(after: colon)...])
+                return after.isEmpty || tag(after) != nil
+            }
+            // 218 (CI 12-02, the bar of 18:55 read 「蓝海乐」 with no colon): a name alone at the window's very left — a
+            // bubble's words start past its avatar, 0.13 or more — is the bar's too; none of the quick bar's words
+            return Double(p.box.minX) < 0.1 && (1...12).contains(t.count) && !WatchOCR.quickBarWords.contains(where: { t.contains($0) })
         }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }
 

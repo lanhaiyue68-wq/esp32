@@ -26,8 +26,11 @@ import UIKit
     /// the screen. The two sides of one cell line, 3 px apart at 0.124–0.126, scored 1.92 against the windows' own gap's
     /// 1.84 and the window was cut at its first column.
     func testACellLineOfAnAlbumIsNotTheGapBetweenTheWindows() throws {
+        // the chat a moment before (18:08), the same two windows: their bottoms measured where the Dock is under them
+        _ = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-wechat-chat-before-album"))))
         let frame = try fixture("echo218-wechat-album-cells")
         let wins = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(frame)))
+        print(String(format: "ECHO218 album window x %.3f-%.3f y %.3f-%.3f", Double(wins.first?.minX ?? -1), Double(wins.first?.maxX ?? -1), Double(wins.first?.minY ?? -1), Double(wins.first?.maxY ?? -1)))
         XCTAssertEqual(wins.count, 2)
         guard wins.count == 2 else { return }
         XCTAssertEqual(Double(wins[0].maxX), 474.0 / 960, accuracy: 0.004, "WeChat's window whole, not cut at a cell line")

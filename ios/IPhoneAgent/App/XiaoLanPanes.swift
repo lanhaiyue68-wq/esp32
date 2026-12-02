@@ -207,6 +207,20 @@ import UIKit
                 let inside = side.map { $0 - Double(y) / Double(h) > 0.03 } ?? false
                 if !inside, Double(xs.filter { notWindow($0, y + under) }.count) >= 0.7 * Double(xs.count) {
                     let bottom = Double(y) / Double(h)
+                    // 218 (CI 12-02 on the frame Echo kept at 18:10, WeChat's album open: its own dark foot — 预览 原图
+                    // 发送 on dark grey — taken for what lies under the window, the window cut at 0.85 and its foot's
+                    // words out of its picture, 「＋面板的「照片」没打开相册」 again once the gap was right): a bottom found
+                    // higher than the one measured at this place before, with no colour under it — a dark page's own
+                    // foot, not the wallpaper or the Dock — is the window's inside; the one measured before stands
+                    func coloured(_ x: Int, _ y: Int) -> Bool {
+                        let i = (y * w + x) * 4
+                        let r = Int(px.bytes[i]), g = Int(px.bytes[i + 1]), b = Int(px.bytes[i + 2])
+                        return max(r, g, b) - min(r, g, b) >= 40
+                    }
+                    if let kept = keptBottoms.last(where: { $0.w == w && $0.h == h && abs($0.from - from) <= 6 && abs($0.to - to) <= 6 }),
+                       kept.bottom - bottom > 0.015, Double(xs.filter { coloured($0, y + under) }.count) < 0.5 * Double(xs.count) {
+                        return kept.bottom
+                    }
                     keep(bottom)
                     return bottom
                 }
