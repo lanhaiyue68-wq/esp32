@@ -1571,7 +1571,13 @@ import UIKit
                     dist.append(f.r)
                     if f.edge { edges += 1 }
                 }
-                guard dist.count == 4, edges >= 2, let hi = dist.max(), let lo = dist.min(), hi - lo <= 14 else { continue }
+                // 218 (Echo 217, 12-02 21:47: 腾讯视频 opened over the whole screen — a back's click on its notice — black all
+                // round the button: its dark square on the black shows no edge, 「辅助触控's button not seen」, the apps not
+                // brought back, the watch stopped for good): on a dark ground (the ring under 60) a disk 60 or more brighter
+                // than it is the button with no edge seen. On the frames kept: found on both black ones (0.946, 0.236/0.242),
+                // nothing new on the others.
+                let darkGround = lb < 60 && ld - lb >= 60
+                guard darkGround || (dist.count == 4 && edges >= 2 && (dist.max() ?? 0) - (dist.min() ?? 99) <= 14) else { continue }
                 if best == nil || ld - lb > best!.s { best = (ld - lb, CGPoint(x: cx / w, y: cy / h)) }
             }
         }

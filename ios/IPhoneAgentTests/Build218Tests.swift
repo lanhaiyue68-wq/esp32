@@ -537,4 +537,16 @@ import UIKit
         XCTAssertFalse(XiaoLanMediaFind.moneyBlock([p("一张室内照片", 0.45)], in: block))
         XCTAssertFalse(XiaoLanMediaFind.moneyBlock([p("微信红包", 0.80)], in: block), "words of another message, far under it")
     }
+
+    /// 21:47: 腾讯视频 black over the whole screen, 「辅助触控's button not seen」, the two apps not brought back. On a dark
+    /// ground the button is its bright disk.
+    func testTheAssistiveTouchButtonIsFoundOnABlackScreen() throws {
+        for name in ["echo218-black-app-over-all", "echo218-wecom-incoming-video-call"] {
+            let at = try XCTUnwrap(XiaoLanPanes.assistiveTouchButton(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
+            XCTAssertEqual(Double(at.x), 0.946, accuracy: 0.01, name)
+            XCTAssertEqual(Double(at.y), 0.239, accuracy: 0.01, name)
+        }
+        let usual = try XCTUnwrap(XiaoLanPanes.assistiveTouchButton(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-lists-top")))))
+        XCTAssertEqual(Double(usual.x), 0.946, accuracy: 0.015)
+    }
 }
