@@ -13,11 +13,13 @@ import UIKit
     /// 18:22, twenty orders at once: the move to WeCom's field was not seen to arrive (the pointer lay on the Dock, 0.10
     /// under the field) and was clicked "at the estimate"; the next tap opened the Dock's Messages over both windows.
     func testAnIPadTapAskedToBeSeenIsNotClickedUnseen() {
-        XCTAssertFalse(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: true))
-        XCTAssertTrue(Pointer.clicksUnseen(.onTarget, seenOnly: true, pad: true))
-        XCTAssertTrue(Pointer.clicksUnseen(.offTarget, seenOnly: true, pad: true), "seen off the spot: aimed first, as before")
-        XCTAssertTrue(Pointer.clicksUnseen(.unseen, seenOnly: false, pad: true), "a tap not asked so clicks as before")
-        XCTAssertTrue(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: false), "an iPhone's tap as before")
+        XCTAssertFalse(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: true, unseenUnits: 5660), "that day's move")
+        XCTAssertTrue(Pointer.clicksUnseen(.onTarget, seenOnly: true, pad: true, unseenUnits: 5660))
+        XCTAssertTrue(Pointer.clicksUnseen(.offTarget, seenOnly: true, pad: true, unseenUnits: 5660), "seen off the spot: aimed first, as before")
+        XCTAssertTrue(Pointer.clicksUnseen(.unseen, seenOnly: false, pad: true, unseenUnits: 5660), "a tap not asked so clicks as before")
+        XCTAssertTrue(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: false, unseenUnits: 5660), "an iPhone's tap as before")
+        XCTAssertTrue(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: true, unseenUnits: 120), "a move of a few units cannot have gone far")
+        XCTAssertFalse(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: true, unseenUnits: Int.max / 2), "never seen yet")
     }
 
     /// 18:10 (the frame Echo kept with 「＋面板的「照片」没打开相册」): WeChat's album open, its foot 「预览 原图 发送」 on

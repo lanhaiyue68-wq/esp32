@@ -1085,7 +1085,7 @@ import Foundation
                 log(String(format: "tap (%.3f, %.3f): hop %ld not seen on the target near the top or a border; from the corner after all", x, y, hops))
                 (before, began) = (screen?.frame, now())
             } else {
-                if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true) { try withholdUnseen(x, y) }  // 218
+                if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: CommandChannel.padUnseenUnits) { try withholdUnseen(x, y) }  // 218
                 if arrival == .offTarget {
                     try await self.aim(x, y)
                     if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
@@ -1123,7 +1123,7 @@ import Foundation
             // trust", and clicked there six times: on 加入购物车, five more in the cart. Seen off target, the wiggle
             // search finds the pointer and corrects it before the click (2-4 s, only then).
             let arrival = try await arrive(x, y, before: before, began: began)
-            if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true) { try withholdUnseen(x, y) }  // 218
+            if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: CommandChannel.padUnseenUnits) { try withholdUnseen(x, y) }  // 218
             if arrival == .offTarget {
                 try await self.aim(x, y)
                 if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
@@ -1501,8 +1501,13 @@ import Foundation
     /// twice there; the next tap, reckoned from that place, fell on the Dock's Messages, which opened over both windows,
     /// and seventeen orders found no window): the next tap, on an iPad, is clicked only where the pointer was seen
     /// after its move; not seen, nothing is clicked and the tap throws. For that one tap only.
+    /// A move of a few units (300 or fewer since the pointer was last seen, ~0.05 of the screen: the two places overlap
+    /// and the eye may tell no move) is clicked as before — it cannot have gone far; that day's was 5,660.
     var seenOnly = false
-    static func clicksUnseen(_ arrival: Arrival, seenOnly: Bool, pad: Bool) -> Bool { !(pad && seenOnly && arrival == .unseen) }
+    static let seenOnlyOver = 300
+    static func clicksUnseen(_ arrival: Arrival, seenOnly: Bool, pad: Bool, unseenUnits: Int) -> Bool {
+        !(pad && seenOnly && arrival == .unseen && unseenUnits > seenOnlyOver)
+    }
     private func withholdUnseen(_ x: Double, _ y: Double) throws -> Never {
         lastClick = nil
         log(String(format: "tap (%.3f, %.3f): the pointer not seen there; nothing clicked", x, y))
