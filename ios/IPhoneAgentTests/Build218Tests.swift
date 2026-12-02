@@ -436,4 +436,20 @@ import UIKit
         XCTAssertEqual(ChatToolLink.quoteFor(m("[语音] 4\"\n语音转文字：多少钱", group: true)), "[语音]", "a voice note that asks")
         XCTAssertEqual(ChatToolLink.quoteFor(m("[语音] 4\"\n语音转文字：好的知道了", group: true)), "")
     }
+
+    /// 20:37, WeCom: 「引用」 clicked, 「no keyboard came; its field tapped」, 「no keyboard after the field's tap; once
+    /// more」 — and that second tap, on the field's old place, typed 「j」 on 简体拼音, up over both windows by then (the
+    /// frame kept 15 s on). Is that keyboard told in WeCom's own picture? Printed, and asserted.
+    func testTheSystemKeyboardOverWeComIsTold() throws {
+        let crop = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wecom-system-keyboard"), CGRect(x: 0.490, y: 0, width: 0.510, height: 0.898)))
+        let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+        let low = rows.joined().filter { Double($0.box.midY) > 0.7 }.map { "「\($0.text)」" }
+        let top = XiaoLanPanes.keyboardTop(rows)
+        print("ECHO218 keyboard top \(top.map { String(format: "%.3f", $0) } ?? "nil") ours \(CandidatePicker.ourKeyboardShown(rows: rows)) low \(low)")
+        XCTAssertNotNil(top, "简体拼音 over the window's foot: \(low)")
+        if let px = WatchOCR.Pixels(crop), let field = XiaoLanPanes.inputField(px, above: top.map { $0 - 0.005 } ?? 1) {
+            print(String(format: "ECHO218 keyboard field %.3f,%.3f", Double(field.x), Double(field.y)))
+            XCTAssertLessThan(Double(field.y), top ?? 1, "the field over the keyboard, never a key")
+        }
+    }
 }
