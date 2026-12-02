@@ -147,10 +147,36 @@ enum WatchOCR {
 
     /// 183 (Echo 182 overnight, 11-26: "¥发起收款 •推荐客服", "发起收款 ●推荐客服" reported 24 times): a line that is
     /// WeCom's quick bar (its buttons read with their icons as ¥ • ●, a stray character at most) is dropped too.
+    /// 218 (the owner's rule of 12-02: a call is left alone — not answered, not asked about; Echo 217 21:37, WeChat: the
+    /// two calls not taken that night stood in the chat as 「の未應答」 and 「口未應答」 — the handset's and the camera's
+    /// mark read as a stray character — were reported as two messages and answered 「不好意思，我没太明白您的意思」):
+    /// a call's own record in a chat is no message. Told by its words alone when only a call says them; 「已取消」 and
+    /// 「已拒绝」, which a person may write, only with the mark's stray character by them.
+    static let callRecords = ["未应答", "未應答", "未接听", "未接聽", "对方已取消", "對方已取消", "对方无应答", "對方無應答",
+                              "对方已拒绝", "對方已拒絕", "忙线未接听", "忙線未接聽", "对方忙线中", "對方忙線中"]
+    static let callRecordsMarked = ["已取消", "已拒绝", "已拒絕"]
+    static func callRecord(_ text: String) -> Bool {
+        var bare = text.filter { !$0.isWhitespace }
+        for tag in ["[语音通话]", "[視頻通話]", "[视频通话]", "[語音通話]", "［语音通话］", "［视频通话］", "语音通话", "视频通话", "語音通話", "視頻通話", "視訊通話"] {
+            bare = bare.replacingOccurrences(of: tag, with: "")
+        }
+        if bare.range(of: #"^.{0,2}(通话时长|通話時長|聊天时长|聊天時長)\d{1,2}[:：]\d{2}([:：]\d{2})?.{0,1}$"#, options: .regularExpression) != nil { return true }
+        if callRecords.contains(where: { bare.hasSuffix($0) && bare.count <= $0.count + 2 || bare.hasPrefix($0) && bare.count <= $0.count + 2 }) { return true }
+        // one stray character with it, and that no word's: the mark as it is read (「し」, 「の」, 「C」, 「口」) — 「订单已取消」 is a message
+        func mark(_ rest: Substring) -> Bool {
+            guard rest.count == 1, let c = rest.unicodeScalars.first else { return false }
+            return rest == "口" || !c.properties.isIdeographic
+        }
+        return callRecordsMarked.contains { p in
+            (bare.hasSuffix(p) && mark(bare.dropLast(p.count))) || (bare.hasPrefix(p) && mark(bare.dropFirst(p.count)))
+        }
+    }
+
     static func withoutUIWords(_ text: String) -> String {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let bare = t.filter { !$0.isWhitespace }
         if uiPhrases.contains(bare) { return "" }
+        if callRecord(bare) { return "" }  // 218
         // 193 (N75, Echo 193 11-27 21:35: a stray 「し」 read off WeChat's window went to the server as a message and was
         // answered): a line of one or two kana only is no one's words here (the chats are Chinese; an icon read as kana)
         if (1...2).contains(bare.count), bare.unicodeScalars.allSatisfy({ (0x3040...0x30FF).contains($0.value) }) { return "" }

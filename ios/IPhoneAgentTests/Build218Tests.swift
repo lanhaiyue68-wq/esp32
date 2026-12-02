@@ -487,4 +487,17 @@ import UIKit
             XCTAssertFalse(XiaoLanPanes.incomingCall(CandidatePicker.rows(in: try fixture(name), top: 0, bottom: 1)), name)
         }
     }
+
+    /// 21:37, WeChat: the two calls not taken stood in the chat as 「の未應答」 and 「口未應答」, were reported as messages
+    /// and answered. A call's record is no message; words a person may write are.
+    func testACallsRecordInAChatIsNoMessage() {
+        for read in ["の未應答", "口未應答", "未应答", "对方已取消", "C对方已取消", "通话时长 00:12", "聊天時長 1:02:03", "[语音通话]未接听", "视频通话 对方无应答", "し已取消"] {
+            XCTAssertTrue(WatchOCR.callRecord(read), read)
+            XCTAssertEqual(WatchOCR.withoutUIWords(read), "", read)
+        }
+        for said in ["已取消", "订单已取消", "他一直未应答我的消息怎么办", "通话时长是多少", "好的", "已拒绝"] {
+            XCTAssertFalse(WatchOCR.callRecord(said), said)
+        }
+        XCTAssertEqual(WatchOCR.withoutUIWords("订单已取消"), "订单已取消")
+    }
 }
