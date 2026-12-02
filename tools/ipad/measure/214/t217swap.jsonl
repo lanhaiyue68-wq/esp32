@@ -1,0 +1,26 @@
+{"at": "16:59:24", "side": "企微", "type": 203, "to": ["蓝海乐"], "say": "Echo217换0乙：左边企微发一句", "ok": true, "why": "", "cost": 13, "wall": 13.2}
+{"at": "16:59:33", "side": "微信", "type": 203, "to": ["蓝海乐"], "say": "Echo217换0甲：右边微信发一句", "ok": true, "why": "", "cost": 9.1, "wall": 9.2}
+{"at": "17:00:03", "side": "微信", "type": 203, "to": ["蓝海乐"], "say": "Echo217换1甲：微信私聊发字", "ok": true, "why": "", "cost": 9.7, "wall": 9.9}
+{"at": "17:00:15", "side": "企微", "type": 203, "to": ["蓝海乐"], "say": "Echo217换1乙：企微私聊发字", "ok": true, "why": "", "cost": 12.2, "wall": 12.3}
+{"at": "17:00:30", "side": "微信", "type": 203, "to": ["测试群"], "say": "Echo217换1丙：微信群里发字", "ok": true, "why": "", "cost": 14.9, "wall": 14.9}
+{"at": "17:00:48", "side": "企微", "type": 203, "to": ["企微测试群"], "say": "Echo217换1丁：企微群里发字", "ok": true, "why": "", "cost": 18, "wall": 18.0}
+{"at": "17:01:20", "side": "微信", "type": 204, "to": ["蓝海乐"], "say": "Echo217换1引用回复微信", "ok": true, "why": "", "cost": 31.9, "wall": 31.9}
+{"at": "17:01:41", "side": "企微", "type": 204, "to": ["蓝海乐"], "say": "Echo217换1引用回复企微", "ok": true, "why": "", "cost": 21.5, "wall": 21.5}
+{"at": "17:01:55", "side": "微信", "type": 203, "to": ["蓝海乐"], "say": "Echo217换2甲：微信私聊发字", "ok": true, "why": "", "cost": 8.5, "wall": 8.7}
+{"at": "17:02:03", "side": "企微", "type": 203, "to": ["蓝海乐"], "say": "Echo217换2乙：企微私聊发字", "ok": true, "why": "", "cost": 8, "wall": 8.1}
+{"at": "17:02:18", "side": "微信", "type": 203, "to": ["测试群"], "say": "Echo217换2丙：微信群里发字", "ok": true, "why": "", "cost": 14.8, "wall": 14.8}
+{"at": "17:02:36", "side": "企微", "type": 203, "to": ["企微测试群"], "say": "Echo217换2丁：企微群里发字", "ok": true, "why": "", "cost": 18.7, "wall": 18.7}
+{"at": "17:03:09", "side": "微信", "type": 204, "to": ["蓝海乐"], "say": "Echo217换2引用回复微信", "ok": true, "why": "", "cost": 32.1, "wall": 32.1}
+{"at": "17:03:31", "side": "企微", "type": 204, "to": ["蓝海乐"], "say": "Echo217换2引用回复企微", "ok": true, "why": "", "cost": 22.3, "wall": 22.3}
+{"at": "17:03:52", "side": "企微", "type": 218, "to": ["蓝海乐"], "say": "/files/EchoTest218.pdf", "ok": false, "why": "企业微信的「文件 › 从本地文件选择」没打开", "cost": 21, "wall": 21.1}
+{"at": "17:04:21", "side": "企微", "type": 203, "to": ["蓝海乐"], "say": "Echo217换2戊：企微发完文件接着发字", "ok": true, "why": "", "cost": 28.7, "wall": 28.8}
+{"at": "17:04:55", "side": "微信", "type": 218, "to": ["蓝海乐"], "say": "/files/EchoTest218.pdf", "ok": false, "why": "微信的「文件 › 手机文件 › 选取」没打开", "cost": 33.8, "wall": 33.9}
+{"at": "17:05:30", "side": "微信", "type": 203, "to": ["蓝海乐"], "say": "Echo217换2己：微信发完文件接着发字", "ok": true, "why": "", "cost": 35.3, "wall": 35.4}
+{"at": "17:05:47", "side": "微信", "type": 203, "to": ["蓝海乐"], "say": "Echo217换3甲：微信私聊发字", "ok": true, "why": "", "cost": 11.6, "wall": 11.7}
+{"at": "17:06:00", "side": "企微", "type": 203, "to": ["蓝海乐"], "say": "Echo217换3乙：企微私聊发字", "ok": true, "why": "", "cost": 13.7, "wall": 13.7}
+{"at": "17:06:15", "side": "微信", "type": 203, "to": ["测试群"], "say": "Echo217换3丙：微信群里发字", "ok": true, "why": "", "cost": 14.9, "wall": 14.9}
+{"at": "17:06:33", "side": "企微", "type": 203, "to": ["企微测试群"], "say": "Echo217换3丁：企微群里发字", "ok": true, "why": "", "cost": 17.7, "wall": 17.8}
+{"at": "17:07:03", "side": "微信", "type": 204, "to": ["蓝海乐"], "say": "Echo217换3引用回复微信", "ok": true, "why": "", "cost": 29.9, "wall": 30.0}
+{"at": "17:07:24", "side": "企微", "type": 204, "to": ["蓝海乐"], "say": "Echo217换3引用回复企微", "ok": true, "why": "", "cost": 21.2, "wall": 21.2}
+{"at": "17:07:52", "side": "企微", "type": 218, "to": ["企微测试群"], "say": "/files/EchoTest218.png", "ok": true, "why": "", "cost": 27.4, "wall": 27.4}
+{"at": "17:08:39", "side": "微信", "type": 218, "to": ["测试群"], "say": "files/EchoTest218.docx", "ok": false, "why": "微信的「文件 › 手机文件 › 选取」没打开", "cost": 47, "wall": 47.2}
