@@ -50,7 +50,10 @@ import UIKit
             guard w.count >= 6, r.count >= w.count else { return false }
             for i in 0...(r.count - w.count) {
                 let differ = zip(r[i..<(i + w.count)], w).filter { $0 != $1 }
-                if differ.count == 1, !differ.contains(where: { $0.isNumber || $1.isNumber }) { return true }
+                // 218 (Echo 217, 12-02 18:08, WeChat: 「EchoTest_note.txt」 sent, its card at the chat's foot read
+                // 「Ecnolest_note.txt」 — an h and a T — 「结果不明」 again): one letter in six may be read as another
+                // (two of a name of twelve; 「ECholesl218」 for 「EchoTest218」, two of eleven, is still another name)
+                if (1...max(1, w.count / 6)).contains(differ.count), !differ.contains(where: { $0.isNumber || $1.isNumber }) { return true }
             }
             return false
         }

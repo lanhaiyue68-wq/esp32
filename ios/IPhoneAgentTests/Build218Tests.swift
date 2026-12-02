@@ -63,4 +63,18 @@ import UIKit
         let album = try fixture("echo218-wechat-album-cells")
         for win in XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(album))) { XCTAssertEqual(Double(win.minY), 0) }
     }
+
+    /// 18:08, WeChat: 「EchoTest_note.txt」 went out — its card is at the chat's foot in the frame kept — and was told
+    /// 「结果不明」: the card was read 「Ecnolest_note.txt」 (debug.log's line, as read).
+    func testAFileNameReadWithTwoLettersWrongIsThatFile() {
+        func rows(_ t: [String]) -> [[CandidatePicker.Piece]] {
+            t.enumerated().map { [CandidatePicker.Piece(text: $1, box: CGRect(x: 0.2, y: 0.5 + 0.05 * Double($0), width: 0.4, height: 0.02))] }
+        }
+        let stem = XiaoLanGroups.fileStem("EchoTest_note.txt")
+        let read = rows(["Echo217补微信2：转发用这", "句", "Ecnolest_note.txt", "1KB"])
+        XCTAssertNotNil(XiaoLanGroups.findFile(read, stem, band: 0.1...0.95), "as it was read")
+        XCTAssertNil(XiaoLanGroups.findFile(rows(["EchoTest_pack.zip", "1KB"]), stem, band: 0.1...0.95), "another file")
+        XCTAssertNil(XiaoLanGroups.findFile(rows(["Ecnolesl_nole.txt"]), stem, band: 0.1...0.95), "four letters is another name")
+        XCTAssertNil(XiaoLanGroups.findFile(rows(["ECholesl218.paf"]), "EchoTest218", band: 0.1...0.95), "214: two letters of eleven")
+    }
 }
