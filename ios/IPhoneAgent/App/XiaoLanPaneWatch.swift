@@ -827,11 +827,29 @@ extension AppModel {
                 }
                 return true
             }
-            if let s = pointer.seenOff {
+            if let first = pointer.seenOff {
                 pointer.seenOff = nil
-                guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, who) else { return false }  // 214
-                DebugLog.write("watch: \(who): back: " + String(format: "the first stop seen at (%.3f, %.3f), then the short hop to the arrow (%.3f, %.3f), seen on it",
-                                                                Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
+                // 215 (Pointer.seenStill; 12-02: the first stop was read with the pointer under way, and the hop from
+                // there went past the arrow): the first stop looked at again at rest. On the arrow already, clicked
+                // where it rests, no hop; else the hop starts from where it rests; not seen at rest, nothing is
+                // clicked this round.
+                guard let s = await pointer.seenStill(Double(arrowAim.x), Double(arrowAim.y), window: 0.15) else {
+                    DebugLog.write("watch: \(who): back: " + String(format: "the first stop, read at (%.3f, %.3f), is not seen at rest; nothing clicked this round",
+                                                                    Double(first.x), Double(first.y)))
+                    return false
+                }
+                if XiaoLanPanes.hopOnArrow(s, arrow: arrow) {
+                    DebugLog.write("watch: \(who): back: " + String(format: "the first stop read at (%.3f, %.3f), at rest at (%.3f, %.3f), on the arrow (%.3f, %.3f), seen on it; clicked there",
+                                                                    Double(first.x), Double(first.y), Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
+                    do { try await pointer.clickInPlace() } catch {
+                        DebugLog.write("watch: \(who): back: the click failed: \(error.localizedDescription)")
+                        return false
+                    }
+                } else {
+                    guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, who) else { return false }  // 214
+                    DebugLog.write("watch: \(who): back: " + String(format: "the first stop seen at (%.3f, %.3f), then the short hop to the arrow (%.3f, %.3f), seen on it",
+                                                                    Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
+                }
                 if windows == 2, await paneWindowCount(after: t) == 1 {
                     DebugLog.write("watch: a window is gone after the back arrow; watch stopped")
                     stopWatch("有一个窗口不见了：请点 Dock 上它的图标叫回来，再开守候")
@@ -885,7 +903,7 @@ extension AppModel {
             DebugLog.write("watch: \(who): back: the short hop failed: \(error.localizedDescription)")
             return false
         }
-        let rest = await pointer.seenAtRest(Double(aim.x), Double(aim.y))
+        let rest = await pointer.seenStill(Double(aim.x), Double(aim.y))  // 215: at rest by two frames, not by 0.2 s of quiet
         guard let seen = rest, XiaoLanPanes.hopOnArrow(seen, arrow: arrow) else {
             let where_ = rest.map { String(format: "seen at (%.3f, %.3f)", Double($0.x), Double($0.y)) } ?? "not seen"
             DebugLog.write("watch: \(who): back: " + String(format: "after the short hop to (%.3f, %.3f) the pointer is %@; nothing clicked this round",

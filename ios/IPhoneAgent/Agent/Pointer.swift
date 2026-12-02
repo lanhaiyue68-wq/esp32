@@ -917,6 +917,58 @@ import Foundation
         return Vision.seenPointer(frame, near: CGPoint(x: x, y: y), window: 0.08)
     }
 
+    /// 215 (Echo 214, 12-02 10:42:55, WeCom's back, the screen's frames kept from outside against the log: the first
+    /// stop was read at (0.452, 0.031) with the pointer under way — the next frame, 0.2 s on, had it at rest at
+    /// (0.527, 0.045), on the arrow — and the hop from the place read took it 0.065 past; by WeChat's arrow, at the
+    /// screen's left, such hops ended at its edge or off it: 6 of 16 not clicked that morning, four backs 10–35 s late.
+    /// The frames come ~0.25 s apart and settled's coarse look does not see a pointer move, so its quiet says nothing
+    /// of the pointer): the pointer at one place in two frames in a row is at rest — that place; nil when it is not
+    /// seen at rest. No nudge, nothing moved for the look; a frame more (~0.25 s) than seenAtRest. Where it rests is
+    /// the tracked place (185).
+    func seenStill(_ x: Double, _ y: Double, window: Double = 0.08) async -> CGPoint? {
+        guard let screen, screen.live else { return nil }
+        let near = CGPoint(x: x, y: y)
+        await screen.settled(quiet: 0.15, least: 0.2, most: 0.8)
+        var looks = [screen.frame.flatMap { Vision.seenPointer($0, near: near, window: window) }]
+        while true {
+            // no newer frame in time: nothing on the screen moves, the last look stands
+            let newer = await screen.fresh(since: now(), timeout: Self.stillWait) != nil
+            if newer { looks.append(screen.frame.flatMap { Vision.seenPointer($0, near: near, window: window) }) }
+            switch Self.stillVerdict(looks, ended: !newer) {
+            case .rest(let at):
+                Self.syncPad(at)
+                return at
+            case .unseen: return nil
+            case .more: continue
+            }
+        }
+    }
+
+    enum StillVerdict: Equatable { case rest(CGPoint), unseen, more }
+    static let stillLooks = 4
+    static let stillWait = 0.5
+    /// The red ring's tip wanders ~0.004 from one frame to the next where it rests; under way it goes far more.
+    static let stillWithin = 0.006
+
+    /// 215: what the looks so far say (each from a newer frame than the one before; ended: no newer frame came in
+    /// time). The last two at one place: at rest there. The last two both without it: not seen. No newer frame: the
+    /// last look stands. Under way through stillLooks frames more: no place to take.
+    static func stillVerdict(_ looks: [CGPoint?], ended: Bool) -> StillVerdict {
+        let n = looks.count
+        if n >= 2 {
+            if let a = looks[n - 2], let b = looks[n - 1] {
+                if abs(Double(a.x - b.x)) <= stillWithin && abs(Double(a.y - b.y)) <= stillWithin { return .rest(b) }
+            } else if looks[n - 2] == nil && looks[n - 1] == nil {
+                return .unseen
+            }
+        }
+        if ended {
+            if let last = looks.last, let at = last { return .rest(at) }
+            return .unseen
+        }
+        return n > stillLooks ? .unseen : .more
+    }
+
     /// 184: where the pointer is now, looked for around (x, y) (on an iPad by a slow nudge); nil when it is not seen.
     func lookFor(_ x: Double, _ y: Double) async throws -> CGPoint? { try await find(x, y) }
 
