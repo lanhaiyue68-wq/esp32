@@ -78,6 +78,31 @@ import UIKit
                 CGRect(x: r0, y: rt, width: r1 - r0, height: windowBottom(px, luma, from: gap.b, to: outerRight) - rt)]
     }
 
+    /// 218 (user 12-02: 「可以單開企微或者單開個微」; the owner's iPad 17:00–17:35, docs/fullscreen-layout-2026-12-02.md):
+    /// WeCom alone and full screen is two columns — its list on white to 0.395 of the screen across, the chat (or nothing)
+    /// on grey from there. Where the columns meet (a fraction of the screen): the column between 0.30 and 0.50 across
+    /// where white turns 8 to 30 darker on four rows in five between 0.10 and 0.70 down (a keyboard under them or not);
+    /// nil: no such column — WeChat full screen, an album or a sheet over the whole screen, two windows side by side on
+    /// the wallpaper (their edges are sharper). On the frames kept that day: 0.394 on WeCom's 23 full screens.
+    static func columns(_ px: WatchOCR.Pixels) -> Double? {
+        let w = px.w, h = px.h
+        guard w > 40, h > 40 else { return nil }
+        func luma(_ x: Int, _ y: Int) -> Int {
+            let i = (y * w + x) * 4
+            return (Int(px.bytes[i]) * 3 + Int(px.bytes[i + 1]) * 6 + Int(px.bytes[i + 2])) / 10
+        }
+        let ys = (0..<61).map { Int((0.10 + 0.01 * Double($0)) * Double(h)) }
+        var best: (x: Int, n: Int)?
+        for x in Int(0.30 * Double(w))..<Int(0.50 * Double(w)) {
+            let n = ys.filter { y in
+                let white = luma(x - 2, y), step = white - luma(x + 1, y)
+                return white >= 240 && step >= 8 && step <= 30
+            }.count
+            if n * 5 >= ys.count * 4, n > (best?.n ?? 0) { best = (x, n) }
+        }
+        return best.map { Double($0.x) / Double(w) }
+    }
+
     /// 218 (Echo 217, 12-02 17:42: the two windows called back by 开始守候 lay 38 px lower than in the morning, the Home
     /// Screen's wallpaper over them — tops at 0.030, titles at 0.082; every spot here is a fraction of a window taken to
     /// begin at the screen's top, so a back arrow's click would have gone by the window's own buttons, and the watch

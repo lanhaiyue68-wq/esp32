@@ -205,4 +205,16 @@ import UIKit
             }
         }
     }
+
+    /// WeCom alone, full screen: its list's column ends and the chat's begins at 0.395 of the screen (379 px of 960);
+    /// WeChat full screen and two windows side by side have no such column.
+    func testWeComsTwoColumnsMeetWhereWhiteTurnsGrey() throws {
+        for name in ["echo218-full-wecom-list", "echo218-full-wecom-chat"] {
+            let at = try XCTUnwrap(XiaoLanPanes.columns(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
+            XCTAssertEqual(at, 379.0 / 960, accuracy: 0.004, name)
+        }
+        for name in ["echo218-full-wechat-list", "echo218-full-wechat-chat", "echo218-lists-top", "echo218-wecom-dark-picture"] {
+            XCTAssertNil(XiaoLanPanes.columns(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
+        }
+    }
 }
