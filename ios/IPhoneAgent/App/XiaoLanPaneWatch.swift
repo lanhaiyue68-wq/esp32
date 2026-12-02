@@ -819,7 +819,7 @@ extension AppModel {
     }
 
     func paneBackClick(_ look: PaneLook, _ who: String, refound: Bool = false) async -> Bool {
-        let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.back, in: look.rect)
+        let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanPanes.back, to: look.rect), in: look.rect)  // 218: its distance from the window's corner, whatever the window's size
         // 209: a hop to the arrow from where the pointer is seen goes to where a click lands on it (Pointer.padClickOffset)
         // 215: the hop's click is aimed where the straight tap's is (XiaoLanPanes.backClick), inside the box it is
         // judged by, not on that box's upper edge

@@ -288,6 +288,22 @@ import UIKit
         return ["正在输入", "正在輸入", "正在讲话", "正在講話", "正在说话", "正在說話"].contains { t.contains($0) }
     }
 
+    /// 218 (user 12-02: one app alone, full screen; other iPads): a spot written as a fraction of the windows Echo was
+    /// made on — two side by side on the customer's iPad, each 0.494 of the screen across and 0.898 down — as a fraction
+    /// of this window. A button sits a fixed distance from the nearer edge whatever the window's size (measured 12-02:
+    /// the back arrow 26 px from the left in half a screen and in a whole one; ＋ 29–35 px from the right): the nearer
+    /// edge's distance is kept. A window about that size (within 0.06 across, 0.05 down) is left exactly as it is.
+    static let madeOn = (w: 0.494, h: 0.898)
+    static func fitted(_ p: CGPoint, to r: CGRect) -> CGPoint {
+        func fit(_ v: Double, made: Double, now: Double, within: Double) -> Double {
+            guard now > 0.05, abs(now - made) > within else { return v }
+            let k = made / now
+            return v < 0.5 ? v * k : 1 - (1 - v) * k
+        }
+        return CGPoint(x: fit(Double(p.x), made: madeOn.w, now: Double(r.width), within: 0.06),
+                       y: fit(Double(p.y), made: madeOn.h, now: Double(r.height), within: 0.05))
+    }
+
     /// A point in a window (its fractions) on the whole screen.
     static func onScreen(_ p: CGPoint, in r: CGRect) -> CGPoint {
         CGPoint(x: r.minX + p.x * r.width, y: r.minY + p.y * r.height)

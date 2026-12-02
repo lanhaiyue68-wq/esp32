@@ -217,4 +217,25 @@ import UIKit
             XCTAssertNil(XiaoLanPanes.columns(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
         }
     }
+
+    /// A button keeps its distance from the window's nearer edge: the back arrow, 0.062 of half a screen from its left,
+    /// is 0.031 of a whole screen from its left (measured full screen 12-02: 26 px of 960, 0.027); a window the size Echo
+    /// was made on is left exactly as it is.
+    func testASpotKeepsItsDistanceFromTheNearerEdge() {
+        let half = CGRect(x: 0.507, y: 0, width: 0.493, height: 0.898)
+        XCTAssertEqual(XiaoLanPanes.fitted(XiaoLanPanes.back, to: half), XiaoLanPanes.back, "side by side: unchanged")
+        XCTAssertEqual(XiaoLanPanes.fitted(XiaoLanPanes.back, to: CGRect(x: 0, y: 0.03, width: 0.494, height: 0.868)), XiaoLanPanes.back, "38 px lower: unchanged")
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let back = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanPanes.back, to: whole), in: whole)
+        XCTAssertEqual(Double(back.x), 0.0306, accuracy: 0.001)
+        XCTAssertEqual(Double(back.y), 0.0521, accuracy: 0.001, "WeChat's arrow full screen: (0.027, 0.053)")
+        // WeCom's chat column full screen (0.396 to the right edge): its arrow measured at (0.419, 0.053); half a screen's
+        // spot is 0.0066 right of the arrow's middle, and so is this one
+        let pane = CGRect(x: 0.396, y: 0, width: 0.604, height: 1)
+        let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanPanes.back, to: pane), in: pane)
+        XCTAssertEqual(Double(arrow.x), 0.4266, accuracy: 0.001)
+        // ＋ at a window's right: its distance from the right edge kept
+        let plus = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(CGPoint(x: 0.927, y: 0.064), to: whole), in: whole)
+        XCTAssertEqual(Double(plus.x), 1 - 0.073 * 0.494, accuracy: 0.001)
+    }
 }

@@ -1014,7 +1014,7 @@ extension AppModel {
     /// From a group's chat to its page (•••).
     private func groupInfo(_ chat: PaneLook, _ app: XiaoLanOrders.App) async -> PaneLook? {
         // 197 (N93, Echo 197 11-28: WeChat's ＋ clicked 0.012 off its middle, beside the icon): these icons ±0.0095 across
-        await groupStep(chat, XiaoLanGroups.more(app), "the group's page (•••)", wide: 0.02, tall: 0.008, until: { XiaoLanGroups.infoPage($0.rows) })
+        await groupStep(chat, XiaoLanPanes.fitted(XiaoLanGroups.more(app), to: chat.rect), "the group's page (•••)", wide: 0.02, tall: 0.008, until: { XiaoLanGroups.infoPage($0.rows) })
     }
 
     /// Each of `names` searched in a picker and picked: the first result named so whose pick the 完成 count then counts.
@@ -1212,7 +1212,7 @@ extension AppModel {
         let appName = groupAppName(app)
         watchStatus = "创建群…"
         guard let list = await groupList(app, &state) else { return (false, "\(appName)没有回到会话列表") }
-        guard let menu = await groupStep(list, XiaoLanGroups.plus(app), "＋", wide: 0.02, tall: 0.008, until: { XiaoLanGroups.find($0.rows, XiaoLanGroups.createTitles) != nil }),
+        guard let menu = await groupStep(list, XiaoLanPanes.fitted(XiaoLanGroups.plus(app), to: list.rect), "＋", wide: 0.02, tall: 0.008, until: { XiaoLanGroups.find($0.rows, XiaoLanGroups.createTitles) != nil }),
               let item = XiaoLanGroups.find(menu.rows, XiaoLanGroups.createTitles) else { return (false, "\(appName)的＋菜单没有打开") }
         guard let page = await groupStep(menu, item, "发起群聊", wide: 0.08, tall: 0.010, until: { XiaoLanGroups.picker($0.rows, titles: XiaoLanGroups.createTitles) }) else {
             return (false, "\(appName)的发起群聊页没有打开")
@@ -1919,7 +1919,7 @@ extension AppModel {
                             _ state: inout PaneWatchState) async -> (entries: [[String: Any]]?, why: String) {
         let opened = await groupOpen(.wechat, friend, exact: false, &state)
         guard let chat = opened.look else { return (nil, opened.why) }
-        guard var details = await groupStep(chat, XiaoLanGroups.more(.wechat), "聊天详情 (•••)", wide: 0.02, tall: 0.008,
+        guard var details = await groupStep(chat, XiaoLanPanes.fitted(XiaoLanGroups.more(.wechat), to: chat.rect), "聊天详情 (•••)", wide: 0.02, tall: 0.008,
                                             until: { XiaoLanGroups.find($0.rows, ["聊天详情", "聊天詳情"], band: 0...0.09) != nil }) else {
             return (nil, "「\(friend)」的聊天详情没有打开")
         }
