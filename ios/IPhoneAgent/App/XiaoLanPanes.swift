@@ -288,6 +288,27 @@ import UIKit
         return ["正在输入", "正在輸入", "正在讲话", "正在講話", "正在说话", "正在說話"].contains { t.contains($0) }
     }
 
+    /// 218 (Echo 217, 12-02 20:06, ten orders to each side, one a second, both chats left open: WeChat's first went;
+    /// WeCom's next took the keyboard to its own window and put it down after its send — and WeChat's input bar stayed
+    /// where the keyboard had held it, 0.80 down the window, a blank panel under it to the window's foot, no keyboard on
+    /// the screen: 「a "field" at 0.799 with no keyboard up is not the bar's; not clicked」, nine orders of nine not sent):
+    /// the bar held up the window. Under the field found there is nothing but the bar's own blank panel down to the
+    /// window's foot — no words read in it, and lighter than a chat's grey (247 against 237 on the frame kept; the
+    /// window's right fifth, where the other window's shadow falls, is not looked at). A white bubble or a file's card
+    /// half way up a chat has the chat's grey, or more lines, under it.
+    static func barHeldUp(_ rows: [[Piece]], _ px: WatchOCR.Pixels, field: CGPoint) -> Bool {
+        let under = Double(field.y) + 0.045
+        guard Double(field.y) >= 0.5, under < 0.93 else { return false }
+        if rows.joined().contains(where: { Double($0.box.midY) > under - 0.01 && Double($0.box.midY) < 0.985 }) { return false }
+        for y in stride(from: under, through: 0.96, by: 0.02) {
+            for x in [0.15, 0.3, 0.45, 0.6] {
+                let (r, g, b) = px.rgb(x, y)
+                if max(r, g, b) - min(r, g, b) > 12 || (r * 3 + g * 6 + b) / 10 < 242 { return false }
+            }
+        }
+        return true
+    }
+
     /// 218 (user 12-02: one app alone, full screen; other iPads): a spot written as a fraction of the windows Echo was
     /// made on — two side by side on the customer's iPad, each 0.494 of the screen across and 0.898 down — as a fraction
     /// of this window. A button sits a fixed distance from the nearer edge whatever the window's size (measured 12-02:

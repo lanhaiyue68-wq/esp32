@@ -269,4 +269,27 @@ import UIKit
         XCTAssertEqual(ChatToolLink.quoteLine("[链接] https://v.douyin.com/abc/\n网页：…"), "https://v.douyin.com/abc/", "192")
         XCTAssertEqual(ChatToolLink.quoteLine("12:30 开会"), "12:30 开会", "a line of words that begins with a time is its words")
     }
+
+    /// 20:06, ten orders to each side at once: WeChat's input bar left 0.80 down its window by a keyboard that had gone
+    /// to WeCom's window and been put down — 「a "field" at 0.799 with no keyboard up is not the bar's」, nine orders not
+    /// sent. The frame kept at the first refusal; and a chat with 小藍's keyboard up under its bar (words under it).
+    func testAnInputBarHeldUpTheWindowIsStillTheBar() throws {
+        let held = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wechat-bar-held-up"), CGRect(x: 0, y: 0, width: 0.477, height: 0.898)))
+        let px = try XCTUnwrap(WatchOCR.Pixels(held))
+        let rows = CandidatePicker.rows(in: held, top: 0, bottom: 1)
+        let field = try XCTUnwrap(XiaoLanPanes.inputField(px))
+        let low = rows.joined().filter { Double($0.box.midY) > 0.7 }.map { String(format: "「%@」@%.3f", $0.text, Double($0.box.midY)) }
+        print("ECHO218 held field \(String(format: "%.3f,%.3f", Double(field.x), Double(field.y))) low \(low)")
+        XCTAssertEqual(Double(field.y), 0.80, accuracy: 0.02, "the bar where the keyboard left it")
+        XCTAssertTrue(XiaoLanPanes.barHeldUp(rows, px, field: field), "\(low)")
+        // a file's card up the same chat, were it taken for a field: the chat goes on under it
+        XCTAssertFalse(XiaoLanPanes.barHeldUp(rows, px, field: CGPoint(x: 0.45, y: 0.52)))
+        // 小藍's keyboard up under the bar (its own words under the field): no bar held up — the keyboard is there
+        let typing = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wechat-video-above-replies"), CGRect(x: 0, y: 0, width: 0.495, height: 0.898)))
+        let tpx = try XCTUnwrap(WatchOCR.Pixels(typing))
+        let trows = CandidatePicker.rows(in: typing, top: 0, bottom: 1)
+        if let tf = XiaoLanPanes.inputField(tpx, above: XiaoLanPanes.keyboardTop(trows).map { $0 - 0.005 } ?? 1) {
+            XCTAssertFalse(XiaoLanPanes.barHeldUp(trows, tpx, field: tf), "a keyboard under the bar")
+        }
+    }
 }

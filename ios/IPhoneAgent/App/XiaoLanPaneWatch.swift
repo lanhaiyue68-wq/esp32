@@ -2400,8 +2400,14 @@ extension AppModel {
                 }
             }
             if keys == nil, !CandidatePicker.ourKeyboardShown(rows: low), !keyboardBridge.onScreen(), Double(field.y) < 0.8 {
-                DebugLog.write("watch: \(app.rawValue): a \"field\" at \(String(format: "%.3f", Double(field.y))) with no keyboard up is not the bar's; not clicked")
-                return (false, "\(appName)的输入框没找准（找到的在聊天中间），没有点", nil)
+                // 218: the bar held up the window by a keyboard that has gone (XiaoLanPanes.barHeldUp) is the bar: clicked
+                // there, the keyboard comes to it
+                if let hpx = WatchOCR.Pixels(look.crop), XiaoLanPanes.barHeldUp(low, hpx, field: field) {
+                    DebugLog.write("watch: \(app.rawValue): the input bar is held up the window at \(String(format: "%.3f", Double(field.y))), nothing but its blank panel under it, no keyboard up; it is the bar, clicked there")
+                } else {
+                    DebugLog.write("watch: \(app.rawValue): a \"field\" at \(String(format: "%.3f", Double(field.y))) with no keyboard up is not the bar's; not clicked")
+                    return (false, "\(appName)的输入框没找准（找到的在聊天中间），没有点", nil)
+                }
             }
             // 186 (B25, Echo 185, 11-26: WeCom's quick bar was taken for the field and 发起收款 clicked, its 对外收款 page
             // opened; the second click landed just under 申请开通对外收款): the field is under the quick bar; a "field" on
