@@ -2028,6 +2028,20 @@ extension AppModel {
         }
         // 180: a list's title is no chat to send to (178 replied "into 微信", the WeChat list read as a chat).
         guard !XiaoLanPanes.listTitles.contains(WatchOCR.titled(chat).name) else { return (false, "「\(chat)」不是会话", nil) }
+        // 217 (Echo 216, 12-02 15:00 and 15:11, WeChat in 测试群 with a banner over its title as a quote for 蓝海乐 came:
+        // the chat under the banner was taken for 蓝海乐, the one last read there (N20) — the line to quote looked for
+        // up three screens of 测试群, then 「窗口是「测试群（6）」不是「蓝海乐」，没有发」): a banner over the window's top as
+        // an order comes is waited out first (5 s at the most), and the chat is told by its own title
+        var bannerWaited = 0.0
+        while bannerWaited < 5, WatchOCR.bannerShown(Array(look.rows.joined()), px: WatchOCR.Pixels(look.crop)) {
+            if bannerWaited == 0 {
+                DebugLog.write("watch: \(app.rawValue): a banner over the window's top as an order comes; waited out before its chat is told")
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            bannerWaited += 0.5
+            guard let l = await paneLooks(side: look.side).first(where: { $0.side == look.side }) else { break }
+            look = l
+        }
         let openHere = state.openChat  // 189 (N20)
         func isChat(_ l: PaneLook) -> Bool {
             guard case .chat(let t) = l.view else { return false }

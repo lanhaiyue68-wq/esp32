@@ -1640,16 +1640,35 @@ extension AppModel {
             guard let t = turned.look else { return (false, turned.why) }
             panel = t
         }
-        guard let fileItem = XiaoLanGroups.find(panel.rows, ["文件"], exact: true, band: 0.5...0.97) else { return (false, "＋面板里没找到「文件」") }
+        guard var fileItem = XiaoLanGroups.find(panel.rows, ["文件"], exact: true, band: 0.5...0.97) else { return (false, "＋面板里没找到「文件」") }
+        // 217 (Echo 216, 12-02 15:12, WeCom: the panel's next page still sliding in when it was read — 文件 found 0.87
+        // across, at rest 0.69 — the click, and the one more on the same spot, fell between 应用 and 位置, and the file was
+        // not sent): the tile's place is taken when two looks in a row find it at one place; gone from the panel on
+        // the second look, nothing is clicked
+        for _ in 0..<3 {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard let again = await paneLooks(after: now(), side: panel.side).first(where: { $0.side == panel.side }) else { break }
+            guard let f2 = XiaoLanGroups.find(again.rows, ["文件"], exact: true, band: 0.5...0.97) else { return (false, "＋面板里没找到「文件」") }
+            let still = abs(Double(f2.x - fileItem.x)) <= 0.01 && abs(Double(f2.y - fileItem.y)) <= 0.01
+            if !still {
+                DebugLog.write("watch: group: 文件's tile was still moving (\(String(format: "%.3f", Double(fileItem.x))) → \(String(format: "%.3f", Double(f2.x))) across); looked at again")
+            }
+            (panel, fileItem) = (again, f2)
+            if still { break }
+        }
+        // 217: and should its click be made once more (N92), the tile is found again first
+        let fileAgain: (PaneLook) -> CGPoint? = { l in
+            XiaoLanGroups.find(l.rows, ["文件"], exact: true, band: 0.5...0.97).map { XiaoLanGroups.panelTile($0) }
+        }
         var picker: PaneLook
         if app == .wework {
-            guard let sheet = await groupStep(panel, XiaoLanGroups.panelTile(fileItem), "文件", wide: 0.035, tall: 0.012, until: { XiaoLanGroups.find($0.rows, ["从本地文件选择"]) != nil }),
+            guard let sheet = await groupStep(panel, XiaoLanGroups.panelTile(fileItem), "文件", wide: 0.035, tall: 0.012, again: fileAgain, until: { XiaoLanGroups.find($0.rows, ["从本地文件选择"]) != nil }),
                   let local = XiaoLanGroups.find(sheet.rows, ["从本地文件选择"]),
                   let p = await groupStep(sheet, local, "从本地文件选择", wide: 0.2, tall: 0.012, until: { XiaoLanGroups.filePicker($0.rows) })
             else { return (false, "企业微信的「文件 › 从本地文件选择」没打开") }
             picker = p
         } else {
-            guard let page = await groupStep(panel, XiaoLanGroups.panelTile(fileItem), "文件", wide: 0.035, tall: 0.012, until: { XiaoLanGroups.find($0.rows, ["手机文件"], exact: true) != nil }),
+            guard let page = await groupStep(panel, XiaoLanGroups.panelTile(fileItem), "文件", wide: 0.035, tall: 0.012, again: fileAgain, until: { XiaoLanGroups.find($0.rows, ["手机文件"], exact: true) != nil }),
                   let tab = XiaoLanGroups.find(page.rows, ["手机文件"], exact: true),
                   let tabbed = await groupStep(page, tab, "手机文件", wide: 0.05, tall: 0.01, until: { XiaoLanGroups.find($0.rows, ["选取"], exact: true, band: 0.2...0.9) != nil }),
                   let choose = XiaoLanGroups.find(tabbed.rows, ["选取"], exact: true, band: 0.2...0.9),
