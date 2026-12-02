@@ -998,7 +998,14 @@ import UIKit
     /// (nine frames) have no such edge. Where its ✕ is, nil when there is no sheet.
     static func sheetClose(_ px: WatchOCR.Pixels) -> CGPoint? {
         func lum(_ x: Double, _ y: Double) -> Double { let c = px.rgb(x, y); return Double(c.0 + c.1 + c.2) / 3 }
-        func dim(_ y: Double) -> Bool { [0.02, 0.5, 0.98].allSatisfy { lum($0, y) < 170 } }
+        // 216 (Echo 215, 12-02 12:23 and 12:25: two of WeCom's messages not sent, 「另一个聊天浮在…上面」 with no sheet
+        // there. Frames kept from outside that hour: a chat just opened from its list — the row clicked greyed (163)
+        // from edge to edge, the chat's page sliding in over it, the pointer's grey disk on the window's middle — is
+        // dim at 0.02, 0.5 and 0.98 across with white under it; 9 of 845 frames said "a sheet"): dim at five places
+        // across, and 0.06 and 0.12 over that as well — the chat under a sheet is dimmed all the way up its window, a
+        // greyed row is a tenth of the window tall.
+        func dimAt(_ y: Double) -> Bool { [0.02, 0.25, 0.5, 0.75, 0.98].allSatisfy { lum($0, y) < 170 } }
+        func dim(_ y: Double) -> Bool { dimAt(y) && dimAt(y - 0.06) && dimAt(y - 0.12) }
         func light(_ y: Double) -> Bool { [0.05, 0.95].allSatisfy { lum($0, y) > 200 } }
         var y = 0.15
         while y < 0.85 {
