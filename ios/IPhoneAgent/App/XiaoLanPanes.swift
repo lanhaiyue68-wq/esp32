@@ -907,7 +907,11 @@ import UIKit
     /// frame — the aim ±0.012 × ±0.005, this judgement as first written, took 8 of the 23. This box took 21: clicked,
     /// all 21 went back. The two it left rested over it (starts within 0.02 of the arrow, moves of 26 and 61 units
     /// lengthened as short ones are), where the first box would have clicked, toward the window's own buttons.
-    static let hopBox = (left: 0.0205, right: 0.014, up: 0.0085, down: 0.010)
+    /// 215 (tried on the iPad 12-02, Echo's own tap at a place by each arrow: a click 0.0165 left of WeChat's arrow,
+    /// 0.0135 from the screen's edge, and one 0.0185 left of WeCom's went back — the tip 0.028 and 0.030 left of the
+    /// arrow; single moves from rest that day rested up to 0.025 left of it): left to 0.028, was 0.0205. Up stays: 202's
+    /// (0.015, 0.041) is over it.
+    static let hopBox = (left: 0.028, right: 0.014, up: 0.0085, down: 0.010)
 
     /// 215 (Echo 214, 12-02: the hop's click was aimed at the arrow's very middle, which is the box's upper edge —
     /// clicks go no higher, 202 — so hops that came to rest within 0.002 of their aim were read 0.0005–0.0015 over the

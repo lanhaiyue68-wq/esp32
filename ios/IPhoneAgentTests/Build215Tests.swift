@@ -92,4 +92,47 @@ import XCTest
         XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.013, y: 0.041), arrow: wechatArrow))
         XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.519, y: 0.041), arrow: wecomArrow))
     }
+
+    /// One move from rest to each arrow's aim, sent from outside on the iPad (12-02, 32 moves): where the pointer rested.
+    /// Left of the arrow as far as a click was tried and went back, it is on the arrow; under it by 0.016 and more (the
+    /// longest moves before they were sent longer), or 0.03 over it (one in 32), it is not.
+    func testWhereOneMoveRestedIsOnTheArrowOrNot() {
+        for (x, y) in [(0.0187, 0.0547), (0.0396, 0.0578), (0.0354, 0.0437), (0.0146, 0.0469), (0.0083, 0.0437), (0.0229, 0.0453)] {
+            XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: x, y: y), arrow: wechatArrow), "\(x), \(y)")
+        }
+        for (x, y) in [(0.5250, 0.0469), (0.5062, 0.0578), (0.5167, 0.0594), (0.5271, 0.0437), (0.5062, 0.0547)] {
+            XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: x, y: y), arrow: wecomArrow), "\(x), \(y)")
+        }
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.5208, y: 0.0688), arrow: wecomArrow), "0.018 under")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.5250, y: 0.0187), arrow: wecomArrow), "0.03 over")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.500, y: 0.0469), arrow: wecomArrow), "0.031 left: not tried")
+        // 202's spot stays off it
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.015, y: 0.041), arrow: CGPoint(x: 0.030, y: 0.051)))
+    }
+
+    /// The gain is the middle one of what the last hops said: a place read under way (the hop seems to have gone less
+    /// far, the gain more) does not move it, as it did 128 times on 12-02 (0.936–0.999 across, 0.954–1.027 down).
+    func testAPlaceReadUnderWayDoesNotMoveTheGain() {
+        XCTAssertEqual(Pointer.padGainMiddle([0.990, 0.991, 0.989, 0.992], kept: 0.97), 0.97, "fewer than five: as it was")
+        XCTAssertEqual(Pointer.padGainMiddle([0.990, 0.991, 1.050, 0.989, 0.992, 1.060, 0.990], kept: 0.97), 0.991, accuracy: 1e-9)
+        XCTAssertEqual(Pointer.padGainMiddle([0.990, 0.992, 0.989, 0.991, 0.993, 0.988], kept: 1), 0.9905, accuracy: 1e-9)
+        // what one hop says: as learnedPadGain's guards
+        XCTAssertEqual(try XCTUnwrap(Pointer.padGainSample(1, units: 3003, span: 5854, moved: 0.509)), 3003 / (5854 * 0.509), accuracy: 1e-9)
+        XCTAssertNil(Pointer.padGainSample(1, units: 300, span: 5854, moved: 0.05), "short")
+        XCTAssertNil(Pointer.padGainSample(1, units: 3003, span: 5854, moved: 0.2), "2.6 times: not the pointer")
+        XCTAssertNil(Pointer.padGainSample(1, units: 3003, span: 5854, moved: -0.5), "the wrong way")
+    }
+
+    /// A long move is sent a little longer (12-02: 5,900–6,500 units rested 0.008–0.021 short); what it teaches the gain
+    /// is reckoned without that.
+    func testALongMoveIsSentALittleLonger() {
+        XCTAssertEqual(Pointer.padLong(2000), 2000)
+        XCTAssertEqual(Pointer.padLong(-3000), -3000)
+        XCTAssertEqual(Pointer.padLong(6000), 6000 * 1.012, accuracy: 1e-6)
+        XCTAssertEqual(Pointer.padLong(-6000), -6000 * 1.012, accuracy: 1e-6)
+        XCTAssertEqual(Pointer.padLong(7500), 7500 * 1.015, accuracy: 1e-6, "no more than 1.5 %")
+        for u in [-7400, -6000, -4200, -3000, -500, 900, 3100, 5916, 7000] {
+            XCTAssertEqual(Double(Pointer.padLongLess(Int(Pointer.padLong(Double(u)).rounded()))), Double(u), accuracy: 1.5, "\(u)")
+        }
+    }
 }

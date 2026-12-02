@@ -257,6 +257,44 @@ import Foundation
         return min(1.15, max(0.85, min(g + 0.02, max(g - 0.02, 0.6 * g + 0.4 * fresh))))
     }
 
+    /// 215 (Echo 214, 12-02: the gain was taught 128 times that morning and went 0.936–0.999 across and 0.954–1.027
+    /// down — each arrival's place read once 0.2 s passed with no new frame, often with the pointer still under way —
+    /// while 32 moves sent from outside with one gain, the morning's middle one (0.967 / 0.990), landed alike; with the
+    /// gain 2–3 % off a long move rests 0.02 from a back arrow, and 25 of WeChat's 33 backs took a second move): what
+    /// one hop says of the gain (nil: nothing, as learnedPadGain's guards), kept with what the hops before it said; the
+    /// gain is their middle one, so a place read under way no longer moves it.
+    static func padGainSample(_ g: Double, units: Int, span: Int, moved: Double) -> Double? {
+        guard abs(units) >= 400, abs(moved) >= 0.08, span > 0 else { return nil }
+        let fresh = Double(units) / (Double(span) * moved)
+        guard fresh > 0, (0.8...1.25).contains(fresh / g) else { return nil }
+        return min(1.15, max(0.85, fresh))
+    }
+    static let padGainKeep = 15
+    static let padGainLeast = 5
+    static func padGainMiddle(_ said: [Double], kept g: Double) -> Double {
+        guard said.count >= padGainLeast else { return g }
+        let s = said.sorted()
+        return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
+    }
+    private var padGainSaid: (x: [Double], y: [Double], w: Int, h: Int) = ([], [], 0, 0)
+
+    /// 215 (measured 12-02 on the iPad: moves from rest to the back arrows' aims through the gate every move passes,
+    /// one gain; the eight of 2,700–3,800 units down the screen rested within 0.007 of the aim, the eight of 5,900–6,500
+    /// 0.008–0.021 short of it, and across the screen 3,500–3,800 units 0.006–0.018 short; sent a little longer the long
+    /// ones rested within 0.008 of it): a long move falls short of what its units say — a little more past padLongFrom,
+    /// padLongMost at the most. padLongLess: the units as the gain alone gave them (what a hop teaches the gain).
+    static let padLongFrom = 3000.0
+    static let padLongPer = 0.000004
+    static let padLongMost = 0.015
+    static func padLong(_ units: Double) -> Double {
+        units * (1 + min(padLongMost, padLongPer * max(0, abs(units) - padLongFrom)))
+    }
+    static func padLongLess(_ sent: Int) -> Int {
+        var u = Double(sent)
+        for _ in 0..<3 { u = Double(sent) / (1 + min(padLongMost, padLongPer * max(0, abs(u) - padLongFrom))) }
+        return Int(u.rounded())
+    }
+
     /// 187: the units of an iPad move from where the pointer was last seen to (x, y); nil when that is not known
     /// (lost, a new board link, not an iPad): the old way then.
     func padHop(to x: Double, _ y: Double) -> (Int, Int)? {
@@ -264,7 +302,8 @@ import Foundation
         let s = CommandChannel.padSpan
         guard s.w > 0, s.h > 0 else { return nil }
         let g = padGain(for: s)
-        return (Int(((x * Double(s.w) - Double(p.x)) * g.x).rounded()), Int(((y * Double(s.h) - Double(p.y)) * g.y).rounded()))
+        // 215: a long move a little longer (padLong)
+        return (Int(Self.padLong((x * Double(s.w) - Double(p.x)) * g.x).rounded()), Int(Self.padLong((y * Double(s.h) - Double(p.y)) * g.y).rounded()))
     }
 
     /// 187: an iPad move straight to (x, y) (PadCurve curves it); false when its start is not known.
@@ -1327,8 +1366,15 @@ import Foundation
         firstSeen = seen
         if let hop, CommandChannel.onPad() {  // 187
             let s = CommandChannel.padSpan, g = padGain(for: s)
-            let learned = (x: Self.learnedPadGain(g.x, units: hop.units.0, span: s.w, moved: Double(seen.x) - Double(hop.from.x)),
-                           y: Self.learnedPadGain(g.y, units: hop.units.1, span: s.h, moved: Double(seen.y) - Double(hop.from.y)))
+            // 215: what this hop says is kept with the hops before it; the gain is their middle one (padGainMiddle)
+            if padGainSaid.w != s.w || padGainSaid.h != s.h { padGainSaid = ([], [], s.w, s.h) }
+            if let fx = Self.padGainSample(g.x, units: Self.padLongLess(hop.units.0), span: s.w, moved: Double(seen.x) - Double(hop.from.x)) {
+                padGainSaid.x = Array((padGainSaid.x + [fx]).suffix(Self.padGainKeep))
+            }
+            if let fy = Self.padGainSample(g.y, units: Self.padLongLess(hop.units.1), span: s.h, moved: Double(seen.y) - Double(hop.from.y)) {
+                padGainSaid.y = Array((padGainSaid.y + [fy]).suffix(Self.padGainKeep))
+            }
+            let learned = (x: Self.padGainMiddle(padGainSaid.x, kept: g.x), y: Self.padGainMiddle(padGainSaid.y, kept: g.y))
             if learned != g {
                 keepPadGain(learned, s)
                 log(String(format: "ipad gain %.3f / %.3f (was %.3f / %.3f)", learned.x, learned.y, g.x, g.y))
