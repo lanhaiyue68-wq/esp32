@@ -179,4 +179,30 @@ import UIKit
             }
         }
     }
+
+    /// WeCom alone, full screen, is two columns — its list to 0.395 across, the chat (or nothing) from there: what each
+    /// column reads as when taken for a window of its own, printed (ECHO218 pane …).
+    func testPrintsWhatWeComsTwoColumnsReadAs() throws {
+        for name in ["echo218-full-wecom-list", "echo218-full-wecom-chat"] {
+            let frame = try fixture(name)
+            for (pane, rect) in [("list", CGRect(x: 0, y: 0, width: 0.395, height: 1)), ("chat", CGRect(x: 0.396, y: 0, width: 0.604, height: 1))] {
+                let crop = try XCTUnwrap(XiaoLanPanes.crop(frame, rect))
+                let px = try XCTUnwrap(WatchOCR.Pixels(crop))
+                let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+                let view = XiaoLanPanes.view(rows)
+                print("ECHO218 pane \(name) \(pane) view \(view) title 「\(XiaoLanPanes.titleLine(rows))」 told \(String(describing: XiaoLanPanes.toldApp(rows, crop: crop))) tab \(String(describing: XiaoLanPanes.tabApp(px))) wecomBar \(XiaoLanPanes.weworkBar(rows)) chatBackground \(XiaoLanPanes.chatBackground(px))")
+                let top = rows.joined().filter { Double($0.box.midY) < 0.09 }.map { String(format: "「%@」@%.3f,%.3f", $0.text, Double($0.box.midX), Double($0.box.midY)) }
+                let foot = rows.joined().filter { Double($0.box.midY) > 0.9 }.map { String(format: "「%@」@%.3f,%.3f", $0.text, Double($0.box.midX), Double($0.box.midY)) }
+                print("ECHO218 pane \(name) \(pane) top \(top) foot \(foot)")
+                let entries = XiaoLanPanes.entries(rows).map { String(format: "「%@」@%.3f,%.3f", $0.name, Double($0.box.minX), Double($0.box.midY)) }
+                print("ECHO218 pane \(name) \(pane) entries \(entries)")
+                let field = XiaoLanPanes.inputField(px)
+                print("ECHO218 pane \(name) \(pane) field \(field.map { String(format: "%.3f,%.3f", Double($0.x), Double($0.y)) } ?? "none")")
+                if case .chat(let t) = view, let screen = WatchOCR.screen(crop, title: t, rows: rows, banner: false) {
+                    for l in screen.lines.suffix(8) { print(String(format: "ECHO218 pane %@ %@ line %@「%@」@%.3f", name, pane, l.mine ? "me " : "", String(l.text.prefix(24)), l.y ?? -1)) }
+                    print("ECHO218 pane \(name) \(pane) avatars \(XiaoLanMediaFind.avatarTops(px, bottom: px.inputTop(from: 0.12) ?? 0.95).map { String(format: "%.3f", $0) })")
+                }
+            }
+        }
+    }
 }
