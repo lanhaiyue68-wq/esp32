@@ -349,6 +349,11 @@ import UIKit
         let read = rows.joined().map { String(format: "「%@」@%.3f-%.3f,%.3f", $0.text, Double($0.box.minX), Double($0.box.maxX), Double($0.box.midY)) }
         print("ECHO218 notice top \(read)")
         XCTAssertTrue(WatchOCR.screenBanner(Array(rows.joined())), "\(read)")
+        // 21:46, another app's notice (腾讯视频's) across both windows' tops: WeCom's title read as its words, 「企微测试群
+        // wanted, 、许妍二人怨气冲天互相泼水！看 open; back to the list」, the back clicked on the notice, 腾讯视频 opened over
+        // the whole screen and the watch stopped
+        let other = CandidatePicker.rows(in: try fixture("echo218-other-apps-banner-over-both"), top: 0, bottom: 0.1)
+        XCTAssertTrue(WatchOCR.screenBanner(Array(other.joined())), "\(other.joined().map(\.text))")
         for name in ["echo218-lists-top", "echo218-wecom-viewer-closed", "echo218-full-wechat-chat", "echo218-full-wecom-chat"] {
             let none = CandidatePicker.rows(in: try fixture(name), top: 0, bottom: 0.1)
             XCTAssertFalse(WatchOCR.screenBanner(Array(none.joined())), "\(name): \(none.joined().map(\.text))")
