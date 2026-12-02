@@ -303,6 +303,11 @@ import UIKit
         let q = XiaoLanMediaFind.quoteUnder(rows, line: "这里面是什么", rank: 0, pictureHead: false, isBox: { XiaoLanMediaFind.onQuote($0, px) })
         let top = rows.joined().filter { Double($0.box.midY) < 0.5 }.map { String(format: "「%@」@%.3f,%.3f", $0.text, Double($0.box.midX), Double($0.box.midY)) }
         print("ECHO218 voice spot \(voice.map { String(format: "%.3f,%.3f", Double($0.x), Double($0.y)) } ?? "nil") quote \(q.map { "「\($0.text)」 at " + String(format: "%.3f,%.3f", Double($0.at.x), Double($0.at.y)) } ?? "nil") rows \(top)")
+        // 17:53: 「the line to quote (「这里面是什么」) is not on the window」 after three drags — the answer to the question
+        // itself went unquoted: is the question's own line found by its words here?
+        let asked = XiaoLanMediaFind.quoteSpot(rows, quote: "这里面是什么", px: px)
+        print("ECHO218 voice question line \(asked.map { String(format: "%.3f,%.3f", Double($0.x), Double($0.y)) } ?? "nil")")
+        XCTAssertNotNil(asked, "the question by its words: \(top)")
         XCTAssertNotNil(voice, "the note by its length: \(top)")
         XCTAssertNotNil(q, "the question's quote box: \(top)")
         if let q { XCTAssertEqual(XiaoLanMediaFind.quotedKind(q.text), .image) }
