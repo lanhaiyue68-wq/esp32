@@ -505,4 +505,24 @@ import UIKit
         }
         XCTAssertEqual(WatchOCR.withoutUIWords("订单已取消"), "订单已取消")
     }
+
+    /// 21:08 and 21:46: a burst came in over the answer, the last line read off the window's top. Looked up for when the
+    /// window does not go on from the reading and shows two or more lines of others it does not hold; not for a window
+    /// that goes on, nor for one new line (it is read from its place as before).
+    func testAChatIsLookedUpWhenABurstPushedTheReadingOffTheWindow() {
+        func line(_ t: String, mine: Bool = false) -> WatchReport.Line { WatchReport.Line(sender: mine ? "" : "蓝海乐", text: t, mine: mine) }
+        let history = [line("Echo217补微信2：转发用这句", mine: true), line("哈喽")]
+        let pushed = (2...10).map { line("\($0)") } + [line("您好！我是小蓝助手，请问有什么需要？", mine: true)]
+        XCTAssertTrue(XiaoLanBatch.needsBackfill(pushed, history: history))
+        XCTAssertFalse(XiaoLanBatch.needsBackfill(history + [line("1"), line("2")], history: history), "it goes on from the reading")
+        XCTAssertFalse(XiaoLanBatch.needsBackfill([line("早上好"), line("1")], history: history), "one new line")
+        XCTAssertFalse(XiaoLanBatch.needsBackfill(pushed, history: [line("哈喽")]), "too short a history to tell")
+        // looked up, the screen that shows the reading's end, then the rest on the way down
+        let up = history + (1...6).map { line("\($0)") }
+        XCTAssertNotNil(XiaoLanBatch.readEnd(up, history: history))
+        XCTAssertEqual(XiaoLanBatch.pick(up, history: history, opened: .live).lines.map(\.text), (1...6).map { "\($0)" })
+        let down = (4...10).map { line("\($0)") } + [line("您好！我是小蓝助手，请问有什么需要？", mine: true)]
+        XCTAssertEqual(XiaoLanBatch.pick(down, history: Array(up.suffix(20)), opened: .live, justRead: true).lines.filter { !$0.mine }.map(\.text),
+                       (7...10).map { "\($0)" })
+    }
 }

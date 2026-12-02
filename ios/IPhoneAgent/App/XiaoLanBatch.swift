@@ -137,6 +137,20 @@ import Foundation
         return !recent[(i + 1)...].contains { $0.mine }
     }
 
+    /// 218 (user 12-02: 「來一堆消息的話，要能都收到…尤其是群消息」「你可以不回，但是你要知道」; 测试群 21:08 and 企微测试群
+    /// 21:46: a burst of 「1」…「10」 came in while an answer was typed, the last line read pushed off the window's top,
+    /// 「nothing on the window goes on from the last line read」): the window does not go on from the reading — neither its
+    /// last lines one after another nor a sure place — and shows lines of others the history does not hold, two or more:
+    /// the chat is to be looked up till the reading's end shows (AppModel.paneBackfill).
+    static func needsBackfill(_ lines: [WatchReport.Line], history: [WatchReport.Line]) -> Bool {
+        guard history.count >= 2, !lines.isEmpty else { return false }
+        if readEnd(lines, history: history) != nil { return false }
+        if let a = anchor(lines, history: history), a.sure { return false }
+        func key(_ l: WatchReport.Line) -> String { XiaoLanSelf.plain(l.text) + (l.mine ? "|me" : "") }
+        let read = Set(history.map(key))
+        return lines.filter { !$0.mine && !read.contains(key($0)) }.count >= 2
+    }
+
     /// 196 (N88): where the last lines of a read just made (up to three, at least two) show, one after another, on the
     /// window, the lowest such place: the index after them; nil: not shown so.
     static func readEnd(_ lines: [WatchReport.Line], history: [WatchReport.Line]) -> Int? {

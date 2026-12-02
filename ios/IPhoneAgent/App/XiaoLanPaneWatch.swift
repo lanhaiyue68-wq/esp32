@@ -15,6 +15,9 @@ struct PaneWatchState {
     var history: [String: [WatchReport.Line]] = [:]
     /// Since when each side has been in a chat with nothing new (back to the list after a while).
     var quietSince: [Int: Double] = [:]
+    /// 218: when each chat (app|name) was last read, and when it was last looked up for lines pushed off its window.
+    var readAt: [String: Double] = [:]
+    var backfilledAt: [String: [Double]] = [:]
     var frontSince: Double?, lastHop = -Double.infinity, hopped = false
     /// 192 (B26): one window theirs, the other neither theirs nor Echo's: logged once while it lasts.
     var oddSideLogged = false
@@ -867,6 +870,75 @@ extension AppModel {
         }
     }
 
+    /// 218 (user 12-02 21:00: 「來一堆消息的話，要能都收到…點進去的時候，哐哐哐又來消息了，尤其是群消息」, 22:00: 「你可以不回，
+    /// 但是你要知道」; 测试群 21:08 and 企微测试群 21:46: 「1」…「10」 came in while an answer was typed, the last line read
+    /// pushed off the window's top, none read): a chat read within the last two minutes whose window no longer goes on
+    /// from that reading (XiaoLanBatch.needsBackfill) is dragged up — older lines down into view, the pointer seen on
+    /// each drag's start — till the reading's end shows (four drags at the most); read there, then dragged back down a
+    /// drag at a time, read at each (each look overlaps the one before by half a window), till the window stops moving.
+    /// Twice a chat in two minutes at the most. Nil: nothing looked up; else the window back at the chat's foot.
+    func paneBackfill(_ app: XiaoLanOrders.App, _ look: PaneLook, title: String, _ state: inout PaneWatchState) async -> PaneLook? {
+        let name = WatchOCR.titled(title).name
+        let key = "\(app.rawValue)|\(name)"
+        guard let history = state.history[key], !state.loaded.contains(key),
+              let readAt = state.readAt[key], now() - readAt < 120,
+              let read = WatchOCR.screen(look.crop, title: title, rows: look.rows) else { return nil }
+        let lines = read.lines.map { WatchReport.Line(sender: XiaoLanPanes.listName($0.sender), text: $0.text, mine: $0.mine, y: $0.y) }
+        guard XiaoLanBatch.needsBackfill(lines, history: history) else { return nil }
+        let t = now()
+        let lately = (state.backfilledAt[key] ?? []).filter { t - $0 < 120 }
+        guard lately.count < 2 else { return nil }
+        state.backfilledAt[key] = lately + [t]
+        DebugLog.write("watch: \(app.rawValue): \(name): the last lines read are off the window (more came in over them); the chat looked up for them")
+        func drag(older: Bool, on l: PaneLook) async -> Bool {
+            let (from, to) = older ? (CGPoint(x: 0.5, y: 0.32), CGPoint(x: 0.5, y: 0.72)) : (CGPoint(x: 0.5, y: 0.72), CGPoint(x: 0.5, y: 0.32))
+            let e = XiaoLanPanes.dragEnds(from, to)
+            let a = XiaoLanPanes.onScreen(e.a, in: l.rect), b = XiaoLanPanes.onScreen(e.b, in: l.rect)
+            do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch {
+                DebugLog.write("watch: \(app.rawValue): \(name): the drag to look up the chat was not made: \(error.localizedDescription)")
+                return false
+            }
+            await feed.settled(quiet: 0.4, least: 0.3, most: 2.0)
+            return true
+        }
+        func chatHere(_ l: PaneLook) -> Bool {
+            if case .chat(let t) = l.view { return WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: name) }
+            return false
+        }
+        var current = look
+        var found = false
+        var ups = 0
+        while ups < 4 {
+            guard await drag(older: true, on: current) else { break }
+            ups += 1
+            guard let up = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }), chatHere(up) else { break }
+            current = up
+            guard let r = WatchOCR.screen(up.crop, title: title, rows: up.rows) else { continue }
+            let l = r.lines.map { WatchReport.Line(sender: XiaoLanPanes.listName($0.sender), text: $0.text, mine: $0.mine, y: $0.y) }
+            if XiaoLanBatch.readEnd(l, history: history) != nil || XiaoLanBatch.anchor(l, history: history)?.sure == true {
+                found = true
+                break
+            }
+        }
+        if found {
+            let n = paneRead(app, current, title: title, fromMark: false, &state)
+            DebugLog.write("watch: \(app.rawValue): \(name): the reading's end found \(ups) drag(s) up; \(max(n, 0)) read there")
+        } else {
+            DebugLog.write("watch: \(app.rawValue): \(name): the reading's end not found \(ups) drag(s) up; what shows on the way down is read from where it goes on")
+        }
+        // back down, a drag at a time, each window read on from the one before, till the window no longer moves
+        for _ in 0..<(ups + 2) {
+            let before = WatchOCR.Pixels(current.crop).map(XiaoLanMediaFind.signature) ?? []
+            guard await drag(older: false, on: current) else { break }
+            guard let down = await paneLooks(after: now(), side: look.side).first(where: { $0.side == look.side }), chatHere(down) else { break }
+            let moved = !XiaoLanMediaFind.sameSignature(before, WatchOCR.Pixels(down.crop).map(XiaoLanMediaFind.signature) ?? [])
+            current = down
+            if !moved { break }
+            if found { _ = paneRead(app, down, title: title, fromMark: false, justRead: true, &state) }
+        }
+        return current
+    }
+
     /// 218: a call coming in on `side` is waited out (75 s at the most — a call rings for a minute); true: none shows.
     func paneCallGone(_ side: Int, _ who: String) async -> Bool {
         var waited = 0.0
@@ -1335,11 +1407,15 @@ extension AppModel {
             } else {
                 state.openChat[look.side] = title
             }
-            let reported = paneRead(app, look, title: chatTitle, fromMark: fromMark, &state)
+            // 218 (user 12-02: 「來一堆消息的話，要能都收到」): the last lines read here pushed off the window's top by what
+            // came in since: the chat looked up till they show, and read from there back down (paneBackfill)
+            var readLook = look
+            if !fromMark, let back = await paneBackfill(app, look, title: chatTitle, &state) { readLook = back }
+            let reported = paneRead(app, readLook, title: chatTitle, fromMark: fromMark, &state)
             if reported > 0 || state.quietSince[look.side] == nil {
                 state.quietSince[look.side] = now()
             }
-            if reported > 0 { paneNoteReplyField(look, &state) }  // 189 (speed)
+            if reported > 0 { paneNoteReplyField(readLook, &state) }  // 189 (speed)
             if !state.media.isEmpty {  // 188
                 await paneMediaRun(&state)
                 state.quietSince[look.side] = now()
@@ -1782,6 +1858,7 @@ extension AppModel {
         if screenRead != nil {  // 188: a window not read leaves the history as it was
             // 193: the history becomes what this window shows, so the next look goes on from it (as 184's rebase did)
             state.history[key] = Array(lines.suffix(20))
+            state.readAt[key] = now()  // 218
             if state.history[key] != before { PaneHistory.save(state.history) }  // 183
         }
         let names = WatchSettings.myNames
