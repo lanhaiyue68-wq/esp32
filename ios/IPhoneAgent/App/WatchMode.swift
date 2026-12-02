@@ -101,6 +101,11 @@ enum WatchSettings {
     /// 200 (user 11-28 on 199: 「你怎麽還是亂動個微啊」 — a new WeChat account with real groups of 115 and 500, the watch
     /// opening their marks while WeCom was tested): WeChat's window neither read nor clicked, never brought back by its
     /// URL, its orders answered at once; off by default (both watched as before).
+    /// 218 (user 12-02 22:10: 「在我操作微信的時候，或者操作企微的時候…你要先把守候給關了，然后當它頁面不動的時候，大概停
+    /// 個三十秒不動的情況下…再自動把那個守候給打開…停頓多少秒后自動打開，給它做成一個開關」): seconds of a still screen
+    /// after a hand was seen on it before the watch goes on; 0: a hand is not looked for.
+    static let handPauseKey = "watchHandPauseSecondsV1"
+    static var handPause: Int { d.object(forKey: handPauseKey) as? Int ?? 30 }
     static let wechatOffKey = "watchWechatOffV1"
     static var wechatOff: Bool { d.bool(forKey: wechatOffKey) }
     /// 218 (user 12-02: 「按守候之前有個選項是選擇叫出來企微，還是個微…兩個都勾選的話，就是兩個都叫出來」; 「可以單開企微

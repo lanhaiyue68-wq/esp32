@@ -552,4 +552,18 @@ import UIKit
         let usual = try XCTUnwrap(XiaoLanPanes.assistiveTouchButton(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-lists-top")))))
         XCTAssertEqual(Double(usual.x), 0.946, accuracy: 0.015)
     }
+
+    /// The owner's ask of 12-02: a hand on the iPad pauses the watch, a still screen of the seconds set brings it back;
+    /// 30 s unless set, 0 turns it off.
+    func testTheHandPauseIsThirtySecondsUnlessSet() {
+        let d = UserDefaults.standard
+        let kept = d.object(forKey: WatchSettings.handPauseKey)
+        defer { d.set(kept, forKey: WatchSettings.handPauseKey) }
+        d.removeObject(forKey: WatchSettings.handPauseKey)
+        XCTAssertEqual(WatchSettings.handPause, 30)
+        d.set(0, forKey: WatchSettings.handPauseKey)
+        XCTAssertEqual(WatchSettings.handPause, 0)
+        d.set(120, forKey: WatchSettings.handPauseKey)
+        XCTAssertEqual(WatchSettings.handPause, 120)
+    }
 }

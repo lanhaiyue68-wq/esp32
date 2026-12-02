@@ -64,6 +64,10 @@ import Network
     /// 185: `dismiss`, the keyboard puts itself down after a sent return (B10); no text, no return and `dismiss` only
     /// puts it down. With text and `enter`, true means the field emptied after the return (sent), not just typed.
     func type(_ text: String, enter: Bool, within seconds: Double, dismiss: Bool = false) async -> Bool {
+        // 218: the keyboard's typing, its return and its going down are Echo's own doing, as the pointer's are (a
+        // keyboard that goes down after a long reply is no hand's: AppModel.paneNoteHand); counted till it is done
+        CommandChannel.lastActedAt = Date().timeIntervalSince1970
+        defer { CommandChannel.lastActedAt = Date().timeIntervalSince1970 }
         start()
         let job = KeyboardLink.Job(id: UUID().uuidString.prefix(8).lowercased(), text: text, enter: enter,
                                    dismiss: dismiss ? true : nil)

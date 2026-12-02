@@ -451,7 +451,12 @@ extension HIDDevice {
         }
     }
 
+    /// 218: when Echo last sent the pointer anything but a ping (its own action; a screen that changes without one is
+    /// a hand's — AppModel.paneNoteHand).
+    static var lastActedAt = 0.0
+
     private func sendWatched(_ command: String) async throws -> String {
+        if command != "ping" { Self.lastActedAt = Date().timeIntervalSince1970 }  // 218
         do {
             return try await send(command, timeout: nil)
         } catch let e as BoardTimeout {

@@ -35,6 +35,14 @@ struct PaneWatchState {
     var oneAppSince: Double?
     /// 218: the owner was told that WeChat's window is too wide to be read (once a watch).
     var tooWideSaid = false
+    /// 218: each side's view at the last pass and when it was looked at; since when a hand is taken to work the iPad,
+    /// and since when the screen has been still meanwhile (its picture's signature then).
+    var viewKeys: [Int: String] = [:]
+    var viewKeysAt = 0.0
+    var wasActive = false
+    var handSince: Double?
+    var handStillSince = 0.0
+    var handSig: [UInt8] = []
     /// 218: since when each side has shown a call coming in (said once a call).
     var callSince: [Int: Double] = [:]
     /// 198: when each side's list was pulled down for an unread its title showed and no row did (panePullList).
@@ -147,6 +155,19 @@ extension AppModel {
                 continue
             }
             DeviceLock.parked = false
+            // 218 (user 12-02 22:10): a hand on the iPad — nothing read, clicked or sent — till the screen has been still for
+            // the seconds set (守候設定)
+            if state.handSince != nil {
+                if paneHandStillLong(&state) {
+                    DebugLog.write("watch: the screen still for \(WatchSettings.handPause) s; the watch goes on")
+                    state.handSince = nil
+                    state.viewKeys = [:]
+                } else {
+                    watchStatus = "有人在手动操作，守候先暂停；画面停 \(WatchSettings.handPause) 秒没动就接着守"
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    continue
+                }
+            }
             if let order = paneNextOrder() {  // 188: in the order the messages came, both apps together
                 await paneOrder(order, &state)
                 continue
@@ -200,6 +221,14 @@ extension AppModel {
             if shareWasGone { await paneShareBackOpen(&state) }
             waitingLogged = false
             if await paneShareLost(&state) { break }  // 193 (N65)
+            // 218: Echo's own page brought to the front by no doing of its own (a hand, a notice tapped) is a hand
+            let active = UIApplication.shared.applicationState == .active
+            if active, !state.wasActive, WatchSettings.handPause > 0, now() - CommandChannel.lastActedAt > 3 {
+                state.wasActive = true
+                paneHandSeen("Echo's own page came to the front with no click of Echo's", &state)
+                continue
+            }
+            state.wasActive = active
             if UIApplication.shared.applicationState == .active {
                 // 183: on the iPad Echo shows beside or behind the two windows; with both in view the watch goes on.
                 guard await paneLeaveEcho(&state) else {
@@ -213,6 +242,7 @@ extension AppModel {
             // 183 (Echo 182 overnight, 11-26: "【小益心山』104上1VULO" read off a window still scrolling): read at rest.
             await feed.settled(quiet: 0.2, least: 0, most: 0.8)
             let looks = await paneLooks(reuse: true)  // 188: a window unchanged since the last pass is not read again
+            if paneNoteHand(looks, &state) { continue }  // 218
             paneTell(looks, &state)
             paneNoteWeCom(looks, &state)  // 188
             PaneHistory.beat()  // 218
@@ -937,6 +967,53 @@ extension AppModel {
             if found { _ = paneRead(app, down, title: title, fromMark: false, justRead: true, &state) }
         }
         return current
+    }
+
+    /// 218 (user 12-02 22:10: 「在我操作微信的時候，或者操作企微的時候…先把守候給關了，然后當它頁面不動的時候，大概停個三十秒
+    /// 不動…再自動把那個守候給打開」): a window's view (its list, a chat by name, another page; a keyboard up or not) or the
+    /// windows themselves changed between two passes with no action of Echo's from three seconds before the first —
+    /// a message coming in changes a list's rows or a chat's lines, never these — is a hand on the iPad. A call coming in,
+    /// a banner over a title and a typing title are none. True: a hand was seen (the pass ends).
+    func paneNoteHand(_ looks: [PaneLook], _ state: inout PaneWatchState) -> Bool {
+        guard WatchSettings.handPause > 0 else { state.viewKeys = [:]; return false }
+        var keys: [Int: String] = [:]
+        for l in looks {
+            if XiaoLanPanes.incomingCall(l.rows) || WatchOCR.bannerShown(Array(l.rows.joined()), px: WatchOCR.Pixels(l.crop)) { return false }
+            let keyboard = CandidatePicker.ourKeyboardShown(rows: l.rows) || XiaoLanPanes.keyboardTop(l.rows) != nil
+            let view: String
+            switch l.view {
+            case .list: view = "list"
+            case .chat(let t): view = XiaoLanPanes.typingTitle(t) ? (state.viewKeys[l.side] ?? "chat") : "chat:" + WatchOCR.titled(t).name
+            case .unknown: view = "other"
+            }
+            keys[l.side] = view + (keyboard ? "+keys" : "")
+        }
+        defer { (state.viewKeys, state.viewKeysAt) = (keys, now()) }
+        guard !state.viewKeys.isEmpty, CommandChannel.lastActedAt < state.viewKeysAt - 3 else { return false }
+        guard keys != state.viewKeys else { return false }
+        let was = state.viewKeys.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+        let now_ = keys.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+        paneHandSeen("the windows went from [\(was)] to [\(now_)] with no click of Echo's", &state)
+        return true
+    }
+
+    func paneHandSeen(_ why: String, _ state: inout PaneWatchState) {
+        state.handSince = now()
+        state.handStillSince = now()
+        state.handSig = feed.frame.flatMap { WatchOCR.Pixels($0) }.map(XiaoLanMediaFind.signature) ?? []
+        DebugLog.write("watch: a hand on the iPad (\(why)); the watch waits till the screen has been still for \(WatchSettings.handPause) s")
+        watchStatus = "有人在手动操作，守候先暂停；画面停 \(WatchSettings.handPause) 秒没动就接着守"
+    }
+
+    /// 218: the screen still (its picture's signature the same) for the seconds set since a hand was seen.
+    func paneHandStillLong(_ state: inout PaneWatchState) -> Bool {
+        let sig = feed.frame.flatMap { WatchOCR.Pixels($0) }.map(XiaoLanMediaFind.signature) ?? []
+        if sig.isEmpty || !XiaoLanMediaFind.sameSignature(sig, state.handSig) {
+            state.handSig = sig
+            state.handStillSince = now()
+            return false
+        }
+        return now() - state.handStillSince >= Double(WatchSettings.handPause)
     }
 
     /// 218: a call coming in on `side` is waited out (75 s at the most — a call rings for a minute); true: none shows.

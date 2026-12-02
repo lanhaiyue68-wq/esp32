@@ -301,6 +301,7 @@ struct XiaoLanSettingsTab: View {
     @AppStorage(WatchSettings.robotKey) private var robot = WatchSettings.defaultRobot
     @AppStorage(WatchSettings.weworkOnKey) private var weworkOn = false
     @AppStorage(WatchSettings.wechatOffKey) private var wechatOff = false  // 200
+    @AppStorage(WatchSettings.handPauseKey) private var handPause = 30  // 218
     @AppStorage(WatchSettings.weworkURLKey) private var weworkURL = ""
     @AppStorage(WatchSettings.weworkCodeKey) private var weworkCode = ""
     @AppStorage(LeadModel.key) private var lead = LeadModel.codex.rawValue  // 193
@@ -326,6 +327,20 @@ struct XiaoLanSettingsTab: View {
                     Text("個人微信（智微兔）")
                 } footer: {
                     Text("改了位址要重新開始守候才會用新的。")
+                }
+                // 218 (user 12-02 22:10: 「停頓多少秒后自動打開，給它做成一個開關…可以選擇多少秒后自動打開」)
+                Section {
+                    Picker("有人手動操作時", selection: $handPause) {
+                        Text("不暫停").tag(0)
+                        Text("暫停，畫面停 15 秒後繼續").tag(15)
+                        Text("暫停，畫面停 30 秒後繼續").tag(30)
+                        Text("暫停，畫面停 60 秒後繼續").tag(60)
+                        Text("暫停，畫面停 2 分鐘後繼續").tag(120)
+                    }
+                } header: {
+                    Text("手動操作")
+                } footer: {
+                    Text("小藍沒動、畫面卻換了頁或跳出鍵盤，就當成有人在用 iPad：守候先暫停（不讀、不點、不回），畫面靜止到設定的秒數再自動接著守。")
                 }
                 Section {
                     Toggle("接企業微信的指令", isOn: $weworkOn)
