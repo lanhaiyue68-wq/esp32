@@ -6,27 +6,26 @@ R=lanhaiyue68-wq/esp32
 ID=$1
 OUT="$TEMP/ci218_forever.txt"
 echo "start $(date -u +%H:%M:%SZ)" > "$OUT"
+# one loop at a time: a loop started later takes over, the older one leaves (12-03: loops "stopped" from the app
+# went on in the background, each starting runs of its own)
+echo $$ > "$TEMP/ci218_forever.pid"
 fresh() {
   [ -n "$ID" ] && gh run cancel "$ID" -R $R >> "$OUT" 2>&1
   sleep 20
-  N=$(sh "$TEMP/ci218.sh" 2>>"$OUT" | grep -oE "side commit [0-9a-f]+" | cut -d" " -f3)
-  ID=""
-  for k in 1 2 3 4 5 6 7 8 9 10; do  # the run of that commit, not the newest listed (12-03: the stuck one was picked)
-    sleep 6
-    ID=$(gh run list -R $R --branch diag212 -L 5 --json databaseId,headSha --jq ".[] | select(.headSha == \"$N\") | .databaseId" | head -1)
-    [ -n "$ID" ] && break
-  done
+  # gh prints the new run's address (…/actions/runs/<id>); the newest listed is not it (12-03: the stuck one was picked)
+  ID=$(sh "$TEMP/ci218.sh" 2>&1 | tee -a "$OUT" | grep -oE "actions/runs/[0-9]+" | head -1 | cut -d/ -f3)
   echo "new run $ID at $(date -u +%H:%M:%SZ)" >> "$OUT"
 }
 [ -z "$ID" ] && fresh
 n=0; since=$(date +%s)
 while [ $n -lt 300 ]; do
   sleep 60
+  [ "$(cat "$TEMP/ci218_forever.pid" 2>/dev/null)" = "$$" ] || exit 0
   ST=$(gh api repos/$R/actions/runs/$ID --jq .status 2>/dev/null)
   [ -z "$ST" ] && continue
   if [ "$ST" != "completed" ]; then
     J=$(gh run view "$ID" -R $R --json jobs --jq '.jobs|length' 2>/dev/null)
-    if [ "$J" = "0" ] && [ $(( $(date +%s) - since )) -gt 1500 ]; then
+    if [ "$ST" = "queued" ] && [ "$J" = "0" ] && [ $(( $(date +%s) - since )) -gt 1500 ]; then
       echo "queued with no job 25 min at $(date -u +%H:%M:%SZ)" >> "$OUT"; fresh; since=$(date +%s); n=$((n + 1))
     fi
     continue
