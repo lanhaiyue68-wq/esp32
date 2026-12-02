@@ -177,6 +177,18 @@ enum WatchOCR {
     /// 测试群's): an in-app banner sits in the title bar's band, left-aligned, "name: message". The chat's own title is
     /// centred and has no colon there. While one shows, the chat is not read (it goes in a few seconds).
     static func bannerShown(_ pieces: [CandidatePicker.Piece], px: Pixels? = nil) -> Bool { bannerPiece(pieces, px: px) != nil }
+    /// 218 (Echo 217, 12-02 20:38: Echo's own notice 「小蓝有一条回复没发出去 / 「蓝海乐」：小蓝输入法没有发送成功…」 lay
+    /// across the screen's top, from 0.16 to 0.84, over both windows' title bars; neither window's own picture holds a
+    /// banner's 「name: message」 at its left, so none was told — WeCom's title read 「现在」, the banner's time, and its
+    /// back arrow's click fell on the banner: Echo came to the front and the watch stopped): a notice of the system's,
+    /// by the whole screen's top band — a line of words there 0.3 of the screen wide or more that runs across the
+    /// screen's middle. A window's own title is short and centred in its window; with two windows the gap is there.
+    static func screenBanner(_ pieces: [CandidatePicker.Piece]) -> Bool {
+        pieces.contains { p in
+            (0.02...0.09).contains(Double(p.box.midY)) && Double(p.box.width) >= 0.3
+                && Double(p.box.minX) < 0.45 && Double(p.box.maxX) > 0.55
+        }
+    }
     /// 188 (B45, Echo 187, 11-27: twice the owner's line in 测试群 was lost under its red mark, nothing logged): a
     /// window's words are read from its very top, so WeChat's window had the iPad's status bar in them, 「◀企业微信 01:00
     /// 11月27日周五 微信」 at y ~0.016 with its time's colon, on the band's top edge (0.02): a box a little lower made every

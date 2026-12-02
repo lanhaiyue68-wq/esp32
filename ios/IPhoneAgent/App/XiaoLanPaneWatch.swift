@@ -808,7 +808,27 @@ extension AppModel {
     /// rest on the arrow, and the click opened 企微测试群 as a sheet over 测试群 — the order given up): the window's top
     /// is looked at once more with the pointer at rest by the arrow; a banner there is waited out where the pointer
     /// rests (5 s at the most, as paneBack's own wait), then the click.
+    /// 218: Echo's own notice (and any other of the system's) lies across the screen's top, over both windows' title
+    /// bars: waited out — 10 s from Echo's own posting, then while one is still read there (6 s more at the most) —
+    /// before a window's top is read for its title or its back arrow is clicked.
+    func paneNoticeGone(_ who: String) async {
+        let left = Notifier.bannerLeft()
+        if left > 0 {
+            DebugLog.write(String(format: "watch: %@: Echo's own notice lies over the windows' tops; %.1f s waited before the top is read or clicked", who, left))
+            try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000))
+        }
+        var waited = 0.0
+        while waited < 6, let frame = feed.frame {
+            let top = await CandidatePicker.rowsOffMain(in: frame, top: 0, bottom: 0.1)
+            guard WatchOCR.screenBanner(Array(top.joined())) else { return }
+            if waited == 0 { DebugLog.write("watch: \(who): a notice lies across the screen's top; waited out before the top is read or clicked") }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            waited += 0.5
+        }
+    }
+
     private func paneBannerGone(_ side: Int, _ who: String) async {
+        await paneNoticeGone(who)  // 218
         var waited = 0.0
         while waited < 5 {
             // the frame at hand (the pointer was just seen at rest in it): the top band alone is read
@@ -824,6 +844,7 @@ extension AppModel {
 
     private func paneBack(_ look: PaneLook, _ who: String, refound: Bool = false) async -> Bool {
         var look = look
+        await paneNoticeGone(who)  // 218
         var waited = 0.0
         while WatchOCR.bannerShown(Array(look.rows.joined()), px: WatchOCR.Pixels(look.crop)), waited < 5 {
             // 188 (B45): what was taken for the banner is said (187: ten of these on WeChat, none on WeCom, two with nothing coming in)
@@ -2097,6 +2118,7 @@ extension AppModel {
             return WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: chat)
         }
         if !isChat(look), case .chat(let seen) = look.view {
+            await paneNoticeGone(app.rawValue)  // 218: a notice over the title bar is read as the title (「现在」, its time)
             if let again = await paneLook(look.side, after: now(), tries: 2, band: (0, XiaoLanPanes.topBand), until: titledSo),
                titledSo(again) {
                 DebugLog.write("watch: \(app.rawValue): \(chat) is open after all (read as \(seen) first)")

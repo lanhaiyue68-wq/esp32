@@ -340,4 +340,20 @@ import UIKit
             XCTAssertEqual(Double(wins[1].maxY), Double(closed[1].maxY), accuracy: 0.02, "\(name): its bottom where it was measured")
         }
     }
+
+    /// 20:38: Echo's own notice across the screen's top, the pointer already on it by WeCom's back arrow (the frame kept
+    /// a second before the click that brought Echo to the front and stopped the watch).
+    func testANoticeAcrossTheScreensTopIsTold() throws {
+        let over = try fixture("echo218-notice-over-both")
+        let rows = CandidatePicker.rows(in: over, top: 0, bottom: 0.1)
+        let read = rows.joined().map { String(format: "「%@」@%.3f-%.3f,%.3f", $0.text, Double($0.box.minX), Double($0.box.maxX), Double($0.box.midY)) }
+        print("ECHO218 notice top \(read)")
+        XCTAssertTrue(WatchOCR.screenBanner(Array(rows.joined())), "\(read)")
+        for name in ["echo218-lists-top", "echo218-wecom-viewer-closed", "echo218-full-wechat-chat", "echo218-full-wecom-chat"] {
+            let none = CandidatePicker.rows(in: try fixture(name), top: 0, bottom: 0.1)
+            XCTAssertFalse(WatchOCR.screenBanner(Array(none.joined())), "\(name): \(none.joined().map(\.text))")
+        }
+        XCTAssertEqual(Notifier.bannerLeft(now: Notifier.lastPostedAt + 3), Notifier.bannerStays - 3, accuracy: 0.001)
+        XCTAssertEqual(Notifier.bannerLeft(now: Notifier.lastPostedAt + 60), 0)
+    }
 }

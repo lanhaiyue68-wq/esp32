@@ -59,7 +59,15 @@ import UserNotifications
         _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
     }
 
+    /// 218 (Echo 217, 12-02 20:38, the iPad: a reply not sent, the owner told — and the notice's banner came down across
+    /// the screen's top, over both windows' title bars, still there 6.3 s on): when this app last posted a notice, and
+    /// how long its banner is taken to lie there.
+    static var lastPostedAt = 0.0
+    static let bannerStays = 10.0
+    static func bannerLeft(now: Double = Date().timeIntervalSince1970) -> Double { max(0, bannerStays - (now - lastPostedAt)) }
+
     func post(_ kind: Kind, title: String, body: String, run: String) {
+        Self.lastPostedAt = Date().timeIntervalSince1970  // 218
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
