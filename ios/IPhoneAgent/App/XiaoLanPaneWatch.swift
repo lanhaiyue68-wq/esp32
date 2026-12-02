@@ -483,7 +483,20 @@ extension AppModel {
         // the window still moves is looked at again by paneLook anyway.
         if since != nil { await feed.settled(quiet: 0.25, least: 0.15, most: 2.5) }
         guard let frame = feed.frame, let px = WatchOCR.Pixels(frame) else { return [] }
-        let rects = XiaoLanPanes.windows(px)
+        var rects = XiaoLanPanes.windows(px)
+        // 218 (user 12-02: 「可以單開企微或者單開個微」; measured that day, docs/fullscreen-layout-2026-12-02.md): WeCom
+        // alone and full screen shows its list in a column at the left for good and the chat opened in a column at its
+        // right, with a back arrow of its own that empties it. It is watched as the one window it is (side 2), and that
+        // window is the chat's column while a chat's title is read at its top, the list's column otherwise: a row
+        // clicked on the list brings the chat, the chat's back brings the list — as in half a screen.
+        if rects.count == 1, let at = XiaoLanPanes.columns(px) {
+            let chat = CGRect(x: at, y: 0, width: 1 - at, height: 1)
+            var open = false
+            if let top = XiaoLanPanes.crop(frame, chat) {
+                if case .chat = XiaoLanPanes.view(await CandidatePicker.rowsOffMain(in: top, top: 0, bottom: 0.12)) { open = true }
+            }
+            rects = [open ? chat : CGRect(x: 0, y: 0, width: at, height: 1)]
+        }
         var looks: [PaneLook] = []
         for (i, r) in rects.enumerated() {
             if let only, only != (rects.count == 1 ? 2 : i) { continue }
