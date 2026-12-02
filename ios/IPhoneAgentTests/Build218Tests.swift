@@ -77,4 +77,66 @@ import UIKit
         XCTAssertNil(XiaoLanGroups.findFile(rows(["Ecnolesl_nole.txt"]), stem, band: 0.1...0.95), "four letters is another name")
         XCTAssertNil(XiaoLanGroups.findFile(rows(["ECholesl218.paf"]), "EchoTest218", band: 0.1...0.95), "214: two letters of eleven")
     }
+
+    /// WeCom's window as it stood on 12-02 (0.507 across to the screen's right, down to 0.898).
+    private let wecomRect = CGRect(x: 0.507, y: 0, width: 0.493, height: 0.898)
+
+    /// 18:00 on the phone: 「QA你好」, then a dark photo of a keyboard, sent while the first was being answered — the
+    /// photo was never reported. The same chat scrolled back to them (19:5x): what the window reads as, printed.
+    func testPrintsWhatADarkPhotoAboveMyReplyReadsAs() throws {
+        let frame = try fixture("echo218-wecom-dark-picture")
+        let crop = try XCTUnwrap(XiaoLanPanes.crop(frame, wecomRect))
+        let px = try XCTUnwrap(WatchOCR.Pixels(crop))
+        let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+        let screen = try XCTUnwrap(WatchOCR.screen(crop, title: "蓝海乐", rows: rows, banner: false))
+        for l in screen.lines { print(String(format: "ECHO218 dark line %@「%@」@%.3f", l.mine ? "me " : "", l.text, l.y ?? -1)) }
+        let bottom = px.inputTop(from: 0.12) ?? 0.95
+        let pieces = rows.joined().filter { Double($0.box.minY) > 0.085 && Double($0.box.maxY) < bottom }
+            .map { WatchOCR.Piece(text: $0.text, box: $0.box, kind: WatchOCR.kind($0.box, px)) }
+        for p in pieces where (0.18...0.42).contains(Double(p.box.midY)) {
+            print(String(format: "ECHO218 dark piece 「%@」 %@ @%.3f,%.3f h %.3f", p.text, "\(p.kind)", Double(p.box.midX), Double(p.box.midY), Double(p.box.height)))
+        }
+        print("ECHO218 dark avatars \(XiaoLanMediaFind.avatarTops(px, bottom: bottom).map { String(format: "%.3f", $0) }) bottom \(String(format: "%.3f", bottom))")
+        for (name, blocks) in [("strict", XiaoLanMediaFind.pictureBlocks(px, pieces: pieces, top: 0.085, bottom: bottom)),
+                               ("lenient", XiaoLanMediaFind.pictureBlocks(px, pieces: pieces, top: 0.085, bottom: bottom, lenient: true))] {
+            print("ECHO218 dark pictureBlocks \(name) \(blocks.map { String(format: "y %.3f-%.3f x %.3f-%.3f", Double($0.minY), Double($0.maxY), Double($0.minX), Double($0.maxX)) })")
+        }
+        for y in stride(from: 0.19, through: 0.26, by: 0.01) where XiaoLanMediaFind.avatarAt(px, y) {
+            if let r = XiaoLanMediaFind.block(px, from: y, bottom: bottom) {
+                print(String(format: "ECHO218 dark block from %.3f: y %.3f-%.3f x %.3f-%.3f bubbleShare %.2f words(theirs/mine) %.2f words(all) %.2f", y,
+                             Double(r.minY), Double(r.maxY), Double(r.minX), Double(r.maxX), XiaoLanMediaFind.bubbleShare(px, r),
+                             XiaoLanMediaFind.chatWordsShare(pieces.filter { $0.kind == .theirs || $0.kind == .mine }, in: r),
+                             XiaoLanMediaFind.chatWordsShare(pieces, in: r)))
+            } else { print(String(format: "ECHO218 dark block from %.3f: none", y)) }
+            break
+        }
+    }
+
+    /// 18:03, WeCom: the video's 「引用」 clicked and its bar up — 「蓝海乐：」 and a thumbnail, no words — told 「no quote bar
+    /// seen」. The bar as it stood when the same was done by hand (19:55), and the chat with no bar (a quote's head
+    /// 「蓝海乐:」 inside a bubble at the window's foot).
+    func testAVideosQuoteBarIsToldByItsNameOverTheField() throws {
+        let up = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wecom-video-quote-bar"), wecomRect))
+        let upRows = CandidatePicker.rows(in: up, top: 0, bottom: 1)
+        let upField = try XCTUnwrap(XiaoLanPanes.inputField(try XCTUnwrap(WatchOCR.Pixels(up))))
+        let low = upRows.joined().filter { Double($0.box.midY) > 0.6 }.map { String(format: "「%@」@%.3f,%.3f", $0.text, Double($0.box.midX), Double($0.box.midY)) }
+        print("ECHO218 quote bar field \(String(format: "%.3f", Double(upField.y))) rows \(low)")
+        XCTAssertNil(XiaoLanMediaFind.quoteBar(upRows, quote: "0:03"), "no words of the video on its bar")
+        XCTAssertNotNil(XiaoLanMediaFind.mediaQuoteBar(upRows, fieldY: Double(upField.y)), "\(low)")
+        let none = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wecom-video-card-file"), wecomRect))
+        let noneRows = CandidatePicker.rows(in: none, top: 0, bottom: 1)
+        let noneField = XiaoLanPanes.inputField(try XCTUnwrap(WatchOCR.Pixels(none))).map { Double($0.y) }
+        XCTAssertNil(XiaoLanMediaFind.mediaQuoteBar(noneRows, fieldY: noneField), "a quote's head up the chat is no bar")
+        XCTAssertNil(XiaoLanMediaFind.mediaQuoteBar(upRows, fieldY: nil))
+    }
+
+    /// 18:01, WeCom: the link card's click opened 「20个项目落地玩法合集.doc」, the file under it, and the link was told
+    /// by the file's words.
+    func testAFilesPageIsNotTheCardThatWasClicked() {
+        let card = "别再当微信群和AI的传话筒了！用Teamily建个群，同…"
+        XCTAssertTrue(XiaoLanMediaFind.fileOpenedFor(card: card, pageTitle: "20个项目落地玩法合集.doc"))
+        XCTAssertFalse(XiaoLanMediaFind.fileOpenedFor(card: card, pageTitle: "别再当微信群和AI的传话筒了！"), "its own article")
+        XCTAssertFalse(XiaoLanMediaFind.fileOpenedFor(card: card, pageTitle: ""), "a page with no title read")
+        XCTAssertFalse(XiaoLanMediaFind.fileOpenedFor(card: "季度报告.pdf 在线预览", pageTitle: "季度报告.pdf"), "a card that is that file's")
+    }
 }

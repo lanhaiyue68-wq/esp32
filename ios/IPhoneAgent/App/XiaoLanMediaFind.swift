@@ -396,6 +396,24 @@ enum XiaoLanMediaFind {
         }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }
 
+    /// 218 (Echo 217, 12-02 18:03, WeCom: a video's 「引用」 read loosely, clicked — and its bar, 「蓝海乐：」 and the video's
+    /// thumbnail over the field, no words after the name, was not taken for a quote bar: 「no quote bar seen; replied
+    /// without a quote」, the reply typed with the bar still up; the same menu and bar walked by hand 19:55): the bar of
+    /// a quoted picture or video — a writer's name and a colon with nothing after it, or a kind's tag (「[视频]」), by the
+    /// input field (within 0.07 of the window over or under its middle; a quote's head inside a bubble up the chat is
+    /// farther off).
+    static func mediaQuoteBar(_ rows: [[Piece]], fieldY: Double?) -> CGPoint? {
+        guard let fieldY else { return nil }
+        return Array(rows.joined()).last { p in
+            guard Double(p.box.midY) > 0.5, Double(p.box.minX) < 0.4, abs(fieldY - Double(p.box.midY)) <= 0.07,
+                  abs(fieldY - Double(p.box.midY)) >= 0.015 else { return false }
+            let t = p.text.filter { !$0.isWhitespace }
+            guard let colon = t.firstIndex(where: { $0 == ":" || $0 == "：" }), colon != t.startIndex else { return false }
+            let after = String(t[t.index(after: colon)...])
+            return after.isEmpty || tag(after) != nil
+        }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
+
     /// A bare spot to close a long-press menu: the chat's right edge (where the menu was closed on the iPad, 11-27),
     /// at a height with no words within 0.04 (so no bubble, avatar or menu row); nil: none.
     static func blankSpot(_ rows: [[Piece]], px: WatchOCR.Pixels? = nil) -> CGPoint? {
@@ -837,6 +855,14 @@ enum XiaoLanMediaFind {
             if n > 0, Double(filled) / Double(n) >= 0.35 { run += 1; best = max(best, run) } else { run = 0 }
         }
         return Double(best) * 0.005 >= 0.06
+    }
+
+    /// 218: a page opened by a card's click whose title is a file's name the card's title does not hold: the file
+    /// under the card was clicked, not the card (the chat moved up meanwhile).
+    static func fileOpenedFor(card title: String, pageTitle: String) -> Bool {
+        guard let name = fileName(pageTitle) else { return false }
+        let stem = plain((name as NSString).deletingPathExtension)
+        return stem.count >= 2 && !plain(title).contains(String(stem.prefix(8)))
     }
 
     /// 198: the title a card's line names (「[链接] 标题」 with no address), nil for any other line.

@@ -797,12 +797,42 @@ extension AppModel {
     /// message to its full text (as 「更多」 does: its blue address clicked there), a file to its page (预览, 下载),
     /// anything else to its own viewer — read as that message would be, then back on the chat.
     private func paneMediaQuoted(_ job: MediaJob, _ look: PaneLook) async -> (seen: String?, why: String?) {
-        let px = WatchOCR.Pixels(look.crop)
-        guard let q = XiaoLanMediaFind.quoteUnder(look.rows, line: job.question, rank: job.questionRank,
-                                                  pictureHead: job.app == .wework, isBox: { box in
-            guard let px else { return false }
-            return XiaoLanMediaFind.onQuote(box, px)  // 193: WeCom's box (248) too
-        }) else { return (nil, "没在聊天里找到这句引用的那条") }
+        var look = look
+        func quoteOn(_ l: PaneLook) -> (text: String, at: CGPoint)? {
+            let px = WatchOCR.Pixels(l.crop)
+            return XiaoLanMediaFind.quoteUnder(l.rows, line: job.question, rank: job.questionRank,
+                                               pictureHead: job.app == .wework, isBox: { box in
+                guard let px else { return false }
+                return XiaoLanMediaFind.onQuote(box, px)  // 193: WeCom's box (248) too
+            })
+        }
+        var found = quoteOn(look)
+        // 218 (Echo 217, 12-02 17:51, WeChat: 「这里面是什么」 quoting a picture, the chat's newest line, told at its read
+        // (「quotes a image: 「蓝海乐：」」) — then the voice note over it was turned to words, its bubble grew two lines, and
+        // eight seconds on the question's box was no longer found: 「没在聊天里找到这句引用的那条」 in 0 s, the picture never
+        // looked at): not found, the chat is taken to its foot (one drag up), then two drags back toward older lines, the
+        // window looked at after each; the pointer seen at each drag's start as every drag's is
+        if found == nil {
+            for (n, ends) in [(CGPoint(x: 0.5, y: 0.70), CGPoint(x: 0.5, y: 0.40)), (CGPoint(x: 0.5, y: 0.35), CGPoint(x: 0.5, y: 0.65)),
+                              (CGPoint(x: 0.5, y: 0.35), CGPoint(x: 0.5, y: 0.65))].enumerated() {
+                let e = XiaoLanPanes.dragEnds(ends.0, ends.1)
+                let a = XiaoLanPanes.onScreen(e.a, in: look.rect), b = XiaoLanPanes.onScreen(e.b, in: look.rect)
+                do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch { break }
+                await feed.settled(quiet: 0.4, least: 0.3, most: 2.0)
+                guard let next = await paneMediaChat(job, after: now()) else { break }
+                look = next
+                found = quoteOn(look)
+                if found != nil {
+                    DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the question 「\(job.question.prefix(20))」 and its quote found after \(n + 1) drag(s) (\(n == 0 ? "toward the chat's foot" : "back up the chat"))")
+                    break
+                }
+            }
+        }
+        guard let q = found else {
+            let low = look.rows.joined().filter { Double($0.box.midY) > 0.45 }.map { "「\($0.text.prefix(14))」@" + String(format: "%.2f", Double($0.box.midY)) }
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): no quote found for 「\(job.question.prefix(20))」; the window's lower lines: \(low.joined(separator: " ").prefix(300))")
+            return (nil, "没在聊天里找到这句引用的那条")
+        }
         DebugLog.write("watch: \(job.app.rawValue): \(job.chat): 「\(job.question.prefix(20))」 quotes a \(job.kind.rawValue) 「\(q.text.prefix(30))」; its quote clicked")
         // 193 (measured 11-27 19:55): WeCom's quote takes the chat to the message it quotes, opening nothing
         // 211: a picture's quote too (measured 11-30 01:22: it takes the chat to the picture, opening nothing)
@@ -967,18 +997,33 @@ extension AppModel {
     /// address (「[链接] 标题」, XiaoLanMediaFind.cardLines) clicked on its title; WeChat's own page for it (an article: <
     /// and ⋯ at its top, its title, pictures, words, its account) read as a link's page is, and left by its back arrow.
     private func paneMediaCard(_ job: MediaJob, _ look: PaneLook, title: String) async -> (seen: String?, why: String?) {
-        guard let spot = XiaoLanMediaFind.cardSpot(look.rows, title: title, rank: job.rank) else {
-            return (nil, "没在聊天里找到这张卡片（「\(title.prefix(20))」）")
-        }
-        guard await paneTap(spot, in: look.rect, wide: 0.05, tall: 0.006),
-              let page = await paneLook(job.side, after: now(), tries: 8, until: { !self.isJobChat($0, job) }), !isJobChat(page, job) else {
+        var look = look
+        for attempt in 0..<2 {
+            guard let spot = XiaoLanMediaFind.cardSpot(look.rows, title: title, rank: job.rank) else {
+                return (nil, "没在聊天里找到这张卡片（「\(title.prefix(20))」）")
+            }
+            guard await paneTap(spot, in: look.rect, wide: 0.05, tall: 0.006),
+                  let page = await paneLook(job.side, after: now(), tries: 8, until: { !self.isJobChat($0, job) }), !isJobChat(page, job) else {
+                await paneMediaEnsureChat(job)
+                return (nil, "点了卡片，没有打开（「\(title.prefix(20))」）")
+            }
+            // 218 (Echo 217, 12-02 18:01, WeCom: a link's card and a file's card under it, more lines coming in — 「the
+            // card 「别再当微信群和AI的传话筒了！…」 opened」, and the page it read was 「20个项目落地玩法合集.doc」, the file: the
+            // chat had moved up under the click; the link's reply told of the file): a file's own page (its title a file's
+            // name that the card's title does not hold) is not the card's — back, the card found again where it is now
+            if attempt == 0, case .chat(let t) = page.view, XiaoLanMediaFind.fileOpenedFor(card: title, pageTitle: t) {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the card's click opened a file (「\(t.prefix(30))」), not the card — the chat moved under it; back, and the card found again")
+                await paneMediaEnsureChat(job)
+                guard let again = await paneMediaChatSoon(job) else { return (nil, "点卡片时打开了别的文件，返回后没回到聊天") }
+                look = again
+                continue
+            }
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the card 「\(title.prefix(30))」 opened")
+            let r = await paneMediaPage(job, page, url: "", card: title)
             await paneMediaEnsureChat(job)
-            return (nil, "点了卡片，没有打开（「\(title.prefix(20))」）")
+            return r
         }
-        DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the card 「\(title.prefix(30))」 opened")
-        let r = await paneMediaPage(job, page, url: "", card: title)
-        await paneMediaEnsureChat(job)
-        return r
+        return (nil, "点卡片两次都打开了别的文件（「\(title.prefix(20))」）")
     }
 
     /// 191 (N29): 小藍's keyboard put down before a message is clicked; true when it was up.
@@ -1651,8 +1696,16 @@ extension AppModel {
             DebugLog.write("watch: \(who): 「\(quote.prefix(20))」 quoted")
             return true
         }
-        let bar = await paneLook(look.side, after: now(), tries: 4, until: { XiaoLanMediaFind.quoteBar($0.rows, quote: quote) != nil })
-        let shown = bar.map { XiaoLanMediaFind.quoteBar($0.rows, quote: quote) != nil } ?? false
+        // 218: a picture's or a video's bar has no words of the quote on it (XiaoLanMediaFind.mediaQuoteBar)
+        let wordless = media != nil
+        func barOn(_ l: PaneLook) -> Bool {
+            if XiaoLanMediaFind.quoteBar(l.rows, quote: quote) != nil { return true }
+            guard wordless else { return false }
+            let field = WatchOCR.Pixels(l.crop).flatMap { XiaoLanPanes.inputField($0) }.map { Double($0.y) }
+            return XiaoLanMediaFind.mediaQuoteBar(l.rows, fieldY: field) != nil
+        }
+        let bar = await paneLook(look.side, after: now(), tries: 4, until: { barOn($0) })
+        let shown = bar.map { barOn($0) } ?? false
         // 195 (N70b): the place by its neighbours clicked and no quote bar came: not taken as quoted (another item may
         // have been hit). A menu still up is closed; another titled page on the window (a 转发 or 添加至 page) is backed
         // out of once; the reply goes plain.
