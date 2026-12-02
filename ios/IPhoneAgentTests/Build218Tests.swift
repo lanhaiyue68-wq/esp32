@@ -577,4 +577,16 @@ import UIKit
             XCTAssertNil(XiaoLanRecall.echoIcon(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
         }
     }
+
+    /// 22:10, WeChat's viewer this time (the left window black round a photo): 「picture not opened」, every reply 「屏幕上
+    /// 没有微信的窗口」, the viewer left open, 「小蓝只看到一个 App」. The chat a moment after, the viewer closed by hand.
+    func testTheGapIsKeptWhileWeChatsViewerIsOpen() throws {
+        let closed = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-wechat-viewer-closed"))))
+        XCTAssertEqual(closed.count, 2)
+        let open = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-wechat-viewer-open"))))
+        XCTAssertEqual(open.count, 2)
+        guard closed.count == 2, open.count == 2 else { return }
+        XCTAssertEqual(Double(open[0].maxX), Double(closed[0].maxX), accuracy: 0.003)
+        XCTAssertEqual(Double(open[1].minX), Double(closed[1].minX), accuracy: 0.003)
+    }
 }
