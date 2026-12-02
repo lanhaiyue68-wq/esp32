@@ -356,4 +356,24 @@ import UIKit
         XCTAssertEqual(Notifier.bannerLeft(now: Notifier.lastPostedAt + 3), Notifier.bannerStays - 3, accuracy: 0.001)
         XCTAssertEqual(Notifier.bannerLeft(now: Notifier.lastPostedAt + 60), 0)
     }
+
+    /// 20:38: the watch stopped itself and was started again 18 s later; what had come into the open chat meanwhile was
+    /// kept as read. Started again within five minutes it goes on from the last line read; after an hour, or never run,
+    /// an open chat's lines are read as before.
+    func testAWatchStartedAgainSoonGoesOnFromTheLastLineRead() {
+        let now = 1_796_211_506.0
+        XCTAssertTrue(PaneHistory.goesOn(aliveAt: now - 18, now: now))
+        XCTAssertTrue(PaneHistory.goesOn(aliveAt: now - 299, now: now))
+        XCTAssertFalse(PaneHistory.goesOn(aliveAt: now - 3600, now: now), "the owner was away: what shows has been seen")
+        XCTAssertFalse(PaneHistory.goesOn(aliveAt: 0, now: now), "never run")
+        XCTAssertFalse(PaneHistory.goesOn(aliveAt: now + 50, now: now), "a clock set back")
+        // the pick itself: the last line read on the window, two of theirs under it — new when the watch goes on,
+        // none when the chat was open at a fresh start
+        func line(_ t: String, mine: Bool = false) -> WatchReport.Line { WatchReport.Line(sender: mine ? "" : "蓝海乐", text: t, mine: mine) }
+        let history = [line("早上好，请问在吗"), line("您好，请问有什么可以帮您", mine: true)]
+        let window = history + [line("我想问一下订单的事情"), line("昨天下的那一单")]
+        XCTAssertEqual(XiaoLanBatch.pick(window, history: history, opened: .live, firstSinceLaunch: false).lines.map(\.text),
+                       ["我想问一下订单的事情", "昨天下的那一单"])
+        XCTAssertTrue(XiaoLanBatch.pick(window, history: history, opened: .live, firstSinceLaunch: true).lines.isEmpty)
+    }
 }

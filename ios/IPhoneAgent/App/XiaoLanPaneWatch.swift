@@ -108,7 +108,10 @@ extension AppModel {
     func paneWatchLoop() async {
         var state = PaneWatchState()
         state.history = PaneHistory.load()  // 183: what was read before a restart is not new again
-        state.loaded = Set(state.history.keys)
+        // 218: stopped less than five minutes ago, the watch goes on from the lines last read (PaneHistory.goesOn)
+        let lately = PaneHistory.goesOn(aliveAt: PaneHistory.aliveAt)
+        state.loaded = lately ? [] : Set(state.history.keys)
+        if lately { DebugLog.write("watch: running again within five minutes of its last pass; an open chat is read on from its last line read, not kept as read") }
         var waitingLogged = false
         var shareGoneSince: Double?, shareGoneTold = false  // 195 (N79)
         DebugLog.write("watch: 小藍 side by side: WeChat and WeCom both watched, either side, no model")
@@ -207,6 +210,7 @@ extension AppModel {
             let looks = await paneLooks(reuse: true)  // 188: a window unchanged since the last pass is not read again
             paneTell(looks, &state)
             paneNoteWeCom(looks, &state)  // 188
+            PaneHistory.beat()  // 218
             paneNoteMarks(looks, &state)  // 188
             await paneNoAppsCheck(looks, &state)
             paneNoteLoggedOut(looks, &state)  // 199

@@ -1205,6 +1205,25 @@ import UIKit
         UserDefaults.standard.set(try? JSONEncoder().encode(history), forKey: key)
     }
 
+    /// 218 (Echo 217, 12-02 20:38: the watch stopped itself — its back's click had fallen on its own notice — and was
+    /// started again 18 s later with WeCom's chat open; a dozen messages that had come in meanwhile were 「open when
+    /// watching started」, none answered; the owner: 「來一堆消息的話，要能都收到…點進去的時候，哐哐哐又來消息了」):
+    /// when the watch was last running (written every 10 s of it at the most). Started again within five minutes, it
+    /// goes on from the lines last read, as if it had not stopped; after longer, what an open chat shows is read
+    /// (the owner has seen it) as before.
+    static let aliveKey = "xiaolanPaneAliveAtV1"
+    static let goesOnWithin = 300.0
+    private static var beatAt = 0.0
+    static var aliveAt: Double { UserDefaults.standard.double(forKey: aliveKey) }
+    static func beat(now: Double = Date().timeIntervalSince1970) {
+        guard now - beatAt >= 10 else { return }
+        beatAt = now
+        UserDefaults.standard.set(now, forKey: aliveKey)
+    }
+    static func goesOn(aliveAt: Double, now: Double = Date().timeIntervalSince1970) -> Bool {
+        aliveAt > 0 && now >= aliveAt && now - aliveAt < goesOnWithin
+    }
+
     /// The new lines of a chat whose history came from an earlier launch. With no overlap (more than a screenful
     /// since, or the lines read differently) nothing is new, but the last line of someone's when a red mark opened it.
     static func newAfterLaunch(_ lines: [WatchReport.Line], history: [WatchReport.Line], fromMark: Bool) -> [WatchReport.Line] {
