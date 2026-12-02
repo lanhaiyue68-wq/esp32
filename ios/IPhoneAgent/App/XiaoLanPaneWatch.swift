@@ -567,7 +567,10 @@ extension AppModel {
     /// takes the red pointer in (Echo 202 11-29 00:52, every bringing back after Safari failed: 「its button not clicked」,
     /// 「WeChat's icon not clicked」) — it is clicked where it is reckoned when it was seen a short way before (its
     /// reckoned units since ≤ 3000): a big icon in a row of icons, nothing there undone by a click.
-    func paneSeenTap(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool = false) async -> Bool {
+    /// 217: `beforeClick` runs with the pointer seen on the spot, right before the click (the back arrow's: a banner
+    /// come down over it meanwhile is waited out).
+    func paneSeenTap(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool = false,
+                     beforeClick: (() async -> Void)? = nil) async -> Bool {
         // 209: the pointer placed where a click lands on `s` (Pointer.padClickOffset); seen there, clicked in place
         let s = Pointer.padAim(s)
         let at = String(format: "%.3f, %.3f", s.x, s.y)
@@ -592,6 +595,7 @@ extension AppModel {
             DebugLog.write("watch: tap at (\(at)) by a window's top: pointer not seen there; nothing clicked")
             return false
         }
+        if let beforeClick { await beforeClick() }
         do { try await pointer.clickInPlace(); return true } catch {
             DebugLog.write("watch: tap at (\(at)) failed: \(error.localizedDescription)")
             return false
@@ -769,6 +773,24 @@ extension AppModel {
     /// reported as 测试群's and answered into 企微测试群 three times. A banner over the window's top is waited out (5 s
     /// at most) before the back; after it, on a still screen, another chat open where the list should be is a click
     /// gone wrong: back once more, nothing there read.
+    /// 217 (Echo 216, 12-02 14:36 and 14:37, WeChat: WeCom had just written to a group both accounts are in. No banner
+    /// yet on the look the back began with; one came down over the title bar in the 2.8 s the pointer took to come to
+    /// rest on the arrow, and the click opened 企微测试群 as a sheet over 测试群 — the order given up): the window's top
+    /// is looked at once more with the pointer at rest by the arrow; a banner there is waited out where the pointer
+    /// rests (5 s at the most, as paneBack's own wait), then the click.
+    private func paneBannerGone(_ side: Int, _ who: String) async {
+        var waited = 0.0
+        while waited < 5 {
+            guard let l = await paneLook(side, after: now(), tries: 1, band: (0, XiaoLanPanes.topBand), until: { _ in true }),
+                  WatchOCR.bannerShown(Array(l.rows.joined()), px: WatchOCR.Pixels(l.crop)) else { return }
+            if waited == 0 {
+                DebugLog.write("watch: \(who): back: a banner came down over the window's top as the pointer reached the arrow; clicked after it goes")
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            waited += 0.5
+        }
+    }
+
     private func paneBack(_ look: PaneLook, _ who: String, refound: Bool = false) async -> Bool {
         var look = look
         var waited = 0.0
@@ -818,7 +840,7 @@ extension AppModel {
             // seen at (0.019, 0.061) and (0.044, 0.061) went back; at (0.033, 0.066), (0.029, 0.072) and (0.062, 0.058)
             // nothing): the arrow takes a click to about 0.061 down and 0.05 across — what is taken here already
             let aimAt = XiaoLanPanes.backClick(arrow)
-            let direct = await paneSeenTap(aimAt, half: (0.012, 0.005))
+            let direct = await paneSeenTap(aimAt, half: (0.012, 0.005), beforeClick: { await self.paneBannerGone(look.side, who) })  // 217
             pointer.hopFromSeen = nil
             if direct {
                 DebugLog.write("watch: \(who): back: " + String(format: "straight to the arrow (%.3f, %.3f), seen on it", Double(arrow.x), Double(arrow.y)))
@@ -843,12 +865,13 @@ extension AppModel {
                 if XiaoLanPanes.hopOnArrow(s, arrow: arrow) {
                     DebugLog.write("watch: \(who): back: " + String(format: "the first stop read at (%.3f, %.3f), at rest at (%.3f, %.3f), on the arrow (%.3f, %.3f), seen on it; clicked there",
                                                                     Double(first.x), Double(first.y), Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
+                    await paneBannerGone(look.side, who)  // 217
                     do { try await pointer.clickInPlace() } catch {
                         DebugLog.write("watch: \(who): back: the click failed: \(error.localizedDescription)")
                         return false
                     }
                 } else {
-                    guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, who) else { return false }  // 214
+                    guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, side: look.side, who) else { return false }  // 214
                     DebugLog.write("watch: \(who): back: " + String(format: "the first stop seen at (%.3f, %.3f), then the short hop to the arrow (%.3f, %.3f), seen on it",
                                                                     Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
                 }
@@ -869,7 +892,7 @@ extension AppModel {
             guard pointer.aimSaw else { continue }
             let windows = await paneWindowCount()
             let t = now()
-            guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, who) else { return false }  // 214
+            guard await paneHopClick(from: s, to: arrowAim, arrow: arrow, side: look.side, who) else { return false }  // 214
             DebugLog.write("watch: \(who): back: pointer seen at "
                 + String(format: "(%.3f, %.3f), then up to the arrow (%.3f, %.3f), seen on it", Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
             if windows == 2, await paneWindowCount(after: t) == 1 {
@@ -900,7 +923,7 @@ extension AppModel {
     /// rests (the frame at rest, no nudge, ~0.2 s); clicked in place only when seen on the arrow
     /// (XiaoLanPanes.hopOnArrow: its box, and what the iPad showed of it). Not seen there, nothing is clicked by the window's top this round: the next round
     /// backs again (an order's back says 「返回键旁看不到鼠标，没有点」, as when it is not seen below the arrow).
-    private func paneHopClick(from s: CGPoint, to aim: CGPoint, arrow: CGPoint, _ who: String) async -> Bool {
+    private func paneHopClick(from s: CGPoint, to aim: CGPoint, arrow: CGPoint, side: Int, _ who: String) async -> Bool {
         do { try await pointer.moveBy(Double(aim.x - s.x), Double(aim.y - s.y)) } catch {
             DebugLog.write("watch: \(who): back: the short hop failed: \(error.localizedDescription)")
             return false
@@ -915,6 +938,7 @@ extension AppModel {
         // kept for the record: where each hop rests, to see the box against after the build
         DebugLog.write("watch: \(who): back: " + String(format: "after the short hop to (%.3f, %.3f) the pointer seen at (%.3f, %.3f), on the arrow",
                                                         Double(aim.x), Double(aim.y), Double(seen.x), Double(seen.y)))
+        await paneBannerGone(side, who)  // 217
         do { try await pointer.clickInPlace() } catch {
             DebugLog.write("watch: \(who): back: the click failed: \(error.localizedDescription)")
             return false
@@ -2032,12 +2056,33 @@ extension AppModel {
             }
         }
         if !isChat(look) {
-            if case .chat = look.view {  // another chat: back to the list first
-                guard await paneBack(look, app.rawValue) else { return (false, "\(appName)没有回到会话列表（返回键旁看不到鼠标，没有点）", nil) }
-                guard let back = await paneLook(look.side, after: now(), tries: 6, until: { $0.view == .list }) else {
+            // 217 (Echo 216, 12-02 14:36–14:49, WeChat with WeCom writing to a group both are in: the back's click fell
+            // on a banner — 企微测试群 open as a sheet over 测试群, or as a chat over the chat before it — and after its
+            // one back the order was given up, 「没有回到会话列表」, six times): back to the list by as many steps as it
+            // takes, three at the most — a sheet over the chat closed by its ✕ (as the watch closes one), another chat
+            // left by its back arrow.
+            var steps = 0
+            while look.view != .list, steps < 3 {
+                steps += 1
+                if let spx = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(spx) {
+                    if let cancel = XiaoLanPanes.actionSheetCancel(look.rows) {  // 202: one asking to delete or recall: its 取消, never a ✕ spot
+                        DebugLog.write("watch: \(app.rawValue): a sheet asking to delete or recall on the way back to the list; its 取消 clicked")
+                        _ = await paneTap(cancel, in: look.rect, wide: 0.1, tall: 0.012)
+                    } else {
+                        DebugLog.write("watch: \(app.rawValue): a sheet over the window on the way back to the list (a banner clicked?); closed by its ✕")
+                        _ = await paneSeenTap(XiaoLanPanes.onScreen(close, in: look.rect), half: (0.015, 0.012))
+                    }
+                } else if case .chat = look.view {  // another chat: back to the list first
+                    guard await paneBack(look, app.rawValue) else { return (false, "\(appName)没有回到会话列表（返回键旁看不到鼠标，没有点）", nil) }
+                } else {
+                    break
+                }
+                guard let next = await paneLook(look.side, after: now(), tries: 6, until: { l in
+                    l.view == .list || WatchOCR.Pixels(l.crop).flatMap({ XiaoLanPanes.sheetClose($0) }) != nil
+                }) else {
                     return (false, "\(appName)没有回到会话列表", nil)
                 }
-                look = back
+                look = next
             }
             guard look.view == .list else { return (false, "\(appName)没有回到会话列表", nil) }
             // 213 (212, 11-30 16:31: WeCom on 通讯录 as an order came — 「蓝海乐 is not in view on the list; searching for

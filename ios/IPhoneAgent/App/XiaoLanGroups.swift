@@ -801,9 +801,12 @@ extension AppModel {
     }
 
     /// Tap `p` in `l`'s window, then look at it again until `done` (six looks); nil when it never does.
+    /// 217: `again` finds the spot on the window as it is now, before it is clicked once more (N92); nil from it, not
+    /// clicked again.
     private func groupStep(_ l: PaneLook, _ p: CGPoint, _ what: String, wide: Double = 0.1, tall: Double = 0.012,
-                           until done: (PaneLook) -> Bool) async -> PaneLook? {
+                           again: ((PaneLook) -> CGPoint?)? = nil, until done: (PaneLook) -> Bool) async -> PaneLook? {
         let words = Set(l.rows.joined().map { XiaoLanGroups.bare($0.text) })
+        var p = p
         for attempt in 0..<2 {
             guard await paneTap(p, in: l.rect, wide: wide, tall: tall) else {
                 // 206 (Echo 206 11-29 18:11: ••• aimed at, the first stop 0.07 off, the pointer lost while correcting,
@@ -829,6 +832,20 @@ extension AppModel {
                   XiaoLanPanes.titleLine(still.rows) == XiaoLanPanes.titleLine(l.rows) else { break }
             let readNow = Set(still.rows.joined().map { XiaoLanGroups.bare($0.text) })
             guard !words.isEmpty, Double(words.intersection(readNow).count) / Double(words.count) >= 0.8 else { break }
+            // 217 (Echo 216, 12-02 14:47, WeChat's ＋ for a file: its input bar was held up the window — WeCom's keyboard
+            // had just gone down — the first click only let the bar drop back to the bottom, and the second, on the
+            // same spot, fell on my own avatar: my profile page opened and four orders after it were lost): the spot
+            // is found again on the window as it is now; not found, it is not clicked again
+            if let again {
+                guard let q = again(still) else {
+                    DebugLog.write("watch: group: \(what): the window did not change and the spot is not found on it again; not clicked once more")
+                    break
+                }
+                if abs(Double(q.x - p.x)) > 0.01 || abs(Double(q.y - p.y)) > 0.01 {
+                    DebugLog.write("watch: group: \(what): the spot moved, (\(String(format: "%.3f, %.3f", Double(p.x), Double(p.y)))) to (\(String(format: "%.3f, %.3f", Double(q.x), Double(q.y)))); clicked where it is now")
+                }
+                p = q
+            }
             DebugLog.write("watch: group: \(what): the window did not change; clicked once more (N92)")
         }
         DebugLog.write("watch: group: \(what): the window did not show what should follow")
@@ -1596,7 +1613,13 @@ extension AppModel {
         if panelTop == nil {
             // 210 (Echo 210 11-30 00:41, WeChat: the ＋ clicked with the pointer seen 0.008 off — inside the 0.012 taken — its
             // click by the button's rim, and no panel): a round button 0.02 across, landed within 0.007 of its middle
-            shown = await groupStep(chat, plusAt, "＋ (input bar)", wide: 0.018, tall: 0.007, until: { XiaoLanGroups.plusPanel($0.rows) })
+            let plusX = plusAt.x
+            shown = await groupStep(chat, plusAt, "＋ (input bar)", wide: 0.018, tall: 0.007,
+                                    again: { l in  // 217: the bar where it is now (in the window's lower part), its ＋ at its right end
+                                        guard let px2 = WatchOCR.Pixels(l.crop), let f = XiaoLanPanes.inputField(px2), Double(f.y) >= 0.6 else { return nil }
+                                        return CGPoint(x: plusX, y: f.y)
+                                    },
+                                    until: { XiaoLanGroups.plusPanel($0.rows) })
         } else {
             DebugLog.write("watch: \(app.rawValue): \(order.chat): the ＋ panel already open; used as it is")
         }
