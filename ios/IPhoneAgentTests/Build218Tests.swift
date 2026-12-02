@@ -307,4 +307,15 @@ import UIKit
         XCTAssertNotNil(q, "the question's quote box: \(top)")
         if let q { XCTAssertEqual(XiaoLanMediaFind.quotedKind(q.text), .image) }
     }
+
+    /// WeChat alone across the whole screen is left alone by this build; half a screen's, a dragged divider's and WeCom's
+    /// columns are not.
+    func testWeChatAcrossTheWholeScreenIsNotClicked() {
+        XCTAssertTrue(XiaoLanPanes.tooWide(CGRect(x: 0, y: 0, width: 1, height: 1), app: .wechat))
+        XCTAssertTrue(XiaoLanPanes.tooWide(CGRect(x: 0, y: 0, width: 1, height: 0.898), app: .wechat), "the whole width with the Dock under it")
+        XCTAssertFalse(XiaoLanPanes.tooWide(CGRect(x: 0, y: 0, width: 0.494, height: 0.898), app: .wechat))
+        XCTAssertFalse(XiaoLanPanes.tooWide(CGRect(x: 0, y: 0, width: 0.58, height: 0.898), app: .wechat), "the divider dragged")
+        XCTAssertFalse(XiaoLanPanes.tooWide(CGRect(x: 0.396, y: 0, width: 0.604, height: 1), app: .wework), "WeCom's chat column")
+        XCTAssertFalse(XiaoLanPanes.tooWide(CGRect(x: 0, y: 0, width: 1, height: 1), app: nil), "a window whose app is not told")
+    }
 }

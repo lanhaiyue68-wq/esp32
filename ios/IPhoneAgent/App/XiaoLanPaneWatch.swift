@@ -30,6 +30,8 @@ struct PaneWatchState {
     var lastQuoted = false
     /// 198: since when one app alone has been in view while both are watched (paneNoAppsCheck brings the other back).
     var oneAppSince: Double?
+    /// 218: the owner was told that WeChat's window is too wide to be read (once a watch).
+    var tooWideSaid = false
     /// 198: when each side's list was pulled down for an unread its title showed and no row did (panePullList).
     var pulled: [Int: [Double]] = [:]
     /// 186: when a system keyboard over a side's chat was last switched to 小藍 to be put down.
@@ -212,6 +214,17 @@ extension AppModel {
                 guard watching, !Task.isCancelled else { break }
                 if let app = state.apps[look.side], state.loggedOut[app.rawValue] != nil { continue }  // 199: nothing clicked on a QR page
                 if let app = state.apps[look.side], WatchSettings.leftAlone(app) { continue }  // 200: WeChat's window left alone; 218: WeCom's too when only WeChat is watched
+                // 218: WeChat across the whole screen is not read or clicked by this build (XiaoLanPanes.tooWide); said once
+                if XiaoLanPanes.tooWide(look.rect, app: state.apps[look.side]) {
+                    watchStatus = "微信现在占了整个屏幕宽：这一版只会操作半屏的微信，请把微信窗口缩成半屏"
+                    if !state.tooWideSaid {
+                        state.tooWideSaid = true
+                        DebugLog.write(String(format: "watch: WeChat's window is %.2f of the screen wide; not read or clicked (read in half a screen only); the owner told", Double(look.rect.width)))
+                        notifier.post(.failed, title: "小蓝看不了全屏的微信",
+                                      body: "微信现在占了整个屏幕宽，这一版只会操作半屏的微信。请把微信窗口缩成半屏（另一半放企业微信或别的 App）。", run: "xiaolan-watch")
+                    }
+                    continue
+                }
                 // 183 (Echo 182 overnight, 11-26: an order waited 13–25 s for the other window's back to its list): an
                 // order first; the rest of the pass waits.
                 if ordersWaiting || repliesComing { break }  // 187: a reply on its way goes before the other window
@@ -680,6 +693,7 @@ extension AppModel {
         if let side = state.apps.first(where: { $0.value == app })?.key,
            let l = await paneLooks(side: side, reuse: true).first(where: { $0.side == side }) {
             let told = XiaoLanPanes.toldApp(l.rows, crop: l.crop)
+            if XiaoLanPanes.tooWide(l.rect, app: app) { return nil }  // 218
             if told == app || (told == nil && app == .wechat && l.view != .list && !XiaoLanPanes.weworkBar(l.rows)) { return l }
         }
         var looks = await paneLooks(reuse: true)
@@ -688,7 +702,8 @@ extension AppModel {
             looks = await paneLooks(after: now())
         }
         paneTell(looks, &state)
-        return looks.first { state.apps[$0.side] == app }
+        // 218: WeChat across the whole screen: no order is carried out there (its places are not half a screen's)
+        return looks.first { state.apps[$0.side] == app && !XiaoLanPanes.tooWide($0.rect, app: app) }
     }
 
     /// 213: the window about to be typed into for `app` is a chat of the other app's (`XiaoLanPanes.otherAppsChat`), on

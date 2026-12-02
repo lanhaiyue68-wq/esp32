@@ -309,6 +309,13 @@ import UIKit
         return true
     }
 
+    /// 218 (user 12-02: 「單開個微」; measured that day full screen: WeChat alone is one column the whole screen wide —
+    /// its rows' names at 0.105 across, not 0.21, its bubbles up to 0.44 of the screen wide, my avatars at 0.95 — and
+    /// 217 clicked there by half a screen's places): a window of WeChat's wider than 0.62 of the screen is one this
+    /// build does not read or click; the owner is told to make it half the screen. (WeCom alone is read by its two
+    /// columns, `columns`.)
+    static func tooWide(_ r: CGRect, app: XiaoLanOrders.App?) -> Bool { app == .wechat && Double(r.width) > 0.62 }
+
     /// 218 (user 12-02: one app alone, full screen; other iPads): a spot written as a fraction of the windows Echo was
     /// made on — two side by side on the customer's iPad, each 0.494 of the screen across and 0.898 down — as a fraction
     /// of this window. A button sits a fixed distance from the nearer edge whatever the window's size (measured 12-02:
