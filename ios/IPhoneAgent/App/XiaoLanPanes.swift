@@ -1622,6 +1622,36 @@ import UIKit
     /// green is 130); WeCom's icon white for three quarters, its blue (hue ~206) in it (Safari and Mail are blue over
     /// half, Photos many hues). Of the spots that look so along a row, the middle of the longest run (at least 0.02).
     /// A Python copy found them at 0.353 and 0.445 on three frames (by hand: 0.351, 0.443), nothing on an iPhone's.
+    /// 218 (the sharing gone, Echo is brought to the front by its own Dock icon, clicked where it was last seen): Echo's
+    /// icon in the Dock — dark navy with bright blue disks (measured 12-02 on the owner's Dock: 22 of 49 points navy, 27
+    /// bright blue; 天气's is bright blue with no navy, the others neither); nil: not in view.
+    static let echoDockKey = "xiaolanEchoDockAtV1"
+    static func echoIcon(_ px: WatchOCR.Pixels) -> CGPoint? {
+        var best: (n: Int, x: Double, y: Double)?
+        for y in [0.945, 0.950, 0.955] {
+            for x in stride(from: 0.03, through: 0.97, by: 0.005) {
+                var navy = 0, bright = 0
+                for dy in -3...3 {
+                    for dx in -3...3 {
+                        let (r, g, b) = px.rgb(x + Double(dx) * 0.008, y + Double(dy) * 0.006)
+                        if b - r >= 25 && (r * 3 + g * 6 + b) / 10 < 90 { navy += 1 }
+                        if b >= 180 && b - r >= 60 { bright += 1 }
+                    }
+                }
+                guard navy >= 15, bright >= 10 else { continue }
+                if best == nil || navy + bright > best!.n { best = (navy + bright, x, y) }
+            }
+        }
+        return best.map { CGPoint(x: $0.x, y: $0.y) }
+    }
+    static var echoDockAt: CGPoint? {
+        get {
+            guard let a = UserDefaults.standard.array(forKey: echoDockKey) as? [Double], a.count == 2 else { return nil }
+            return CGPoint(x: a[0], y: a[1])
+        }
+        set { UserDefaults.standard.set(newValue.map { [Double($0.x), Double($0.y)] }, forKey: echoDockKey) }
+    }
+
     static func dockIcons(_ px: WatchOCR.Pixels) -> (wechat: CGPoint?, wework: CGPoint?) {
         var best: [Int: (count: Int, x: Double, y: Double)] = [:]
         for y in [0.93, 0.94, 0.95, 0.96] {

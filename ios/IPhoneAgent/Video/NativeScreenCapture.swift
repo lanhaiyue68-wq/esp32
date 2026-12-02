@@ -25,6 +25,11 @@ enum DirectCaptureEvent {
     private var generation: UUID?
     private var stopped = false
     private var shared: SCContentFilter?
+    /// 218 (Echo 217, 12-02 21:34: a video call coming in on WeCom stopped the sharing — 「系统已停止屏幕共享：用户已停止流
+    /// 播放」 — and only a hand could share again; the owner: 「誰也不能說天天在這守著」): what was shared when the system
+    /// (not the user) stopped the stream, kept to start a stream on it again (`resume`).
+    private var interrupted: SCContentFilter?
+    var resumable: Bool { interrupted != nil }
     /// User 11-11: a video's spoken words. The stream carries the screen's audio too (to ScreenAudio, used only while a
     /// listen runs); a stream refused with audio is started again without it, and later ones stay without.
     private var audioRefused = false
@@ -162,7 +167,24 @@ enum DirectCaptureEvent {
     }
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
-        Task { @MainActor [weak self] in self?.ended(stream, reason: "系统已停止屏幕共享：\(error.localizedDescription)") }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if !self.stopped, self.stream === stream { self.interrupted = self.shared }  // 218
+            self.ended(stream, reason: "系统已停止屏幕共享：\(error.localizedDescription)")
+        }
+    }
+
+    /// 218: a stream on what was shared before the system stopped it, with no prompt if iOS allows (it refuses one in the
+    /// background: Echo must be in front). True if one was started; its `.began` says it runs.
+    func resume() -> Bool {
+        guard let filter = interrupted else { return false }
+        interrupted = nil
+        stopped = false
+        shared = filter
+        let picker = SCContentSharingPicker.shared
+        picker.add(self); picker.isActive = true
+        DebugLog.write("capture: starting a stream again on what was shared before the system stopped it")
+        return restart()
     }
 
     private func ended(_ ended: SCStream, reason: String) {

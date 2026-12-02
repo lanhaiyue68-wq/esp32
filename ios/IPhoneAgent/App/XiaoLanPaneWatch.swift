@@ -35,6 +35,11 @@ struct PaneWatchState {
     var oneAppSince: Double?
     /// 218: the owner was told that WeChat's window is too wide to be read (once a watch).
     var tooWideSaid = false
+    /// 218: when Echo's Dock icon was last looked for; the sharing's own tries to come back.
+    var echoDockLookedAt = 0.0
+    var echoDockSeenAt = -Double.infinity
+    var reshareTries = 0
+    var reshareAt = 0.0
     /// 218: each side's view at the last pass and when it was looked at; since when a hand is taken to work the iPad,
     /// and since when the screen has been still meanwhile (its picture's signature then).
     var viewKeys: [Int: String] = [:]
@@ -205,6 +210,15 @@ extension AppModel {
                 if board.connected, !feed.watchable {
                     let since = shareGoneSince ?? now()
                     shareGoneSince = since
+                    // 218 (user 12-02: 「屏幕共享斷了，能不能讓它自動開？…誰也不能說天天在這守著」): stopped by the system
+                    // (a video call coming in), shared again by Echo itself — a call let ring out first (75 s), three
+                    // tries a minute apart
+                    if feed.resharable, now() - since >= 75, state.reshareTries < 3, now() - state.reshareAt >= 60 {
+                        state.reshareTries += 1
+                        state.reshareAt = now()
+                        // the Dock in view within ten minutes before the sharing went: Echo's icon is still where it was seen
+                        if await paneReshare(attempt: state.reshareTries, dockSeen: now() - state.echoDockSeenAt < 600) { continue }
+                    }
                     if !shareGoneTold, XiaoLanPanes.shareGoneSay(now() - since) {
                         shareGoneTold = true
                         DebugLog.write("watch: no screen sharing for 20 s; the owner told (N79)")
@@ -214,6 +228,11 @@ extension AppModel {
                 }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 continue
+            }
+            state.reshareTries = 0  // 218
+            if now() - state.echoDockLookedAt > 60, let f = feed.frame, let px = WatchOCR.Pixels(f) {  // 218
+                state.echoDockLookedAt = now()
+                if let at = XiaoLanRecall.echoIcon(px) { XiaoLanRecall.echoDockAt = at; state.echoDockSeenAt = now() }
             }
             if shareGoneTold { DebugLog.write("watch: screen sharing back; the watch goes on (N79)") }
             let shareWasGone = shareGoneSince != nil
@@ -1014,6 +1033,53 @@ extension AppModel {
             return false
         }
         return now() - state.handStillSince >= Double(WatchSettings.handPause)
+    }
+
+    /// 218 (user 12-02 22:20: 「屏幕共享斷了，能不能讓它自動開？」; 22:40, of the one click it takes with no picture of the
+    /// screen: 「同意，當例外」): the sharing the system stopped, shared again by Echo — with no frame, so its clicks go where
+    /// the pointer is reckoned to be (the one place a click is made unseen). Echo in front first: its Dock icon, where it was
+    /// last seen, clicked; then a stream on what was shared before (no prompt, if iOS allows); else the system's sheet
+    /// opened and its 「共享整个屏幕」 clicked (measured 12-02 21:43: the middle of the screen, 0.569 down). True: shared.
+    static let shareWholeScreen = CGPoint(x: 0.5, y: 0.569)
+    func paneReshare(attempt n: Int, dockSeen: Bool) async -> Bool {
+        DebugLog.write("watch: the system stopped the sharing; Echo shares again by itself (try \(n) of 3)")
+        if UIApplication.shared.applicationState != .active {
+            guard dockSeen, let at = XiaoLanRecall.echoDockAt else {
+                DebugLog.write("watch: Echo's Dock icon not seen in the ten minutes before the sharing went; nothing clicked unseen")
+                return false
+            }
+            do { try await pointer.tap(Double(at.x), Double(at.y), aim: false) } catch {
+                DebugLog.write("watch: Echo's Dock icon not clicked: \(error.localizedDescription)")
+                return false
+            }
+            for _ in 0..<15 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 200_000_000) }
+            guard UIApplication.shared.applicationState == .active else {
+                DebugLog.write(String(format: "watch: Echo's Dock icon clicked at (%.3f, %.3f); Echo not in front", Double(at.x), Double(at.y)))
+                return false
+            }
+        }
+        func back(_ seconds: Double) async -> Bool {
+            let end = now() + seconds
+            while now() < end {
+                if feed.watchable { return true }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            return feed.watchable
+        }
+        if feed.resumeSharing(), await back(4) {
+            DebugLog.write("watch: shared again with no prompt; the watch goes on")
+            return true
+        }
+        guard !feed.watchable else { return true }
+        feed.startNativeSharing()
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        do { try await pointer.tap(Double(Self.shareWholeScreen.x), Double(Self.shareWholeScreen.y), aim: false) } catch {
+            DebugLog.write("watch: 「共享整个屏幕」 not clicked: \(error.localizedDescription)")
+            return false
+        }
+        let ok = await back(5)
+        DebugLog.write("watch: the system's sheet opened and 「共享整个屏幕」 clicked where it was measured: \(ok ? "shared again" : "still not shared")")
+        return ok
     }
 
     /// 218: a call coming in on `side` is waited out (75 s at the most — a call rings for a minute); true: none shows.

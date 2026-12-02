@@ -252,6 +252,25 @@ extension ScreenSource {
         at - waitingSince > 3 && at - lastEvent > 30 && at - lastRestart > 120
     }
 
+    /// 218: the system stopped the sharing (not the user), and what was shared is kept to share again.
+    var resharable: Bool {
+        #if canImport(ScreenCaptureKit)
+        if #available(iOS 27.0, *), isNative, !sharingActive, let owner = nativeOwner as? NativeScreenCapture { return owner.resumable }
+        #endif
+        return false
+    }
+
+    /// 218: a stream on what was shared before the system stopped it (Echo in front). True if one was started.
+    func resumeSharing() -> Bool {
+        #if canImport(ScreenCaptureKit)
+        if #available(iOS 27.0, *), isNative, !sharingActive, let owner = nativeOwner as? NativeScreenCapture {
+            lastCaptureRestart = now()
+            return owner.resume()
+        }
+        #endif
+        return false
+    }
+
     /// A new stream on the sharing the user agreed to. True if one was started.
     @discardableResult
     func restartCapture() -> Bool {

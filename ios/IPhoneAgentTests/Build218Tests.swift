@@ -566,4 +566,15 @@ import UIKit
         d.set(120, forKey: WatchSettings.handPauseKey)
         XCTAssertEqual(WatchSettings.handPause, 120)
     }
+
+    /// The sharing stopped by a call, Echo brings itself to the front by its Dock icon: found on the owner's Dock (0.648),
+    /// not taken for 天气's; none on a screen with no Dock.
+    func testEchosOwnDockIconIsFound() throws {
+        let at = try XCTUnwrap(XiaoLanRecall.echoIcon(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-lists-top")))))
+        XCTAssertEqual(Double(at.x), 0.648, accuracy: 0.015)
+        XCTAssertEqual(Double(at.y), 0.95, accuracy: 0.01)
+        for name in ["echo218-full-wechat-list", "echo218-full-wecom-chat", "echo218-black-app-over-all"] {
+            XCTAssertNil(XiaoLanRecall.echoIcon(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
+        }
+    }
 }
