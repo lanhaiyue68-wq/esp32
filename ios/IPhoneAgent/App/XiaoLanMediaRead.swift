@@ -1599,8 +1599,12 @@ extension AppModel {
         // the chat's bottom the first one found is the newest of its like; only a kind's `fromEnd`-th (not its newest)
         // is left alone, for the ones under it may be off the window.
         let quoteHead = quote.split(separator: "\n").first.map { String($0) } ?? quote
+        // 218 (Echo 217, 12-02 17:52, WeChat: a voice note's answer came after three others' — a video's, a link's and a
+        // file's, each with its quote box — and a question under it; three drags, 0.35 of the screen each with the
+        // keyboard up, stopped short of the note: 「the line to quote (「[语音]」) is not on the window」; the chat as it
+        // stood, kept 20:17, has the note two screens up): up to six drags
         if found == nil, XiaoLanMediaFind.kind(of: quoteHead) == nil || fromEnd <= 1 {
-            for drag in 1...3 {
+            for drag in 1...6 {
                 let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.32), CGPoint(x: 0.5, y: 0.72))
                 let a = XiaoLanPanes.onScreen(ends.a, in: look.rect), b = XiaoLanPanes.onScreen(ends.b, in: look.rect)
                 do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch { break }

@@ -292,4 +292,19 @@ import UIKit
             XCTAssertFalse(XiaoLanPanes.barHeldUp(trows, tpx, field: tf), "a keyboard under the bar")
         }
     }
+
+    /// WeChat's chat as it stood two screens up (20:17): the voice note 「3"」 with its words under it, and 「这里面是什么」
+    /// quoting a picture (「蓝海乐：」 and a thumbnail under the question). Both are found where they are; printed too.
+    func testWeChatsVoiceNoteAndQuotedPictureAreFoundOnTheWindow() throws {
+        let crop = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wechat-voice-and-quoted-picture"), CGRect(x: 0, y: 0, width: 0.477, height: 0.898)))
+        let px = try XCTUnwrap(WatchOCR.Pixels(crop))
+        let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+        let voice = XiaoLanMediaFind.mediaQuoteSpot(rows, px, quote: "[语音]", fromEnd: 1)
+        let q = XiaoLanMediaFind.quoteUnder(rows, line: "这里面是什么", rank: 0, pictureHead: false, isBox: { XiaoLanMediaFind.onQuote($0, px) })
+        let top = rows.joined().filter { Double($0.box.midY) < 0.5 }.map { String(format: "「%@」@%.3f,%.3f", $0.text, Double($0.box.midX), Double($0.box.midY)) }
+        print("ECHO218 voice spot \(voice.map { String(format: "%.3f,%.3f", Double($0.x), Double($0.y)) } ?? "nil") quote \(q.map { "「\($0.text)」 at " + String(format: "%.3f,%.3f", Double($0.at.x), Double($0.at.y)) } ?? "nil") rows \(top)")
+        XCTAssertNotNil(voice, "the note by its length: \(top)")
+        XCTAssertNotNil(q, "the question's quote box: \(top)")
+        if let q { XCTAssertEqual(XiaoLanMediaFind.quotedKind(q.text), .image) }
+    }
 }
