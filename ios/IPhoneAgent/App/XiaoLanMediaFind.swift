@@ -262,7 +262,7 @@ enum XiaoLanMediaFind {
     /// clicked, not the card): a card's own words only.
     /// 193 (N60, Echo 192 18:28: the xls's name not known, the newest card — an old 「太上老君…docx」 — was opened): with
     /// a name to look for, only a card of that name (read loosely); none such, nothing is clicked.
-    /// 193 (measured 11-27 18:55, WeCom after its quote was clicked: the card read 「账户交易明细（7）.xIs」 for (1), and the
+    /// 193 (measured 11-27 19:55, WeCom after its quote was clicked: the card read 「账户交易明细（7）.xIs」 for (1), and the
     /// quote's own line 「｜账户交易明细（1）.xIs」 lower down looked like a card too): `exclude` leaves out lines on a quote
     /// box (onQuote); a name of digits misread is still the name, when nothing matches closer.
     static func fileCard(_ rows: [[Piece]], hint: String, exclude: ((CGRect) -> Bool)? = nil) -> CGPoint? {
@@ -2195,7 +2195,7 @@ enum XiaoLanMediaFind {
         return false
     }
 
-    /// 193 (measured 11-27 18:55): WeCom's quote clicked takes the chat to the message it quotes and shows
+    /// 193 (measured 11-27 19:55): WeCom's quote clicked takes the chat to the message it quotes and shows
     /// 「回到引用位置」 at its right (read 「♥回到引用位置」); where to click to go back down.
     static func backToQuote(_ rows: [[Piece]]) -> CGPoint? {
         rows.joined().first { $0.text.filter { !$0.isWhitespace }.contains("回到引用位置") }
