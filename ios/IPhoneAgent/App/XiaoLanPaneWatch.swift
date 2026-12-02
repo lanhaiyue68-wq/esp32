@@ -781,7 +781,8 @@ extension AppModel {
     private func paneBannerGone(_ side: Int, _ who: String) async {
         var waited = 0.0
         while waited < 5 {
-            guard let l = await paneLook(side, after: now(), tries: 1, band: (0, XiaoLanPanes.topBand), until: { _ in true }),
+            // the frame at hand (the pointer was just seen at rest in it): the top band alone is read
+            guard let l = await paneLooks(side: side, band: (0, XiaoLanPanes.topBand)).first(where: { $0.side == side }),
                   WatchOCR.bannerShown(Array(l.rows.joined()), px: WatchOCR.Pixels(l.crop)) else { return }
             if waited == 0 {
                 DebugLog.write("watch: \(who): back: a banner came down over the window's top as the pointer reached the arrow; clicked after it goes")
