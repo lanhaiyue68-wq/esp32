@@ -288,6 +288,34 @@ import Foundation
     /// 195 (N78, Echo 194 11-28 00:40: the answer to a photo went without its quote; user: every reply quotes its line):
     /// a line with no words of its own (「[图片]」, 「[语音] 4"」, 「[视频]」) is quoted by its tag, and paneQuote finds it by
     /// its place on the window (XiaoLanMediaFind.mediaQuoteSpot).
+    /// 218 (user 12-02 21:40, after an evening of replies quoting the wrong line or none, each quote ~9 s of a reply's
+    /// ~21: 「私聊就不要引用了。然后我們在群里面的話，就回別人的話才引用…別人問你問題的時候，回話才引用；不問你問題的
+    /// 時候，比如說接茬什么的，那就不用引用了」): the line an answer quotes — none in a private chat; in a group, the
+    /// line answered when it is put to this account (it is @ed) or asks something (`asks`), else none. (An order from
+    /// the server to quote a line, 204, is the server's own and is done as before.)
+    static func quoteFor(_ m: ReadMessage) -> String {
+        guard m.group, m.atMe || asks(m.text) else { return "" }
+        return quoteLine(m.text)
+    }
+
+    /// 218: a line that asks something — a question mark, or one of the words a question is put with. A message with no
+    /// words of its own (a picture, a video, a voice note's length, a file) asks nothing; a voice note's words do.
+    static let askWords = ["吗", "嗎", "么", "麼", "呢", "谁", "誰", "哪", "几", "幾", "多少", "怎", "咋", "如何", "为什", "為什", "为啥", "為啥",
+                           "是不是", "能不能", "可不可以", "行不行", "好不好", "有没有", "有沒有", "要不要", "对不对", "對不對", "是否", "能否", "可否",
+                           "请问", "請問", "问一下", "問一下", "问下", "問下", "求助", "帮我", "幫我", "帮忙", "幫忙", "麻烦", "麻煩"]
+    static func asks(_ text: String) -> Bool {
+        let own = text.components(separatedBy: .newlines).filter { !$0.hasPrefix("（") }.joined(separator: " ")
+        var words = own
+        // a kind's tag and what Echo itself wrote of the message (「图片内容：…」, 「网页：…」) are not the sender's words
+        if words.hasPrefix("["), let close = words.firstIndex(of: "]") { words = String(words[words.index(after: close)...]) }
+        for mark in ["图片内容：", "画面：", "网页：", "文件内容：", "时长"] {
+            if let r = words.range(of: mark) { words = String(words[..<r.lowerBound]) }
+        }
+        if let r = words.range(of: "语音转文字：") { words = String(words[r.upperBound...]) }
+        if words.contains("?") || words.contains("？") { return true }
+        return askWords.contains { words.contains($0) }
+    }
+
     static func quoteLine(_ text: String) -> String {
         var first = text.components(separatedBy: .newlines).first ?? ""
         first = first.trimmingCharacters(in: .whitespaces)
@@ -366,7 +394,7 @@ import Foundation
             let raw = Self.json(["type": Self.sendMessage, "titleList": [m.chat], "receivedContent": text]) ?? ""
             // 192 (N44; user 188 「給別人回消息要引用那條消息回復」, 11-27 「你再引用我這句話回我」: the server's answers went
             // plain): the answer quotes the line it answers
-            queue(Command(chat: m.chat, text: text, type: Self.sendMessage, messageId: id, key: id + "#0", quote: Self.quoteLine(m.text),
+            queue(Command(chat: m.chat, text: text, type: Self.sendMessage, messageId: id, key: id + "#0", quote: Self.quoteFor(m),
                           raw: raw, app: app), now: Date(), turn: turn)
             note("↩ 伺服器回覆 · \(m.chat)")
             DebugLog.write("chattool: QA reply for \(m.chat) queued (turn \(turn.map { String($0) } ?? "-"), \(text.count) characters)")  // 189 (N16)

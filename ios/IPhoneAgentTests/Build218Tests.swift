@@ -417,4 +417,23 @@ import UIKit
         let old = [line("别的话别的话"), line("哈喽")]
         XCTAssertEqual(XiaoLanBatch.pick(partly, history: old, opened: .live, seen: seen, justSent: true).lines.filter { !$0.mine }.map(\.text), ["5"])
     }
+
+    /// The owner's rule of 12-02: no quote in a private chat; in a group, only an answer to a line that asks something or
+    /// is put to this account.
+    func testAnAnswerQuotesOnlyAGroupsQuestion() {
+        func m(_ text: String, group: Bool, atMe: Bool = false) -> ReadMessage {
+            ReadMessage(chat: group ? "测试群" : "蓝海乐", group: group, sender: "蓝海乐", text: text, atMe: atMe, replied: "")
+        }
+        XCTAssertEqual(ChatToolLink.quoteFor(m("你们几点下班？", group: false)), "", "a private chat: never")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("你们几点下班？", group: true)), "你们几点下班？")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("这个多少钱", group: true)), "这个多少钱", "a question with no mark")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("哈喽", group: true)), "", "a greeting asks nothing")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("2", group: true)), "")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("好的收到", group: true)), "")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("@小蓝 谢谢", group: true, atMe: true)), "@小蓝 谢谢", "put to this account")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("[图片]\n图片内容：一张室内照片，墙上有什么标记吗", group: true)), "", "what Echo wrote of a picture is not the sender's question")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("这里面是什么\n（引用的图片）图片内容：键盘", group: true)), "这里面是什么")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("[语音] 4\"\n语音转文字：多少钱", group: true)), "[语音]", "a voice note that asks")
+        XCTAssertEqual(ChatToolLink.quoteFor(m("[语音] 4\"\n语音转文字：好的知道了", group: true)), "")
+    }
 }
