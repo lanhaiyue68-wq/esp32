@@ -73,7 +73,9 @@ struct PaneWatchState {
     var echoes: [String: [String]] = [:]
     /// 188 (大藍's missedLine): when each chat was left for the list, and the list preview already opened again for.
     var leftAt: [String: Double] = [:]
-    var missedOpened: [String: String] = [:]
+    /// 215: every reading of the list line opened again for since something new was last read there (the latest alone
+    /// did not end it when two readings took turns).
+    var missedOpened: [String: [String]] = [:]
     /// 189 (N16): texts typed by 小藍 so far (an order failed with this unchanged typed nothing), and the orders
     /// already sent once more.
     var typed = 0
@@ -1322,11 +1324,15 @@ extension AppModel {
             let mine = state.sent.contains { $0.app == app && WatchChatOpen.sameChat($0.chat, listName: name)
                 && XiaoLanSelf.previewShowsSent(preview, $0.text) }
             // 212: 「once per such line」 by its words as read — the same line read a character otherwise is that line still
-            if let opened = state.missedOpened[key], XiaoLanSelf.sameReading(opened, body) { continue }
-            guard body.count >= 2, !mine, state.missedOpened[key] != body, !WatchReport.previewShows(body, last),
+            // 215 (Echo 214, 12-02 09:00: WeCom's 「[EchoTest218.pdf]」 read 「IEcholest218.paf」」, 「［ECholest218.paf」」 and
+            // 「LEcholest218.paf」」 in turn, each unlike the one before it by 212's measure: 蓝海乐 opened again every
+            // 13–26 s, 8 times in 150 s with nothing new, each leaving starting the two minutes anew): every reading
+            // opened for since something new was read there counts, and three openings at most
+            if XiaoLanSelf.openedFor(body, among: state.missedOpened[key] ?? []) { continue }
+            guard body.count >= 2, !mine, !WatchReport.previewShows(body, last),
                   !XiaoLanSelf.readBefore(body, known: state.seen[key] ?? []),
                   let row = XiaoLanPanes.entries(look.rows).first(where: { $0.name == name }) else { continue }
-            state.missedOpened[key] = body
+            state.missedOpened[key, default: []].append(body)
             DebugLog.write("watch: \(app.rawValue): \(name)'s list line 「\(body.prefix(20))」 is not the last line read there (no red mark): opened again")
             return (name: name, at: CGPoint(x: 0.5, y: row.box.midY))
         }
@@ -1622,6 +1628,7 @@ extension AppModel {
         if fromMark || missed || !pick.anchored || firstSinceLaunch {
             DebugLog.write("watch: \(app.rawValue): \(name): \(fresh.count) new (\(pick.why))")
         }
+        if !fresh.isEmpty { state.missedOpened[key] = nil }  // 215: news read; its list line may be opened for again
         var known = state.seen[key] ?? []
         known.formUnion(lines.map { XiaoLanSelf.plain($0.text) })
         state.seen[key] = known.count > 600 ? Set(lines.map { XiaoLanSelf.plain($0.text) }) : known

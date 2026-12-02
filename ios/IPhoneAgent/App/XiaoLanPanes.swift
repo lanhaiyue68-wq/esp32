@@ -1318,11 +1318,19 @@ import UIKit
 
     /// 212: two readings of one list line (a character read otherwise, or dropped): ten characters or more, nearly the
     /// same length, nine in ten of their pairs of characters shared. Shorter lines are the same only when equal.
+    /// 215: a letter read in the other case (「ECho」 and 「Echo」 of one file's name) is no difference.
     static func sameReading(_ a: String, _ b: String) -> Bool {
-        let x = plain(a), y = plain(b)
+        let x = plain(a).lowercased(), y = plain(b).lowercased()
         if x == y { return true }
         guard min(x.count, y.count) >= 10, abs(x.count - y.count) <= 2 else { return false }
         return XiaoLanMediaFind.likeness(x, y) >= 0.85
+    }
+
+    /// 215: a list line already opened again for (paneMissedLine): one of the readings opened for is this line's, or
+    /// three were opened for with nothing new read since.
+    static let missedTries = 3
+    static func openedFor(_ body: String, among readings: [String]) -> Bool {
+        readings.count >= missedTries || readings.contains { sameReading($0, body) }
     }
 
     /// 184 (C12): a "sender" that is one of WeCom's quick bar buttons (a line of the bar, not of a person).
