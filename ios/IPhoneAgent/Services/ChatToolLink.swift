@@ -299,6 +299,12 @@ import Foundation
         // 193 (N59, Echo 192 11-27 18:24: 「1」「2」「3」 answered without their quotes; user: every reply quotes its line,
         // one character too): any letter or digit is words enough; a voice note's length alone (「4"」) is none
         if XiaoLanMediaFind.voiceSeconds(first) != nil { return tag }
+        // 218 (Echo 217, 12-02 17:51, WeChat, and 18:03, WeCom: a video's answer went to find 「0:02」 — the length alone,
+        // its 「[视频]」 dropped here because the length has digits — so the video was not looked for by its place at all,
+        // only for those four characters among the chat's words: 「the line to quote (「0:02」) is not on the window」 after
+        // three drags in WeChat): a video's length is no words of its own either; quoted by its tag, the length kept
+        // beside it for the record
+        if XiaoLanMediaFind.tag(tag) == .video, XiaoLanMediaFind.clockSeconds(first) != nil { return tag + " " + first }
         return first.contains(where: { $0.isLetter || $0.isNumber }) ? first : tag
     }
 

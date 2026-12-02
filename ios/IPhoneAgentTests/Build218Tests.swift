@@ -257,4 +257,20 @@ import UIKit
         let small = rows.joined().filter { $0.text.contains(":") && $0.text.count <= 6 }.map { String(format: "「%@」@%.3f,%.3f h %.3f", $0.text, Double($0.box.midX), Double($0.box.midY), Double($0.box.height)) }
         print("ECHO218 video labels \(small)")
     }
+
+    /// 17:51 (WeChat) and 18:03 (WeCom): a video's answer looked for 「0:02」 among the chat's words — its tag had been
+    /// dropped because a length has digits — and went unquoted. A video is quoted by its tag, as a picture and a voice
+    /// note are.
+    func testAVideosAnswerQuotesItByItsTag() {
+        XCTAssertEqual(ChatToolLink.quoteLine("[视频] 0:02
+时长 0:02；画面：室内一角"), "[视频] 0:02")
+        XCTAssertEqual(XiaoLanMediaFind.tag(ChatToolLink.quoteLine("[视频] 0:03
+时长 0:03")), .video, "found by its place (mediaQuoteSpot)")
+        XCTAssertEqual(ChatToolLink.quoteLine("[视频]"), "[视频]", "195")
+        XCTAssertEqual(ChatToolLink.quoteLine("[语音] 4\"
+语音转文字：多少钱"), "[语音]", "195 (N78)")
+        XCTAssertEqual(ChatToolLink.quoteLine("[链接] https://v.douyin.com/abc/
+网页：…"), "https://v.douyin.com/abc/", "192")
+        XCTAssertEqual(ChatToolLink.quoteLine("12:30 开会"), "12:30 开会", "a line of words that begins with a time is its words")
+    }
 }
