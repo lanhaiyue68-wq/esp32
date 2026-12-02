@@ -589,4 +589,24 @@ import UIKit
         XCTAssertEqual(Double(open[0].maxX), Double(closed[0].maxX), accuracy: 0.003)
         XCTAssertEqual(Double(open[1].minX), Double(closed[1].minX), accuracy: 0.003)
     }
+
+    /// 22:13, the owner sent a transfer (¥0.01 请收款 转账) and a red packet (恭喜發財，大吉… 红包) to WeChat: two orange
+    /// bubbles under three photos. Neither is a picture to open; the photos still are.
+    func testTheTransferAndTheRedPacketAreNoPictures() throws {
+        let crop = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wechat-transfer-and-red-packet"), CGRect(x: 0, y: 0, width: 0.477, height: 0.898)))
+        let px = try XCTUnwrap(WatchOCR.Pixels(crop))
+        let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+        let bottom = px.inputTop(from: 0.12) ?? 0.93
+        let pieces = rows.joined().filter { Double($0.box.minY) > 0.085 && Double($0.box.maxY) < bottom }
+            .map { WatchOCR.Piece(text: $0.text, box: $0.box, kind: WatchOCR.kind($0.box, px)) }
+        let blocks = XiaoLanMediaFind.pictureBlocks(px, pieces: pieces, top: 0.085, bottom: bottom)
+        print("ECHO218 money blocks \(blocks.map { String(format: "y %.3f-%.3f", Double($0.minY), Double($0.maxY)) }) pieces \(pieces.filter { Double($0.box.midY) > 0.7 }.map { "「\($0.text)」@" + String(format: "%.3f", Double($0.box.midY)) })")
+        XCTAssertFalse(blocks.contains { Double($0.midY) > 0.72 }, "an orange bubble taken for a picture")
+        XCTAssertGreaterThanOrEqual(blocks.count, 2, "the photos over them are pictures still")
+        if let screen = WatchOCR.screen(crop, title: "蓝海乐", rows: rows, banner: false) {
+            let low = screen.lines.filter { ($0.y ?? 0) > 0.72 }.map(\.text)
+            print("ECHO218 money lines \(low)")
+            XCTAssertFalse(low.contains { XiaoLanMediaFind.kind(of: $0) == .image }, "\(low)")
+        }
+    }
 }
