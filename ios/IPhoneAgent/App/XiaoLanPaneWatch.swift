@@ -211,7 +211,7 @@ extension AppModel {
             for look in paneByTurn(looks, state) {
                 guard watching, !Task.isCancelled else { break }
                 if let app = state.apps[look.side], state.loggedOut[app.rawValue] != nil { continue }  // 199: nothing clicked on a QR page
-                if state.apps[look.side] == .wechat, WatchSettings.wechatOff { continue }  // 200: WeChat's window left alone
+                if let app = state.apps[look.side], WatchSettings.leftAlone(app) { continue }  // 200: WeChat's window left alone; 218: WeCom's too when only WeChat is watched
                 // 183 (Echo 182 overnight, 11-26: an order waited 13–25 s for the other window's back to its list): an
                 // order first; the rest of the pass waits.
                 if ordersWaiting || repliesComing { break }  // 187: a reply on its way goes before the other window
@@ -263,7 +263,7 @@ extension AppModel {
         state.lastHop = t
         var opened: [String] = []
         for (app, link) in [(XiaoLanOrders.App.wework, "wxwork://"), (.wechat, "weixin://")]
-        where !told.contains(app) && !(app == .wechat && WatchSettings.wechatOff) {  // 200: WeChat left alone
+        where !told.contains(app) && !WatchSettings.leftAlone(app) {  // 200: WeChat left alone; 218: either app not watched
             guard let url = URL(string: link) else { continue }
             let ok = await UIApplication.shared.open(url)
             opened.append("\(link) \(ok ? "yes" : "no")")
@@ -424,8 +424,8 @@ extension AppModel {
     /// apps' windows are in view after.
     func paneRecall(attempt n: Int) async -> Bool {
         // 200: WeChat's watch off — its Dock icon never clicked; not brought back (the owner is told as when it fails)
-        if WatchSettings.wechatOff {
-            DebugLog.write("watch: WeChat's watch is off; the apps not brought back by the Dock (\(n))")
+        if WatchSettings.wechatOff || !WatchSettings.weworkOn {  // 218: one app watched alone, the other's icon is never clicked
+            DebugLog.write("watch: one app is watched alone; the apps not brought back by the Dock (\(n))")
             return false
         }
         func dock() async -> (wechat: CGPoint?, wework: CGPoint?) {
@@ -955,7 +955,7 @@ extension AppModel {
     private func paneShareBackOpen(_ state: inout PaneWatchState) async {
         guard UIApplication.shared.applicationState != .background else { return }
         var opened: [String] = []
-        for link in ["wxwork://", "weixin://"] where !(link == "weixin://" && WatchSettings.wechatOff) {  // 200
+        for link in ["wxwork://", "weixin://"] where WatchSettings.opens(link) {  // 200, 218
             guard let url = URL(string: link) else { continue }
             let ok = await UIApplication.shared.open(url)
             opened.append("\(link) \(ok ? "yes" : "no")")
@@ -1171,7 +1171,7 @@ extension AppModel {
                 // a title — was left alone for good, WeChat unwatched): one of the two windows whose app was told from
                 // its list, on such a page for 30 s, is taken back by its arrow, a minute apart, three times at most
                 // (another app's window — Settings, 180 — has no app told and is still left alone)
-                if look.side != 2, state.apps[look.side] != nil, !(state.apps[look.side] == .wechat && WatchSettings.wechatOff) {
+                if look.side != 2, let shown = state.apps[look.side], !WatchSettings.leftAlone(shown) {
                     let t = now()
                     let since = state.titleless[look.side] ?? t
                     state.titleless[look.side] = since

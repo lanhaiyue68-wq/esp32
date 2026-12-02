@@ -139,4 +139,17 @@ import UIKit
         XCTAssertFalse(XiaoLanMediaFind.fileOpenedFor(card: card, pageTitle: ""), "a page with no title read")
         XCTAssertFalse(XiaoLanMediaFind.fileOpenedFor(card: "季度报告.pdf 在线预览", pageTitle: "季度报告.pdf"), "a card that is that file's")
     }
+
+    /// The watch page's choice (user 12-02: 「選擇叫出來企微，還是個微…兩個都勾選就兩個都叫出來」) is kept in the two
+    /// switches the settings always had.
+    func testTheWatchPagesChoiceIsTheTwoSwitches() {
+        for c in 0...2 {
+            let s = WatchSettings.switches(forChoice: c)
+            XCTAssertEqual(WatchSettings.choice(weworkOn: s.weworkOn, wechatOff: s.wechatOff), c)
+        }
+        XCTAssertEqual(WatchSettings.choice(weworkOn: true, wechatOff: false), 0, "both")
+        XCTAssertEqual(WatchSettings.choice(weworkOn: true, wechatOff: true), 1, "WeCom alone: WeChat paused (200)")
+        XCTAssertEqual(WatchSettings.choice(weworkOn: false, wechatOff: false), 2, "WeChat alone: WeCom's orders off")
+        XCTAssertNil(WatchSettings.choice(weworkOn: false, wechatOff: true), "neither")
+    }
 }

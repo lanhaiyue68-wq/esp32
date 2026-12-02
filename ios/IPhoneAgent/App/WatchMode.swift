@@ -103,6 +103,16 @@ enum WatchSettings {
     /// URL, its orders answered at once; off by default (both watched as before).
     static let wechatOffKey = "watchWechatOffV1"
     static var wechatOff: Bool { d.bool(forKey: wechatOffKey) }
+    /// 218 (user 12-02: 「按守候之前有個選項是選擇叫出來企微，還是個微…兩個都勾選的話，就是兩個都叫出來」; 「可以單開企微
+    /// 或者單開個微」): the app the watch leaves alone — not opened, not brought back, its window not looked at or
+    /// clicked: WeChat while its watch is paused (200), WeCom while its orders are off.
+    static func leftAlone(_ app: XiaoLanOrders.App) -> Bool { app == .wechat ? wechatOff : !weworkOn }
+    /// 218: whether the watch opens an app by its link (wxwork://, weixin://): not one it leaves alone.
+    static func opens(_ link: String) -> Bool { !leftAlone(link.hasPrefix("weixin") ? .wechat : .wework) }
+    /// 218: the watch page's choice, kept in the two switches it always had — 0 both, 1 WeCom alone, 2 WeChat alone;
+    /// nil: neither is watched (WeChat paused with WeCom's orders off).
+    static func choice(weworkOn: Bool, wechatOff: Bool) -> Int? { weworkOn ? (wechatOff ? 1 : 0) : (wechatOff ? nil : 2) }
+    static func switches(forChoice c: Int) -> (weworkOn: Bool, wechatOff: Bool) { c == 1 ? (true, true) : c == 2 ? (false, false) : (true, false) }
     static var weworkURL: String { text(weworkURLKey, "") }
     static var weworkCode: String { text(weworkCodeKey, "") }
     /// 小藍 (164+): no model anywhere on the iPad; reading, opening and sending by fixed steps on the device
@@ -1409,6 +1419,12 @@ extension AppModel {
         if WatchSettings.checkID && WatchSettings.ownerID.isEmpty {
             return "填上主人的微信号，或关掉“群里核对微信号”。"
         }
+        #if XIAOLAN
+        // 218: the watch page's choice — WeChat paused and WeCom's orders off leaves nothing to watch
+        if WatchSettings.choice(weworkOn: WatchSettings.weworkOn, wechatOff: WatchSettings.wechatOff) == nil {
+            return "兩個都沒選：請在上面選「兩個都守」「只守企微」或「只守個微」。"
+        }
+        #endif
         // Build 121 on the phone, 11-11: asked as the watch started, the system's question was still up when the watch's
         // first step ran, and the model tapped 不允许 (denied for good: only Settings can change it). Asked first; the
         // watch starts on the next tap, once it is answered.

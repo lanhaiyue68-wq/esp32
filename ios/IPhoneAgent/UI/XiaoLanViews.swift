@@ -32,8 +32,16 @@ struct XiaoLanWatchTab: View {
     @ObservedObject var wework: ChatToolLink
     @AppStorage(WatchSettings.serverOnKey) private var serverOn = false
     @AppStorage(WatchSettings.weworkOnKey) private var weworkOn = false
+    @AppStorage(WatchSettings.wechatOffKey) private var wechatOff = false  // 218
     @State private var problem: String?
     @State private var watchSettings = false
+
+    /// 218 (user 12-02: 「按守候之前有個選項是選擇叫出來企微，還是個微…兩個都勾選的話，就是兩個都叫出來」): which of the
+    /// two apps the watch opens and looks at, chosen before it starts; kept in the two switches the settings always had.
+    private var watched: Binding<Int> {
+        Binding(get: { WatchSettings.choice(weworkOn: weworkOn, wechatOff: wechatOff) ?? -1 },
+                set: { (weworkOn, wechatOff) = WatchSettings.switches(forChoice: $0) })
+    }
 
     var body: some View {
         NavigationStack {
@@ -45,6 +53,16 @@ struct XiaoLanWatchTab: View {
                         if !app.watchStatus.isEmpty { Text(verbatim: app.watchStatus).font(.subheadline) }
                         Text(app.watching ? "已讀 \(app.watchRead) 則訊息。伺服器和工具箱的指令會依序執行。"
                                           : "開始後 Echo 會看著微信，伺服器（個微、企微）和工具箱的指令也在這時執行。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Picker("守候哪個", selection: watched) {
+                            Text("兩個都守").tag(0)
+                            Text("只守企微").tag(1)
+                            Text("只守個微").tag(2)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(app.watching)
+                        Text(app.watching ? "停止守候後才能改守候哪個。"
+                             : "只守一個時，開始守候只叫出那一個 App；另一個不叫出來、不看、不點。")
                             .font(.footnote).foregroundStyle(.secondary)
                         Button {
                             if app.watching {
