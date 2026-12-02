@@ -609,4 +609,25 @@ import UIKit
             XCTAssertFalse(low.contains { XiaoLanMediaFind.kind(of: $0) == .image }, "\(low)")
         }
     }
+
+    /// 22:15, a red packet to WeCom (恭喜發財，大吉大利 / 红包, red-orange) under the two calls not taken (未接听): no
+    /// picture to open, and the calls' records no messages.
+    func testWeComsRedPacketIsNoPictureAndItsMissedCallsNoMessages() throws {
+        let crop = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wecom-red-packet"), CGRect(x: 0.490, y: 0, width: 0.510, height: 0.898)))
+        let px = try XCTUnwrap(WatchOCR.Pixels(crop))
+        let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+        let bottom = min(px.inputTop(from: 0.12) ?? 0.93, XiaoLanMediaFind.quickBarTop(rows) ?? 1)
+        let pieces = rows.joined().filter { Double($0.box.minY) > 0.085 && Double($0.box.maxY) < bottom }
+            .map { WatchOCR.Piece(text: $0.text, box: $0.box, kind: WatchOCR.kind($0.box, px)) }
+        let blocks = XiaoLanMediaFind.pictureBlocks(px, pieces: pieces, top: 0.085, bottom: bottom)
+        print("ECHO218 wecom money blocks \(blocks.map { String(format: "y %.3f-%.3f", Double($0.minY), Double($0.maxY)) })")
+        // the red packet lies 0.78–0.86 down the window (0.70–0.77 of the screen)
+        XCTAssertFalse(blocks.contains { (0.75...0.9).contains(Double($0.midY)) }, "the red packet taken for a picture")
+        if let screen = WatchOCR.screen(crop, title: "蓝海乐", rows: rows, banner: false) {
+            let texts = screen.lines.filter { !$0.mine }.map(\.text)
+            print("ECHO218 wecom money lines \(texts)")
+            XCTAssertFalse(texts.contains { $0.contains("未接听") }, "a call's record is no message: \(texts)")
+            XCTAssertFalse(screen.lines.filter { ($0.y ?? 0) > 0.74 }.contains { XiaoLanMediaFind.kind(of: $0.text) == .image })
+        }
+    }
 }
