@@ -452,4 +452,31 @@ import UIKit
             XCTAssertLessThan(Double(field.y), top ?? 1, "the field over the keyboard, never a key")
         }
     }
+
+    /// The owner's rule of 12-02: a call is left till it ends — not answered, not refused, not asked about. The two calls
+    /// made that night: WeChat's card over its window's top (21:31), WeCom's whole window (21:32).
+    func testACallComingInIsToldAndLeftAlone() throws {
+        let wechat = try fixture("echo218-wechat-incoming-call")
+        let left = try XCTUnwrap(XiaoLanPanes.crop(wechat, CGRect(x: 0, y: 0, width: 0.477, height: 0.898)))
+        let leftRows = CandidatePicker.rows(in: left, top: 0, bottom: 1)
+        print("ECHO218 call wechat top \(leftRows.joined().filter { Double($0.box.midY) < 0.22 }.map { "「\($0.text)」" })")
+        XCTAssertTrue(XiaoLanPanes.incomingCall(leftRows))
+        let other = try XCTUnwrap(XiaoLanPanes.crop(wechat, CGRect(x: 0.490, y: 0, width: 0.510, height: 0.898)))
+        XCTAssertFalse(XiaoLanPanes.incomingCall(CandidatePicker.rows(in: other, top: 0, bottom: 1)), "WeCom's window beside it has none")
+
+        let wecom = try fixture("echo218-wecom-incoming-call")
+        let right = try XCTUnwrap(XiaoLanPanes.crop(wecom, CGRect(x: 0.490, y: 0, width: 0.510, height: 0.898)))
+        let rightRows = CandidatePicker.rows(in: right, top: 0, bottom: 1)
+        print("ECHO218 call wecom \(rightRows.joined().map { "「\($0.text)」" })")
+        XCTAssertTrue(XiaoLanPanes.incomingCall(rightRows))
+        // the two windows are still two while WeCom's is the dark call page (the gap kept by WeChat's edge)
+        _ = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-wecom-viewer-closed"))))
+        XCTAssertEqual(XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(wecom))).count, 2)
+        // a missed call's list line is no voice note, no picture: never opened as one
+        XCTAssertNil(XiaoLanMediaFind.kind(of: "[未接通话] [语音通话]"))
+        XCTAssertNil(XiaoLanMediaFind.kind(of: "[语音通话]"))
+        for name in ["echo218-lists-top", "echo218-wechat-group-ten-came-in"] {
+            XCTAssertFalse(XiaoLanPanes.incomingCall(CandidatePicker.rows(in: try fixture(name), top: 0, bottom: 1)), name)
+        }
+    }
 }

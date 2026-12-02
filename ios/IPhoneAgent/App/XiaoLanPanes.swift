@@ -316,6 +316,20 @@ import UIKit
         return true
     }
 
+    /// 218 (user 12-02 22:00: 「一和二這兩個呢就是不管，你也不要點，不要問…就默認在那裡放著，等它結束」; the two calls
+    /// made for it that night, 21:31 and 21:32, the frames kept): a call coming in on a window — WeChat's dark card over
+    /// its top (「蓝海乐 / 邀请你语音通话」, 隐藏 and the red and green buttons, over the title and the back arrow),
+    /// WeCom's whole window (the caller, 「邀请你语音通话」, the two buttons at its foot). Told by those words; while one
+    /// shows, nothing on that window is read or clicked.
+    static let callWords = ["邀请你语音通话", "邀请你视频通话", "邀請你語音通話", "邀請你視訊通話", "邀請你視頻通話",
+                            "邀请你进行语音通话", "邀请你进行视频通话", "邀请你加入语音通话", "邀请你加入视频通话"]
+    static func incomingCall(_ rows: [[Piece]]) -> Bool {
+        rows.joined().contains { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            return callWords.contains { t.contains($0) }
+        }
+    }
+
     /// 218 (user 12-02: 「單開個微」; measured that day full screen: WeChat alone is one column the whole screen wide —
     /// its rows' names at 0.105 across, not 0.21, its bubbles up to 0.44 of the screen wide, my avatars at 0.95 — and
     /// 217 clicked there by half a screen's places): a window of WeChat's wider than 0.62 of the screen is one this

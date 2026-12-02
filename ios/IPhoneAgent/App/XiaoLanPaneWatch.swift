@@ -32,6 +32,8 @@ struct PaneWatchState {
     var oneAppSince: Double?
     /// 218: the owner was told that WeChat's window is too wide to be read (once a watch).
     var tooWideSaid = false
+    /// 218: since when each side has shown a call coming in (said once a call).
+    var callSince: [Int: Double] = [:]
     /// 198: when each side's list was pulled down for an unread its title showed and no row did (panePullList).
     var pulled: [Int: [Double]] = [:]
     /// 186: when a system keyboard over a side's chat was last switched to 小藍 to be put down.
@@ -218,6 +220,19 @@ extension AppModel {
                 guard watching, !Task.isCancelled else { break }
                 if let app = state.apps[look.side], state.loggedOut[app.rawValue] != nil { continue }  // 199: nothing clicked on a QR page
                 if let app = state.apps[look.side], WatchSettings.leftAlone(app) { continue }  // 200: WeChat's window left alone; 218: WeCom's too when only WeChat is watched
+                // 218 (the owner's rule: a call is not answered, not refused, not asked about — left till it ends): a call
+                // coming in on this window; nothing on it is read or clicked while it shows
+                if XiaoLanPanes.incomingCall(look.rows) {
+                    if state.callSince[look.side] == nil {
+                        state.callSince[look.side] = now()
+                        DebugLog.write("watch: a call is coming in on side \(look.side); its window is left alone till the call ends")
+                    }
+                    watchStatus = "有来电，小蓝不接也不挂，等它结束"
+                    continue
+                }
+                if let since = state.callSince.removeValue(forKey: look.side) {
+                    DebugLog.write(String(format: "watch: the call on side %ld is over after %.0f s; its window is watched again", look.side, now() - since))
+                }
                 // 218: WeChat across the whole screen is not read or clicked by this build (XiaoLanPanes.tooWide); said once
                 if XiaoLanPanes.tooWide(look.rect, app: state.apps[look.side]) {
                     watchStatus = "微信现在占了整个屏幕宽：这一版只会操作半屏的微信，请把微信窗口缩成半屏"
@@ -707,6 +722,12 @@ extension AppModel {
             looks = await paneLooks(after: now())
         }
         paneTell(looks, &state)
+        // 218: a call coming in on the app's window: the order waits for it to end (nothing is clicked meanwhile)
+        if let side = looks.first(where: { state.apps[$0.side] == app && XiaoLanPanes.incomingCall($0.rows) })?.side {
+            guard await paneCallGone(side, app.rawValue) else { return nil }
+            looks = await paneLooks(after: now())
+            paneTell(looks, &state)
+        }
         // 218: WeChat across the whole screen: no order is carried out there (its places are not half a screen's)
         return looks.first { state.apps[$0.side] == app && !XiaoLanPanes.tooWide($0.rect, app: app) }
     }
@@ -846,8 +867,24 @@ extension AppModel {
         }
     }
 
+    /// 218: a call coming in on `side` is waited out (75 s at the most — a call rings for a minute); true: none shows.
+    func paneCallGone(_ side: Int, _ who: String) async -> Bool {
+        var waited = 0.0
+        while waited < 75 {
+            guard let l = await paneLooks(side: side).first(where: { $0.side == side }), XiaoLanPanes.incomingCall(l.rows) else { return true }
+            if waited == 0 { DebugLog.write("watch: \(who): a call is coming in on its window; waited out, nothing clicked") }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            waited += 1
+        }
+        return false
+    }
+
     private func paneBack(_ look: PaneLook, _ who: String, refound: Bool = false) async -> Bool {
         var look = look
+        guard await paneCallGone(look.side, who) else {  // 218: never a click on a call's card or page
+            DebugLog.write("watch: \(who): a call still shows after 75 s; the back not clicked")
+            return false
+        }
         await paneNoticeGone(who)  // 218
         var waited = 0.0
         while WatchOCR.bannerShown(Array(look.rows.joined()), px: WatchOCR.Pixels(look.crop)), waited < 5 {
