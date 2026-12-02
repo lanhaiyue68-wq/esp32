@@ -238,4 +238,23 @@ import UIKit
         let plus = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(CGPoint(x: 0.927, y: 0.064), to: whole), in: whole)
         XCTAssertEqual(Double(plus.x), 1 - 0.073 * 0.494, accuracy: 0.001)
     }
+
+    /// 17:51, WeChat: 「the line to quote (「0:02」) is not on the window; replied without a quote」 after three drags up the
+    /// chat. The video as it stands in that chat (19:56, the keyboard up): is it found to quote? Printed (ECHO218 video …).
+    func testPrintsWhetherWeChatsVideoIsFoundToQuote() throws {
+        let frame = try fixture("echo218-wechat-video-above-replies")
+        let crop = try XCTUnwrap(XiaoLanPanes.crop(frame, CGRect(x: 0, y: 0, width: 0.495, height: 0.898)))
+        let px = try XCTUnwrap(WatchOCR.Pixels(crop))
+        let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+        for quote in ["0:02", "[视频] 0:02", "[图片]"] {
+            let media = XiaoLanMediaFind.mediaQuoteSpot(rows, px, quote: quote, fromEnd: 1)
+            let words = XiaoLanMediaFind.quoteSpot(rows, quote: quote, px: px)
+            print("ECHO218 video quote 「\(quote)」 media \(media.map { String(format: "%.3f,%.3f", Double($0.x), Double($0.y)) } ?? "nil") words \(words.map { String(format: "%.3f,%.3f", Double($0.x), Double($0.y)) } ?? "nil") kind \(String(describing: XiaoLanMediaFind.kind(of: quote)))")
+        }
+        if let screen = WatchOCR.screen(crop, title: "蓝海乐", rows: rows, banner: false) {
+            for l in screen.lines { print(String(format: "ECHO218 video line %@「%@」@%.3f", l.mine ? "me " : "", String(l.text.prefix(24)), l.y ?? -1)) }
+        }
+        let small = rows.joined().filter { $0.text.contains(":") && $0.text.count <= 6 }.map { String(format: "「%@」@%.3f,%.3f h %.3f", $0.text, Double($0.box.midX), Double($0.box.midY), Double($0.box.height)) }
+        print("ECHO218 video labels \(small)")
+    }
 }
