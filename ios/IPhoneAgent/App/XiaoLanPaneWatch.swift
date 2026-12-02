@@ -797,7 +797,9 @@ extension AppModel {
     func paneBackClick(_ look: PaneLook, _ who: String, refound: Bool = false) async -> Bool {
         let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.back, in: look.rect)
         // 209: a hop to the arrow from where the pointer is seen goes to where a click lands on it (Pointer.padClickOffset)
-        let arrowAim = Pointer.padAim(arrow)
+        // 215: the hop's click is aimed where the straight tap's is (XiaoLanPanes.backClick), inside the box it is
+        // judged by, not on that box's upper edge
+        let arrowAim = Pointer.padAim(XiaoLanPanes.backClick(arrow))
         // 187 (user 11-26: "從A點到B點，停頓一下，然後再到C點…中間為什麼要停頓，而不是直接就點過去"; B33, Echo 186, 11-26:
         // the blind hop up from the stop below the arrow fell short with 辅助触控's speed-up and clicked the top message's
         // avatar, its 客户详情 opened twice): straight to the arrow, clicked only with the pointer seen on it (every click by
@@ -815,7 +817,7 @@ extension AppModel {
             // 205 (measured 11-29 16:12 on WeChat's arrow, at (0.030, 0.051), to see whether this could be wider: clicks
             // seen at (0.019, 0.061) and (0.044, 0.061) went back; at (0.033, 0.066), (0.029, 0.072) and (0.062, 0.058)
             // nothing): the arrow takes a click to about 0.061 down and 0.05 across — what is taken here already
-            let aimAt = CGPoint(x: arrow.x + 0.003, y: arrow.y + 0.004)
+            let aimAt = XiaoLanPanes.backClick(arrow)
             let direct = await paneSeenTap(aimAt, half: (0.012, 0.005))
             pointer.hopFromSeen = nil
             if direct {

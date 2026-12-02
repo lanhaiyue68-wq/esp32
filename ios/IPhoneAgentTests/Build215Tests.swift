@@ -2,7 +2,7 @@ import XCTest
 @testable import IPhoneAgent
 
 /// 215: what 214 on the iPad showed the morning it was installed (12-02).
-final class Build215Tests: XCTestCase {
+@MainActor final class Build215Tests: XCTestCase {
     /// Echo 214, 12-02 09:00–09:03 (debug.log): WeCom's list line 「[EchoTest218.pdf]」 under 蓝海乐, no red mark, as it
     /// was read on eight looks in a row. Each was "not the last line read there" and unlike the reading before it, so
     /// the chat was opened again every 13–26 s with nothing new in it.
@@ -75,5 +75,21 @@ final class Build215Tests: XCTestCase {
         let moving: [CGPoint?] = (0..<5).map { p(0.10 + 0.05 * Double($0), 0.30) }
         XCTAssertEqual(Pointer.stillVerdict(Array(moving.prefix(4)), ended: false), .more)
         XCTAssertEqual(Pointer.stillVerdict(moving, ended: false), .unseen, "under way through every look")
+    }
+
+    /// The hop's aim against the box it is judged by (the pointer's tip; the click lands Pointer.padClickOffset right
+    /// of and under it). 214 aimed the click at the arrow's middle, the tip 0.001 inside the box's upper edge: hops of
+    /// 12-02 at rest 0.002 over their aim were not clicked. 215's aim has 0.004 and more of the box every way.
+    func testTheHopIsAimedInsideItsBox() {
+        for arrow in [wechatArrow, wecomArrow] {
+            let click = XiaoLanPanes.backClick(arrow)
+            let tipX = Double(click.x) - Pointer.padClickOffset.x, tipY = Double(click.y) - Pointer.padClickOffset.y
+            for (dx, dy) in [(0.0, 0.0), (-0.004, -0.004), (0.004, -0.004), (-0.004, 0.004), (0.004, 0.004), (0.0, 0.010), (0.011, 0.0), (-0.010, 0.0)] {
+                XCTAssertTrue(XiaoLanPanes.hopOnArrow(CGPoint(x: tipX + dx, y: tipY + dy), arrow: arrow), "\(arrow) \(dx) \(dy)")
+            }
+        }
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.023, y: 0.041), arrow: wechatArrow), "0.002 over 214's aim")
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.013, y: 0.041), arrow: wechatArrow))
+        XCTAssertFalse(XiaoLanPanes.hopOnArrow(CGPoint(x: 0.519, y: 0.041), arrow: wecomArrow))
     }
 }

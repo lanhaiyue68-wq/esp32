@@ -908,6 +908,13 @@ import UIKit
     /// all 21 went back. The two it left rested over it (starts within 0.02 of the arrow, moves of 26 and 61 units
     /// lengthened as short ones are), where the first box would have clicked, toward the window's own buttons.
     static let hopBox = (left: 0.0205, right: 0.014, up: 0.0085, down: 0.010)
+
+    /// 215 (Echo 214, 12-02: the hop's click was aimed at the arrow's very middle, which is the box's upper edge —
+    /// clicks go no higher, 202 — so hops that came to rest within 0.002 of their aim were read 0.0005–0.0015 over the
+    /// box and not clicked: (0.023, 0.041) twice and (0.013, 0.041) by WeChat's arrow, (0.519, 0.041) by WeCom's): where
+    /// the back arrow's click is aimed, the straight tap's and the hop's alike — a little lower and right of the
+    /// arrow's middle (202), 0.004 and more inside the box every way.
+    static func backClick(_ arrow: CGPoint) -> CGPoint { CGPoint(x: arrow.x + 0.003, y: arrow.y + 0.004) }
     static func hopOnArrow(_ seen: CGPoint?, arrow: CGPoint) -> Bool {
         guard let seen else { return false }
         let dx = Double(seen.x - arrow.x), dy = Double(seen.y - arrow.y), e = 1e-9
