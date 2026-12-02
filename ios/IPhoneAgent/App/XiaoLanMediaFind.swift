@@ -262,7 +262,7 @@ enum XiaoLanMediaFind {
     /// clicked, not the card): a card's own words only.
     /// 193 (N60, Echo 192 18:28: the xls's name not known, the newest card — an old 「太上老君…docx」 — was opened): with
     /// a name to look for, only a card of that name (read loosely); none such, nothing is clicked.
-    /// 193 (measured 11-27 19:55, WeCom after its quote was clicked: the card read 「账户交易明细（7）.xIs」 for (1), and the
+    /// 193 (measured 11-27 18:55, WeCom after its quote was clicked: the card read 「账户交易明细（7）.xIs」 for (1), and the
     /// quote's own line 「｜账户交易明细（1）.xIs」 lower down looked like a card too): `exclude` leaves out lines on a quote
     /// box (onQuote); a name of digits misread is still the name, when nothing matches closer.
     static func fileCard(_ rows: [[Piece]], hint: String, exclude: ((CGRect) -> Bool)? = nil) -> CGPoint? {
@@ -398,7 +398,7 @@ enum XiaoLanMediaFind {
 
     /// 218 (Echo 217, 12-02 18:03, WeCom: a video's 「引用」 read loosely, clicked — and its bar, 「蓝海乐：」 and the video's
     /// thumbnail over the field, no words after the name, was not taken for a quote bar: 「no quote bar seen; replied
-    /// without a quote」, the reply typed with the bar still up; the same menu and bar walked by hand 19:55): the bar of
+    /// without a quote」, the reply typed with the bar still up; the same menu and bar walked by hand 18:55): the bar of
     /// a quoted picture or video — a writer's name and a colon with nothing after it, or a kind's tag (「[视频]」), by the
     /// input field (within 0.07 of the window over or under its middle; a quote's head inside a bubble up the chat is
     /// farther off).
@@ -2195,7 +2195,7 @@ enum XiaoLanMediaFind {
         return false
     }
 
-    /// 193 (measured 11-27 19:55): WeCom's quote clicked takes the chat to the message it quotes and shows
+    /// 193 (measured 11-27 18:55): WeCom's quote clicked takes the chat to the message it quotes and shows
     /// 「回到引用位置」 at its right (read 「♥回到引用位置」); where to click to go back down.
     static func backToQuote(_ rows: [[Piece]]) -> CGPoint? {
         rows.joined().first { $0.text.filter { !$0.isWhitespace }.contains("回到引用位置") }

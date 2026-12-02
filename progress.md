@@ -7,7 +7,7 @@
   3. 量視窗頂邊 `XiaoLanPanes.windowTop`（rect.y 不再固定 0）：topcheck.py 在存檔畫面上 2,200 個視窗＝0、壓低的 4 個＝38–39 px、28 個暗頁沿用上次。
   4. 檔名比對：每 6 個字母容許讀錯 1 個（12 個字以上可錯 2 個；數字不算）。
   5. 看圖提示詞：游標紅圈、狀態列、返回箭頭等不是內容。
-  6. 企微影片引用條（只有「名字：」＋縮圖）認得出來：`mediaQuoteBar`，夾具 echo218-wecom-video-quote-bar（19:55 手動重現）。
+  6. 企微影片引用條（只有「名字：」＋縮圖）認得出來：`mediaQuoteBar`，夾具 echo218-wecom-video-quote-bar（18:55 手動重現）。
   7. 卡片點開卻是文件頁 → 退回重找一次（`fileOpenedFor`）。
   8. 引用提問找不到引用框 → 往下捲一次、往上捲兩次再找（微信 17:51 那次：語音轉文字把最底下那則擠出去——這是推測，沒有當時畫面）。
   9. 守候頁「兩個都守／只守企微／只守個微」（＝原有的 weworkOn＋wechatOff 兩個開關）；沒選到的 App 不開、不看、不點、不從 Dock 叫回（`WatchSettings.leftAlone`）。

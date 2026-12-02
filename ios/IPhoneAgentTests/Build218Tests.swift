@@ -82,7 +82,7 @@ import UIKit
     private let wecomRect = CGRect(x: 0.507, y: 0, width: 0.493, height: 0.898)
 
     /// 18:00 on the phone: 「QA你好」, then a dark photo of a keyboard, sent while the first was being answered — the
-    /// photo was never reported. The same chat scrolled back to them (19:5x): what the window reads as, printed.
+    /// photo was never reported. The same chat scrolled back to them (18:5x): what the window reads as, printed.
     func testPrintsWhatADarkPhotoAboveMyReplyReadsAs() throws {
         let frame = try fixture("echo218-wecom-dark-picture")
         let crop = try XCTUnwrap(XiaoLanPanes.crop(frame, wecomRect))
@@ -113,7 +113,7 @@ import UIKit
     }
 
     /// 18:03, WeCom: the video's 「引用」 clicked and its bar up — 「蓝海乐：」 and a thumbnail, no words — told 「no quote bar
-    /// seen」. The bar as it stood when the same was done by hand (19:55), and the chat with no bar (a quote's head
+    /// seen」. The bar as it stood when the same was done by hand (18:55), and the chat with no bar (a quote's head
     /// 「蓝海乐:」 inside a bubble at the window's foot).
     func testAVideosQuoteBarIsToldByItsNameOverTheField() throws {
         let up = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo218-wecom-video-quote-bar"), wecomRect))
