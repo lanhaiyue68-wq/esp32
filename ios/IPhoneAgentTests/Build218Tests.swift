@@ -262,15 +262,11 @@ import UIKit
     /// dropped because a length has digits — and went unquoted. A video is quoted by its tag, as a picture and a voice
     /// note are.
     func testAVideosAnswerQuotesItByItsTag() {
-        XCTAssertEqual(ChatToolLink.quoteLine("[视频] 0:02
-时长 0:02；画面：室内一角"), "[视频] 0:02")
-        XCTAssertEqual(XiaoLanMediaFind.tag(ChatToolLink.quoteLine("[视频] 0:03
-时长 0:03")), .video, "found by its place (mediaQuoteSpot)")
+        XCTAssertEqual(ChatToolLink.quoteLine("[视频] 0:02\n时长 0:02；画面：室内一角"), "[视频] 0:02")
+        XCTAssertEqual(XiaoLanMediaFind.tag(ChatToolLink.quoteLine("[视频] 0:03\n时长 0:03")), .video, "found by its place (mediaQuoteSpot)")
         XCTAssertEqual(ChatToolLink.quoteLine("[视频]"), "[视频]", "195")
-        XCTAssertEqual(ChatToolLink.quoteLine("[语音] 4\"
-语音转文字：多少钱"), "[语音]", "195 (N78)")
-        XCTAssertEqual(ChatToolLink.quoteLine("[链接] https://v.douyin.com/abc/
-网页：…"), "https://v.douyin.com/abc/", "192")
+        XCTAssertEqual(ChatToolLink.quoteLine("[语音] 4\"\n语音转文字：多少钱"), "[语音]", "195 (N78)")
+        XCTAssertEqual(ChatToolLink.quoteLine("[链接] https://v.douyin.com/abc/\n网页：…"), "https://v.douyin.com/abc/", "192")
         XCTAssertEqual(ChatToolLink.quoteLine("12:30 开会"), "12:30 开会", "a line of words that begins with a time is its words")
     }
 }
