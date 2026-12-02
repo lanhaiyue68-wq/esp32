@@ -2300,6 +2300,23 @@ extension AppModel {
             guard still else { return (false, "\(appName)的输入框位置还在变（键盘在收起或弹出），没有点", nil) }
             // 187 (B23, Echo 186, 11-26: with no keyboard up, a "field" half way up the chat — a white bubble — was
             // clicked twice): with no keyboard of any kind seen, the field is at the window's bottom; higher up, not clicked.
+            // 216 (Echo 215, 12-02 12:49, WeCom: the ＋ panel left open by a file was closed by its ＋, a keyboard on
+            // its way up — the bar already at 0.772, no key on the screen yet — and the message was not sent,
+            // 「输入框没找准」; 214 that morning came to the same place a second later, by a correction of its click, and
+            // typed): a keyboard may still be on its way — looked at once more a second on; a keyboard of 小藍's there
+            // then, or the bar back at the window's bottom, and it goes on from that look.
+            if keys == nil, !CandidatePicker.ourKeyboardShown(rows: low), !keyboardBridge.onScreen(), Double(field.y) < 0.8 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if let again = await paneLook(look.side, after: now(), tries: 2, band: (0.45, 1), until: { _ in true }),
+                   let px2 = WatchOCR.Pixels(again.crop) {
+                    let keys2 = XiaoLanPanes.keyboardTop(again.rows)
+                    let ours = CandidatePicker.ourKeyboardShown(rows: again.rows) || keyboardBridge.onScreen()
+                    if let f2 = XiaoLanPanes.inputField(px2, above: keys2.map { $0 - 0.005 } ?? 1), ours || (keys2 == nil && Double(f2.y) >= 0.8) {
+                        DebugLog.write("watch: \(app.rawValue): the field looked at a second on: at \(String(format: "%.3f", Double(f2.y))), \(ours ? "小藍's keyboard up" : "at the bottom"); goes on")
+                        (field, look, low, keys) = (f2, again, again.rows, keys2)
+                    }
+                }
+            }
             if keys == nil, !CandidatePicker.ourKeyboardShown(rows: low), !keyboardBridge.onScreen(), Double(field.y) < 0.8 {
                 DebugLog.write("watch: \(app.rawValue): a \"field\" at \(String(format: "%.3f", Double(field.y))) with no keyboard up is not the bar's; not clicked")
                 return (false, "\(appName)的输入框没找准（找到的在聊天中间），没有点", nil)
