@@ -1417,8 +1417,8 @@ extension AppModel {
             if let said, said.count >= 2, XiaoLanSelf.readBefore(said, known: state.seen[key] ?? []) { continue }
             // 193 (N52, Echo 192 18:04: 「［语音］3"」 stays the list line after the note's words came under it; the chat was
             // opened again for it): a preview that is only a kind's tag, such a message among the last lines read there
-            if let kind = XiaoLanMediaFind.tag(body),
-               (state.history[key] ?? []).suffix(8).contains(where: { XiaoLanMediaFind.kind(of: $0.text) == kind }) { continue }
+            // 218: unless a line of mine follows it there (XiaoLanBatch.tagAlreadyRead)
+            if let kind = XiaoLanMediaFind.tag(body), XiaoLanBatch.tagAlreadyRead(kind, history: state.history[key] ?? []) { continue }
             // 188 night (Echo 188, 11-27 05:06/05:11/05:13: 企微测试群 and 测试群 opened again three times for a list line
             // that was the owner's own send, its line not read back after the send): what was sent there is no news
             let mine = state.sent.contains { $0.app == app && WatchChatOpen.sameChat($0.chat, listName: name)

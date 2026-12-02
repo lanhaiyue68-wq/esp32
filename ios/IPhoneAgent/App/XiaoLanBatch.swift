@@ -109,6 +109,17 @@ import Foundation
         }
     }
 
+    /// 218 (Echo 217, 12-02 21:04, WeChat: a picture read and answered, three more came in as the chat was left — no red
+    /// mark, its list line 「[图片]」 — and the chat was not opened for them: 193's rule, 「a preview that is only a
+    /// kind's tag, such a message among the last lines read there」, took them for the picture already read): the list's
+    /// tag is the message already read only when no line of mine follows the last such message read there — had it been
+    /// answered, the answer would be the list's line. (193's own case stays: a voice note's words under it are not mine.)
+    static func tagAlreadyRead(_ kind: XiaoLanMediaFind.Kind, history: [WatchReport.Line]) -> Bool {
+        let recent = Array(history.suffix(8))
+        guard let i = recent.lastIndex(where: { XiaoLanMediaFind.kind(of: $0.text) == kind }) else { return false }
+        return !recent[(i + 1)...].contains { $0.mine }
+    }
+
     /// 196 (N88): where the last lines of a read just made (up to three, at least two) show, one after another, on the
     /// window, the lowest such place: the index after them; nil: not shown so.
     static func readEnd(_ lines: [WatchReport.Line], history: [WatchReport.Line]) -> Int? {
@@ -141,6 +152,14 @@ import Foundation
         }
         if let best, best.run >= 2 || XiaoLanSelf.plain(history[history.count - 1].text).count >= 6 { return (best.end, true) }
         if let after = XiaoLanSelf.afterAnchor(lines, history: history) { return (lines.count - after.count, true) }
+        // 218 (Echo 217, 12-02 21:08, 测试群: 「哈喽」 read and answered, and 「1」…「10」 came in while the answer was
+        // typed — over it on the window. The last line read, 「哈喽」, is too short to go on from by itself (afterAnchor
+        // wants three characters), so the place was 「not sure」, only what lay under my newest line could be new, and
+        // of that only what was never read before — 「1」…「10」 had all been read in that group on other days: ten lines
+        // lost, 「quiet; back to the list」; the owner: 「來一堆消息的話，要能都收到」): the history's last lines found one
+        // after another on the window (readEnd: its last three, two at the least) are where the reading ended, surely,
+        // however short each is — what follows them is new, read before or not
+        if let end = readEnd(lines, history: history) { return (end, true) }
         for k in stride(from: history.count - 1, through: max(0, history.count - 8), by: -1)
         where XiaoLanSelf.plain(history[k].text).count >= 3 {
             let want = key(history[k])

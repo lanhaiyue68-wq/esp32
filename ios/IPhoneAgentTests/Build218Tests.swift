@@ -376,4 +376,28 @@ import UIKit
                        ["我想问一下订单的事情", "昨天下的那一单"])
         XCTAssertTrue(XiaoLanBatch.pick(window, history: history, opened: .live, firstSinceLaunch: true).lines.isEmpty)
     }
+
+    /// 21:08, 测试群: 「哈喽」 answered, 「1」…「10」 come in over the answer while it was typed — every one read in that
+    /// group on other days — and none taken for new. And 21:04: three pictures come in as the chat was left, its list
+    /// line 「[图片]」 like the picture just answered.
+    func testLinesComeInWhileAnAnswerWasTypedAreNewHoweverShort() {
+        func line(_ t: String, mine: Bool = false) -> WatchReport.Line { WatchReport.Line(sender: mine ? "" : "蓝海乐", text: t, mine: mine) }
+        let history = [line("Echo217补微信2：转发用这句", mine: true), line("哈喽")]
+        let window = history + (1...10).map { line("\($0)") } + [line("您好！我是小蓝助手，请问有什么需要？", mine: true)]
+        let seen = Set((1...10).map { "\($0)" })
+        let pick = XiaoLanBatch.pick(window, history: history, opened: .live, seen: seen)
+        XCTAssertEqual(pick.lines.filter { !$0.mine }.map(\.text), (1...10).map { "\($0)" }, pick.why)
+        // nothing after the last lines read: nothing new
+        XCTAssertTrue(XiaoLanBatch.pick(history, history: history, opened: .live, seen: seen).lines.isEmpty)
+        // 193's own case (N71): a lone 「1」 over my two old replies, never in the history, is still not taken by this
+        let old = [line("好的"), line("您好，请稍等", mine: true), line("已经为您处理", mine: true)]
+        let with1 = [line("好的"), line("1"), line("您好，请稍等", mine: true), line("已经为您处理", mine: true)]
+        XCTAssertNil(XiaoLanBatch.readEnd(with1, history: old), "the history's last lines are not one after another there")
+
+        let answered = [line("在吗"), line("[图片]"), line("这是一张室内场景图", mine: true)]
+        XCTAssertFalse(XiaoLanBatch.tagAlreadyRead(.image, history: answered), "a picture after my answer is another picture")
+        XCTAssertTrue(XiaoLanBatch.tagAlreadyRead(.image, history: [line("在吗"), line("[图片]")]), "the picture last read, not answered yet")
+        XCTAssertTrue(XiaoLanBatch.tagAlreadyRead(.voice, history: [line("[语音] 3\""), line("你好你能听到吗")]), "193: a note's words under it")
+        XCTAssertFalse(XiaoLanBatch.tagAlreadyRead(.video, history: answered), "no such message read there")
+    }
 }
