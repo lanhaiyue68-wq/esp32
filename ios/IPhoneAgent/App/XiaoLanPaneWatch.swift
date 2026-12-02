@@ -1546,6 +1546,12 @@ extension AppModel {
                 if let known = state.openChat[look.side], !WatchReport.sameName(WatchOCR.titled(title).name, WatchOCR.titled(known).name) {
                     DebugLog.write("watch: \(app.rawValue): 「\(title)」 read at the window's top under a banner; still \(known) under it")
                     chatTitle = known
+                } else if let known = state.openChat[look.side], WatchOCR.titled(known).group, !WatchOCR.titled(title).group {
+                    // 218 (Echo 217, 12-02 22:17, 测试群, two people writing by turns: a banner of the group's own line came
+                    // down over its title, 「测试群（6）」 read 「测试群」 — its head count under the banner — and four lines,
+                    // C1 C2 D1 D2, went to the server as a private chat's, their sender 「测试群」): the same chat, its title
+                    // as read before the banner (a group's head count with it)
+                    chatTitle = known
                 }
             } else {
                 state.openChat[look.side] = title

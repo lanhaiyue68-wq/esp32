@@ -630,4 +630,12 @@ import UIKit
             XCTAssertFalse(screen.lines.filter { ($0.y ?? 0) > 0.74 }.contains { XiaoLanMediaFind.kind(of: $0.text) == .image })
         }
     }
+
+    /// 22:17: under a banner 「测试群（6）」 read 「测试群」, and four lines went out as a private chat's. The title read
+    /// before the banner says it is a group; the one under it does not.
+    func testAGroupsTitleUnderABannerLosesItsHeadCount() {
+        XCTAssertTrue(WatchOCR.titled("测试群（6）").group)
+        XCTAssertFalse(WatchOCR.titled("测试群").group)
+        XCTAssertTrue(WatchReport.sameName(WatchOCR.titled("测试群").name, WatchOCR.titled("测试群（6）").name))
+    }
 }
