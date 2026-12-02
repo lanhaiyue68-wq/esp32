@@ -323,4 +323,21 @@ import UIKit
         XCTAssertFalse(XiaoLanPanes.tooWide(CGRect(x: 0.396, y: 0, width: 0.604, height: 1), app: .wework), "WeCom's chat column")
         XCTAssertFalse(XiaoLanPanes.tooWide(CGRect(x: 0, y: 0, width: 1, height: 1), app: nil), "a window whose app is not told")
     }
+
+    /// 20:50 (and 20:39): WeCom's viewer open on a photo that fills its window — its edge by the gap no longer sharp, the
+    /// screen taken for one window, 「屏幕上没有企业微信的窗口」 and the viewer left open. The same two windows a moment
+    /// later, the viewer closed (the gap found), then with the viewer open on the grey photo and on a dark one.
+    func testTheGapIsKeptWhileAPhotoFillsOneWindow() throws {
+        let closed = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-wecom-viewer-closed"))))
+        XCTAssertEqual(closed.count, 2)
+        guard closed.count == 2 else { return }
+        for name in ["echo218-wecom-viewer-open", "echo218-wecom-viewer-dark"] {
+            let wins = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(try fixture(name))))
+            XCTAssertEqual(wins.count, 2, name)
+            guard wins.count == 2 else { continue }
+            XCTAssertEqual(Double(wins[0].maxX), Double(closed[0].maxX), accuracy: 0.003, name)
+            XCTAssertEqual(Double(wins[1].minX), Double(closed[1].minX), accuracy: 0.003, name)
+            XCTAssertEqual(Double(wins[1].maxY), Double(closed[1].maxY), accuracy: 0.02, "\(name): its bottom where it was measured")
+        }
+    }
 }

@@ -53,7 +53,14 @@ import UIKit
         // sharp nearly all the way and the other on 40% of the rows, is the gap still (it moves only when dragged)
         if best == nil, let last = lastGap, last.w == w, last.h == h, last.a >= 1, last.b < w {
             let (ea, eb) = (edge(last.a), edge(last.b))
-            if max(ea, eb) >= 0.9 && min(ea, eb) >= 0.4 { best = (last.a, last.b, ea + eb) }
+            // 218 (Echo 217, 12-02 20:39 and 20:50, the two windows over Echo's own: WeCom's viewer opened on a photo that
+            // fills the window edge to edge — grey tiles by a grey page showing through the gap, WeCom's edge sharp on
+            // 36% of the rows (4% for a dark photo) — so no gap and 「one window」: the picture 「not opened」, two more
+            // 「已经不在窗口里」, every reply 「屏幕上没有企业微信的窗口」, and the viewer left open for good; on that
+            // evening's frames 92 of 770 had no pair, every one with the other window's edge at 0.99): the gap last
+            // found with ONE of its edges still sharp all the way is the gap still — a window does not move while the
+            // one beside it stands where it stood
+            if max(ea, eb) >= 0.9 { best = (last.a, last.b, ea + eb) }
         }
         // 212 (Echo 211 11-30 07:31, WeChat's album opened for a picture: a screen of the same blue test copies, the thin
         // dark lines between its cells sharp all the way down, 0.95 as the windows' own edges; the first of the equal
