@@ -545,11 +545,11 @@ import UIKit
     /// ground the button is its bright disk.
     func testTheAssistiveTouchButtonIsFoundOnABlackScreen() throws {
         for name in ["echo218-black-app-over-all", "echo218-wecom-incoming-video-call"] {
-            let at = try XCTUnwrap(XiaoLanPanes.assistiveTouchButton(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
+            let at = try XCTUnwrap(XiaoLanRecall.assistiveTouchButton(try XCTUnwrap(WatchOCR.Pixels(try fixture(name)))), name)
             XCTAssertEqual(Double(at.x), 0.946, accuracy: 0.01, name)
             XCTAssertEqual(Double(at.y), 0.239, accuracy: 0.01, name)
         }
-        let usual = try XCTUnwrap(XiaoLanPanes.assistiveTouchButton(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-lists-top")))))
+        let usual = try XCTUnwrap(XiaoLanRecall.assistiveTouchButton(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-lists-top")))))
         XCTAssertEqual(Double(usual.x), 0.946, accuracy: 0.015)
     }
 
