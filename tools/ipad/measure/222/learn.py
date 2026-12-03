@@ -5,7 +5,7 @@ class Learner:
     def __init__(self, K, tab):
         self.K, self.tab = list(K), list(tab)
         n = len(K); self.far = [[] for _ in range(n)]; self.near = [[] for _ in range(n)]; self.own = [False] * n
-        self.calm = 0; self.last = None      # the last far word: (knot, ratio)
+        self.calm = 4; self.last = None      # the last far word: (knot, ratio)
     def knot(self, c): return min(range(len(self.K)), key=lambda i: abs(self.K[i] - c))
     def unsure(self): return self.calm < 4
     def _take(self, at, f):
@@ -27,7 +27,7 @@ class Learner:
         if not (0.15 <= r <= 6) or across > max(12, 0.25 * pl): return "not taken (%.2f, across %.0f)" % (r, across)
         k = self.knot(c)
         if abs(r - 1) > FAR:
-            self.calm = 0
+            self.calm = 0; self.recent = []
             last, self.last = self.last, (k, r)
             # two moves in a row, of different steps, far off by the same ratio: the pointer's speed changed
             if last is not None and last[0] != k and max(last[1], r) / min(last[1], r) <= AGREE:
