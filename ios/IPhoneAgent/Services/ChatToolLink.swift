@@ -184,7 +184,7 @@ import Foundation
                 // 198 (Echo 197 11-28 05:15: WeCom's 「这里面是什么」 asked three times in 50 s — read plain once, then with
                 // 「（引用的文件：…）」 and 「（小蓝没能打开…）」 after it — and answered three times): the line itself, its first
                 // line, without what was added about its quote or media
-                let said = "\(m.chat)|\(m.sender)|\(XiaoLanSelf.plain(Self.askedLine(m.text)))", t = Date()
+                let said = "\(m.chat)|\(m.sender)|\(XiaoLanSelf.plain(Self.askedLine(m.text)).replacingOccurrences(of: "＠", with: "@"))", t = Date()  // 219: ＠ and @ alike
                 askedLately = askedLately.filter { t.timeIntervalSince($0.at) < 90 }
                 if askedLately.contains(where: { $0.said == said }) {
                     DebugLog.write("chattool: 「\(m.text.prefix(20))」 in \(m.chat) was asked of the QA callback moments ago; not asked again")

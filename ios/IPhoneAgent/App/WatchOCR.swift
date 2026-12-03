@@ -177,6 +177,10 @@ enum WatchOCR {
         let bare = t.filter { !$0.isWhitespace }
         if uiPhrases.contains(bare) { return "" }
         if callRecord(bare) { return "" }  // 218
+        // 219 (218 on the iPad, 12-03 07:51: 简体拼音 come up under WeChat's field, its top row's keys read 「9 e t」 and
+        // answered as 蓝海乐's message): three or more lone letters or digits apart from each other are a keyboard's keys
+        let pieces = t.split(whereSeparator: { $0.isWhitespace })
+        if pieces.count >= 3, pieces.allSatisfy({ $0.count == 1 && $0.first!.isASCII && ($0.first!.isLetter || $0.first!.isNumber) }) { return "" }
         // 193 (N75, Echo 193 11-27 21:35: a stray 「し」 read off WeChat's window went to the server as a message and was
         // answered): a line of one or two kana only is no one's words here (the chats are Chinese; an icon read as kana)
         if (1...2).contains(bare.count), bare.unicodeScalars.allSatisfy({ (0x3040...0x30FF).contains($0.value) }) { return "" }

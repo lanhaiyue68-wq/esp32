@@ -1447,6 +1447,8 @@ extension AppModel {
             return (nil, failed + "，复制的消息里没有网址")
         }
         // x-safari- not taken: the plain address (the default browser, Safari unless changed)
+        CommandChannel.lastActedAt = Date().timeIntervalSince1970  // 219: Echo's own doing, no hand's
+
         var safari = await UIApplication.shared.open(start)
         if !safari, let plain = URL(string: String(start.absoluteString.dropFirst("x-safari-".count))) {
             safari = await UIApplication.shared.open(plain)

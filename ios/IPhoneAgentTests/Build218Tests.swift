@@ -640,4 +640,38 @@ import UIKit
         XCTAssertFalse(WatchOCR.titled("测试群").group)
         XCTAssertTrue(WatchReport.sameName(WatchOCR.titled("测试群").name, WatchOCR.titled("测试群（6）").name))
     }
+
+    /// 219: 218's WeChat picker on 我的 iPad, its 浏览 tab read 「浏觉」 (whole-screen read, 12-03 07:42): still the picker;
+    /// a chat that says 最近项目 is not.
+    func testThePickerIsToldWithItsBrowseTabMisread() {
+        func p(_ t: String, _ x: Double, _ y: Double) -> CandidatePicker.Piece { CandidatePicker.Piece(text: t, box: CGRect(x: x - 0.025, y: y - 0.006, width: 0.05, height: 0.012)) }
+        let foot = [[p("我的iPad", 0.237, 0.061)], [p("Echo", 0.083, 0.245)], [p("最近项目", 0.131, 0.874), p("浏觉", 0.346, 0.874)]]
+        XCTAssertTrue(XiaoLanGroups.filePicker(foot))
+        XCTAssertTrue(XiaoLanGroups.filePicker([[p("最近项目", 0.131, 0.874), p("共享", 0.24, 0.874)]]))
+        XCTAssertTrue(XiaoLanGroups.filePicker([[p("最近项目", 0.131, 0.874), p("浏览", 0.346, 0.874)]]))
+        XCTAssertFalse(XiaoLanGroups.filePicker([[p("最近项目", 0.3, 0.40)], [p("浏览器打开", 0.3, 0.60)]]))
+        XCTAssertFalse(XiaoLanGroups.filePicker([[p("我的iPad", 0.237, 0.061)], [p("浏觉", 0.346, 0.874)]]))
+    }
+
+    /// 219: the list's tags as 218 read them on the iPad (12-03): taken off whatever the brackets; a missed call's, a
+    /// money reminder's or a red packet's line is no message of the preview's; an @ line is the chat's own line.
+    func testTheListsTagsAreTakenOffWhateverTheirBrackets() {
+        typealias L = WatchReport.Line
+        XCTAssertEqual(WatchReport.previewBody("［有人@我」监海乐：@范兆磊在吗"), "监海乐：@范兆磊在吗")
+        XCTAssertEqual(WatchReport.previewBody("[有人@我]蓝海乐：＠范兆磊在吗"), "蓝海乐：@范兆磊在吗")
+        let chat = [L(sender: "蓝海乐", text: "＠范兆磊在吗", mine: false)]
+        XCTAssertEqual(WatchReport.markedLine(chat, fresh: [], preview: "［有人@我」监海乐：@范兆磊在吗", sender: "蓝海乐")?.text, "＠范兆磊在吗",
+                       "the chat's own line, not a second one from the preview")
+        for preview in ["［转账，红包］全荧幕个微", "［语音通话］未接听", "［未接通话，转账，…］［语音通话］", "【红包］恭喜發財，大吉大利", "[视频通话]"] {
+            XCTAssertNil(WatchReport.markedLine([], fresh: [], preview: preview, sender: nil), preview)
+        }
+        XCTAssertEqual(WatchReport.markedLine([], fresh: [], preview: "全荧幕个微", sender: nil)?.text, "全荧幕个微")
+        XCTAssertEqual(WatchReport.previewBody("［草稿］你好"), "")
+    }
+
+    /// 219: a keyboard's top row read as a line (12-03 07:51, 「9 e t」) is no message; a person's short words are.
+    func testAKeyboardsLoneKeysAreNoMessage() {
+        for keys in ["9 e t", "q w e r", "1 2 3"] { XCTAssertEqual(WatchOCR.withoutUIWords(keys), "", keys) }
+        for said in ["ok", "1", "A B", "2 个", "e t c 好"] { XCTAssertEqual(WatchOCR.withoutUIWords(said), said, said) }
+    }
 }

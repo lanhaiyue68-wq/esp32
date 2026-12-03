@@ -125,6 +125,9 @@ extension AppModel {
 
     func paneWatchLoop() async {
         var state = PaneWatchState()
+        // 219 (218 on the iPad, 12-03 07:23: 「開始守候」 pressed on Echo's own page taken for 「a hand on the iPad」, the
+        // watch paused 30 s at its start): Echo in front when the watch starts is where it was started, no hand
+        state.wasActive = UIApplication.shared.applicationState == .active
         state.history = PaneHistory.load()  // 183: what was read before a restart is not new again
         // 218: stopped less than five minutes ago, the watch goes on from the lines last read (PaneHistory.goesOn)
         let lately = PaneHistory.goesOn(aliveAt: PaneHistory.aliveAt)
@@ -319,6 +322,11 @@ extension AppModel {
         let looks = await paneLooks()
         let told = Set(looks.compactMap { XiaoLanPanes.toldApp($0.rows, crop: $0.crop) })
         if told.contains(.wechat) && told.contains(.wework) { state.frontSince = nil; return true }
+        // 219 (218 on the iPad, 12-03 08:58: 只守企微 chosen on Echo's page, WeCom opened by its URL over Echo, WeChat behind
+        // Echo — 「Echo in front while watching; opened by URL:」 every 10 s, nothing read): every app watched in view is
+        // enough; one left alone is not looked for
+        let wanted = Set([XiaoLanOrders.App.wechat, .wework].filter { !WatchSettings.leftAlone($0) })
+        if !wanted.isEmpty, wanted.isSubset(of: told) { (state.frontSince, state.oddSideLogged) = (nil, false); return true }
         // 185 (B9, Echo 184, 11-26: WeChat left in a chat with the keyboard up was not told, and weixin:// was opened
         // every 11 s for minutes): two windows of the apps' own (told, or a chat of theirs) are both in view.
         // 187 (Echo 186, 11-27: WeCom left in its search, "Echo in front… opened by URL: wxwork://" every 11 s for minutes,
@@ -349,10 +357,13 @@ extension AppModel {
         for (app, link) in [(XiaoLanOrders.App.wework, "wxwork://"), (.wechat, "weixin://")]
         where !told.contains(app) && !WatchSettings.leftAlone(app) {  // 200: WeChat left alone; 218: either app not watched
             guard let url = URL(string: link) else { continue }
+            CommandChannel.lastActedAt = Date().timeIntervalSince1970  // 219: Echo's own doing, no hand's
+
             let ok = await UIApplication.shared.open(url)
             opened.append("\(link) \(ok ? "yes" : "no")")
             try? await Task.sleep(nanoseconds: 800_000_000)
         }
+        CommandChannel.lastActedAt = Date().timeIntervalSince1970  // 219
         DebugLog.write("watch: Echo in front while watching; opened by URL: \(opened.joined(separator: ", "))")
         (state.hopped, state.frontSince) = (true, nil)
         return false
@@ -1009,7 +1020,14 @@ extension AppModel {
         }
         defer { (state.viewKeys, state.viewKeysAt) = (keys, now()) }
         guard !state.viewKeys.isEmpty, CommandChannel.lastActedAt < state.viewKeysAt - 3 else { return false }
-        guard keys != state.viewKeys else { return false }
+        // 219 (12-03 07:24: WeChat opened by Echo's URL went from loading — 「other」 — to its list, taken for a hand): a
+        // window coming from no known view (loading, a page closing by itself) is no hand's doing; from a list or a chat
+        // to anything else, or windows come or gone, is
+        let moved = keys.contains { side, v in
+            guard let was = state.viewKeys[side] else { return false }
+            return was != v && !was.hasPrefix("other")
+        }
+        guard moved || Set(keys.keys) != Set(state.viewKeys.keys) else { return false }
         let was = state.viewKeys.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
         let now_ = keys.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
         paneHandSeen("the windows went from [\(was)] to [\(now_)] with no click of Echo's", &state)
@@ -1027,6 +1045,13 @@ extension AppModel {
     /// 218: the screen still (its picture's signature the same) for the seconds set since a hand was seen.
     func paneHandStillLong(_ state: inout PaneWatchState) -> Bool {
         let sig = feed.frame.flatMap { WatchOCR.Pixels($0) }.map(XiaoLanMediaFind.signature) ?? []
+        // 219 (218 on the iPad, 12-03 08:48–08:50: the owner's hand gone, the watch never went on — Echo's own wiggle of the
+        // pointer, every 26 s, changed the picture, the 30 s begun again each time): a change within 2 s of an action of
+        // Echo's own is Echo's, not a hand's; the picture taken as it is now, the time still kept
+        if !sig.isEmpty, !XiaoLanMediaFind.sameSignature(sig, state.handSig), now() - CommandChannel.lastActedAt < 2 {
+            state.handSig = sig
+            return now() - state.handStillSince >= Double(WatchSettings.handPause)
+        }
         if sig.isEmpty || !XiaoLanMediaFind.sameSignature(sig, state.handSig) {
             state.handSig = sig
             state.handStillSince = now()
@@ -1263,6 +1288,8 @@ extension AppModel {
         var opened: [String] = []
         for link in ["wxwork://", "weixin://"] where WatchSettings.opens(link) {  // 200, 218
             guard let url = URL(string: link) else { continue }
+            CommandChannel.lastActedAt = Date().timeIntervalSince1970  // 219: Echo's own doing, no hand's
+
             let ok = await UIApplication.shared.open(url)
             opened.append("\(link) \(ok ? "yes" : "no")")
             try? await Task.sleep(nanoseconds: 800_000_000)
@@ -1559,7 +1586,10 @@ extension AppModel {
             // 218 (user 12-02: 「來一堆消息的話，要能都收到」): the last lines read here pushed off the window's top by what
             // came in since: the chat looked up till they show, and read from there back down (paneBackfill)
             var readLook = look
-            if !fromMark, let back = await paneBackfill(app, look, title: chatTitle, &state) { readLook = back }
+            // 219 (218 on the iPad, 12-03 08:16: 企微测试群 opened on WeChat's side to clear its mark — its lines left to
+            // WeCom — looked up 4 drags and down 6, 40 s, nothing reported): a WeCom group on WeChat's side is not looked up
+            let leftToWeComHere = app == .wechat && WatchSettings.weworkOn && XiaoLanPanes.weComGroupTitle(chatTitle)
+            if !fromMark, !leftToWeComHere, let back = await paneBackfill(app, look, title: chatTitle, &state) { readLook = back }
             let reported = paneRead(app, readLook, title: chatTitle, fromMark: fromMark, &state)
             if reported > 0 || state.quietSince[look.side] == nil {
                 state.quietSince[look.side] = now()

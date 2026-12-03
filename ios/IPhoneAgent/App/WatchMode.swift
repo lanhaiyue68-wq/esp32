@@ -878,6 +878,20 @@ enum WatchReport {
     /// and a "…" at the end taken off; empty for the owner's own draft ([草稿]).
     static func previewBody(_ preview: String) -> String {
         var s = preview.filter { !$0.isWhitespace }
+        // 219 (218 on the iPad, 12-03: the list's tags read with full-width or odd brackets — 「［有人@我」监海乐：@范光磊在吗」,
+        // 「［转账，红包］全荧幕个微」, 「［语音通话］未接听」, 「【红包］恭喜發財」 — not taken off, the line reported once more
+        // from the preview beside the chat's own, a missed call's line reported as a message): a leading tag's brackets,
+        // whichever, read as [ ]; ＠ as @
+        s = s.replacingOccurrences(of: "＠", with: "@")
+        if let first = s.first, "［【".contains(first) {
+            s.replaceSubrange(s.startIndex...s.startIndex, with: "[")
+        }
+        while s.hasPrefix("["), let close = s.firstIndex(where: { "］】」]".contains($0) }), s.distance(from: s.startIndex, to: close) <= 12 {
+            s.replaceSubrange(close...close, with: "]")
+            let next = s.index(after: close)
+            guard next < s.endIndex, "［【".contains(s[next]) else { break }
+            s.replaceSubrange(next...next, with: "[")
+        }
         // 189 (N25, Echo 189, 11-27 12:39 首爾: 「［草稿］」 — full-width brackets, as the iPad's reading gives them — opened
         // 蓝海乐 again as a line not read and was reported as a message): a draft, either brackets, is no one's line
         if s.hasPrefix("[草稿]") || s.hasPrefix("［草稿］") || s.hasPrefix("[草稿］") || s.hasPrefix("［草稿]") { return "" }
@@ -889,7 +903,7 @@ enum WatchReport {
     /// The preview shows this line: its words, cut short or with a group's "sender:" before them. A voice shows as
     /// [语音]. A misread character is not allowed for: then the chat is read once more, which costs a look, not a reply.
     static func previewShows(_ body: String, _ line: Line) -> Bool {
-        let t = line.text.filter { !$0.isWhitespace }
+        let t = line.text.filter { !$0.isWhitespace }.replacingOccurrences(of: "＠", with: "@")  // 219
         if isVoice(line.text), ["[语音]", "[語音]", "[Voice]"].contains(where: { body.contains($0) }) { return true }
         guard !t.isEmpty else { return true }
         var heads = [body]

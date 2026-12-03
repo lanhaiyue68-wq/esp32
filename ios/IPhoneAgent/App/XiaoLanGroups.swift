@@ -150,8 +150,23 @@ import UIKit
     }
 
     /// 198 (218): iOS's file picker (its tabs 最近项目 and 浏览 at its foot on every page).
+    /// 219 (218 on the iPad, 12-03 07:39–07:42: WeChat's picker open on 我的 iPad three times, its 浏览 tab — lit, a pale pill
+    /// round it — read 「浏觉」, the picker not taken for one, 「微信的「文件 › 手机文件 › 选取」没打开」 3／3): the tab read with
+    /// its second character wrong, or 共享 between them, is its foot too.
+    /// 219: a file picker of either kind up: the one with tabs at its foot (filePicker) or the one with a side bar
+    /// (最近项目 over 位置 / 我的 iPad / iCloud 云盘), as WeCom full screen opens it.
+    static func pickerUp(_ rows: [[Piece]]) -> Bool {
+        filePicker(rows) || (find(rows, ["最近项目", "最近項目"], exact: true) != nil
+            && find(rows, ["我的iPad", "我的 iPad", "iCloud云盘", "iCloud 云盘", "位置"], exact: true) != nil)
+    }
+
     static func filePicker(_ rows: [[Piece]]) -> Bool {
-        find(rows, ["最近项目", "最近項目"], exact: true) != nil && find(rows, ["浏览", "瀏覽"], exact: true) != nil
+        guard let recent = find(rows, ["最近项目", "最近項目"], exact: true) else { return false }
+        if find(rows, ["浏览", "瀏覽", "共享"], exact: true) != nil { return true }
+        return rows.joined().contains { p in
+            let t = bare(p.text)
+            return (t.hasPrefix("浏") || t.hasPrefix("瀏")) && t.count == 2 && abs(Double(p.box.midY) - Double(recent.y)) < 0.02
+        }
     }
 
     /// 198 (218): the file in the picker by its name (a long one may show cut).
@@ -1682,7 +1697,7 @@ extension AppModel {
             guard let sheet = await groupStep(panel, XiaoLanGroups.panelTile(fileItem), "文件", wide: 0.035, tall: 0.012, again: fileAgain, until: { XiaoLanGroups.find($0.rows, ["从本地文件选择"]) != nil }),
                   let local = XiaoLanGroups.find(sheet.rows, ["从本地文件选择"]),
                   let p = await groupStep(sheet, local, "从本地文件选择", wide: 0.2, tall: 0.012, until: { XiaoLanGroups.filePicker($0.rows) })
-            else { return (false, "企业微信的「文件 › 从本地文件选择」没打开") }
+            else { await closePicker(panel); return (false, "企业微信的「文件 › 从本地文件选择」没打开") }  // 219: a picker it opened, not taken for one, closed
             picker = p
         } else {
             guard let page = await groupStep(panel, XiaoLanGroups.panelTile(fileItem), "文件", wide: 0.035, tall: 0.012, again: fileAgain, until: { XiaoLanGroups.find($0.rows, ["手机文件"], exact: true) != nil }),
@@ -1690,7 +1705,7 @@ extension AppModel {
                   let tabbed = await groupStep(page, tab, "手机文件", wide: 0.05, tall: 0.01, until: { XiaoLanGroups.find($0.rows, ["选取"], exact: true, band: 0.2...0.9) != nil }),
                   let choose = XiaoLanGroups.find(tabbed.rows, ["选取"], exact: true, band: 0.2...0.9),
                   let p = await groupStep(tabbed, choose, "选取", wide: 0.08, tall: 0.012, until: { XiaoLanGroups.filePicker($0.rows) })
-            else { return (false, "微信的「文件 › 手机文件 › 选取」没打开") }
+            else { await closePicker(panel); return (false, "微信的「文件 › 手机文件 › 选取」没打开") }  // 219
             picker = p
         }
         // the picker, wherever it opened (it may keep its last place): down to orders, then the file
@@ -1856,8 +1871,12 @@ extension AppModel {
 
     /// 204: the file picker closed by its 取消 or ✕ (its top), on the pointer seen there; nothing when it is not up.
     private func closePicker(_ l: PaneLook) async {
-        guard let shown = await paneLooks(side: l.side).first(where: { $0.side == l.side }), XiaoLanGroups.filePicker(shown.rows),
-              let x = XiaoLanGroups.find(shown.rows, ["取消", "✕", "X", "×", "x"], exact: true, band: 0...0.09) else { return }
+        // 219 (218 on the iPad, 12-03 09:09: WeCom full screen, its picker the one with a side bar — 最近项目, 位置, 我的 iPad,
+        // no tabs at its foot — not taken for a picker and left up over WeCom after the send failed): either picker
+        guard let shown = await paneLooks(side: l.side).first(where: { $0.side == l.side }), XiaoLanGroups.pickerUp(shown.rows),
+              let x = XiaoLanGroups.find(shown.rows, ["取消", "✕", "X", "×", "x"], exact: true, band: 0...0.09)
+                ?? (XiaoLanGroups.filePicker(shown.rows) ? nil : CGPoint(x: 0.040, y: 0.077))  // 219: the side bar's ✕, not read (measured 12-03 09:10)
+        else { return }
         DebugLog.write("watch: group: the file picker closed (nothing chosen)")
         _ = await paneSeenTap(XiaoLanPanes.onScreen(x, in: shown.rect), half: (0.012, 0.01))
     }
