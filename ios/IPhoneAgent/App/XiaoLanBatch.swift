@@ -151,6 +151,21 @@ import Foundation
         return lines.filter { !$0.mine && !read.contains(key($0)) }.count >= 2
     }
 
+    /// 219: two lines of the same side with the same words, or six or more of them the same at their start or their
+    /// end — one sentence read twice (a character dropped or added), or said twice.
+    static func alike(_ a: WatchReport.Line, _ b: WatchReport.Line) -> Bool {
+        guard a.mine == b.mine else { return false }
+        let p = Array(XiaoLanSelf.plain(a.text)), q = Array(XiaoLanSelf.plain(b.text))
+        if p == q { return true }
+        let n = min(p.count, q.count)
+        guard n >= 6 else { return false }
+        var head = 0
+        while head < n, p[head] == q[head] { head += 1 }
+        var tail = 0
+        while tail < n, p[p.count - 1 - tail] == q[q.count - 1 - tail] { tail += 1 }
+        return head >= 6 || tail >= 6
+    }
+
     /// 196 (N88): where the last lines of a read just made (up to three, at least two) show, one after another, on the
     /// window, the lowest such place: the index after them; nil: not shown so.
     static func readEnd(_ lines: [WatchReport.Line], history: [WatchReport.Line]) -> Int? {
@@ -181,8 +196,21 @@ import Foundation
                 break
             }
         }
-        if let best, best.run >= 2 || XiaoLanSelf.plain(history[history.count - 1].text).count >= 6 { return (best.end, true) }
-        if let after = XiaoLanSelf.afterAnchor(lines, history: history) { return (lines.count - after.count, true) }
+        // 219 (218 on the iPad, 12-03 09:02–09:03, WeChat's 蓝海乐: 「托底测试」, answered eight minutes before, reported
+        // again and answered again, then with the two lines under it twice more. Every answer there was the same
+        // sentence — the server's, as a real one's 「这个我确认一下再回复您」 — and the same sentence is not read the same
+        // twice (the log: 「…具体的需求…」, 「…具体需求…」): the history's last line, that sentence, matched an OLDER copy
+        // of it in the window's first three lines — alone, the lines round the true one read a character off — and
+        // everything under the older copy was new, surely): a single line is where the reading ended only when no
+        // other line on the window is like it (`alike`); with one, the place is not sure
+        let last = history[history.count - 1]
+        func alone(_ at: Int) -> Bool { !lines.indices.contains { $0 != at && alike(lines[$0], last) } }
+        if let best, best.run >= 2 || (XiaoLanSelf.plain(last.text).count >= 6 && alone(best.end - 1)) { return (best.end, true) }
+        if let after = XiaoLanSelf.afterAnchor(lines, history: history) {
+            // afterAnchor has the line before agree too, but for a match on the window's first line (none before it)
+            let at = lines.count - after.count - 1
+            if (at >= 1 && history.count >= 2) || alone(at) { return (lines.count - after.count, true) }
+        }
         // 218 (Echo 217, 12-02 21:08, 测试群: 「哈喽」 read and answered, and 「1」…「10」 came in while the answer was
         // typed — over it on the window. The last line read, 「哈喽」, is too short to go on from by itself (afterAnchor
         // wants three characters), so the place was 「not sure」, only what lay under my newest line could be new, and

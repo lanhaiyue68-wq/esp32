@@ -877,27 +877,57 @@ enum WatchReport {
     /// A chat list's preview line as the message it shows, no whitespace: tags WeChat puts before it ([有人@我], [3条])
     /// and a "…" at the end taken off; empty for the owner's own draft ([草稿]).
     static func previewBody(_ preview: String) -> String {
-        var s = preview.filter { !$0.isWhitespace }
-        // 219 (218 on the iPad, 12-03: the list's tags read with full-width or odd brackets — 「［有人@我」监海乐：@范光磊在吗」,
-        // 「［转账，红包］全荧幕个微」, 「［语音通话］未接听」, 「【红包］恭喜發財」 — not taken off, the line reported once more
-        // from the preview beside the chat's own, a missed call's line reported as a message): a leading tag's brackets,
-        // whichever, read as [ ]; ＠ as @
-        s = s.replacingOccurrences(of: "＠", with: "@")
-        if let first = s.first, "［【".contains(first) {
-            s.replaceSubrange(s.startIndex...s.startIndex, with: "[")
+        var s = preview.filter { !$0.isWhitespace }.replacingOccurrences(of: "＠", with: "@")  // 219: ＠ as @
+        // 219 (218 on the iPad, 12-03, the list's lines as read: 「［有人@我」监海乐：@范光磊在吗」, 「［转账，红包］全荧幕个微」,
+        // 「［转账，红包］不客气呀，有需要随时」, 「［红包，转账］［微信红包］恭喜發財，」, 「［未接通话，转账，…］［语音通话］」,
+        // 「［语音通话］未接听」, 「【红包］恭喜發財，大吉大利」 — full-width brackets, a closing one read 「」」: none taken off, so
+        // a line was reported once more from the preview beside the chat's own, a missed call's line was a message,
+        // and a chat was opened again after every answer while money waited in it): the tags at the front, whatever
+        // their brackets. A reminder (listReminder: an @, a count, what waits — 红包, 转账, 未接通话) is taken off and
+        // what follows read on; a message's own kind (listKinds: 微信红包, 语音通话, 图片 …) stays, as 「[kind]」, and
+        // ends the tags; anything else in brackets is the message's own words (「【通知】明天…」) and is left as it is.
+        var kind = ""
+        while let first = s.first, "[［【".contains(first),
+              let close = s.firstIndex(where: { "]］】」".contains($0) }), s.distance(from: s.startIndex, to: close) <= 14 {
+            let tag = String(s[s.index(after: s.startIndex)..<close])
+            let rest = String(s[s.index(after: close)...])
+            // 189 (N25): a draft, either brackets, is no one's line
+            if tag == "草稿" { return "" }
+            if listReminder(tag) {
+                // WeCom shows a red packet itself as 「[红包]恭喜发财，大吉大利」: the message's kind there, no reminder
+                if tag == "红包" || tag == "紅包", ["恭喜发财", "恭喜發財", "大吉大利"].contains(where: { rest.hasPrefix($0) }) {
+                    (kind, s) = ("[红包]", rest)
+                    break
+                }
+                s = rest
+                continue
+            }
+            if first == "[" || listKinds.contains(tag) { (kind, s) = ("[" + tag + "]", rest) }
+            break
         }
-        while s.hasPrefix("["), let close = s.firstIndex(where: { "］】」]".contains($0) }), s.distance(from: s.startIndex, to: close) <= 12 {
-            s.replaceSubrange(close...close, with: "]")
-            let next = s.index(after: close)
-            guard next < s.endIndex, "［【".contains(s[next]) else { break }
-            s.replaceSubrange(next...next, with: "[")
-        }
-        // 189 (N25, Echo 189, 11-27 12:39 首爾: 「［草稿］」 — full-width brackets, as the iPad's reading gives them — opened
-        // 蓝海乐 again as a line not read and was reported as a message): a draft, either brackets, is no one's line
-        if s.hasPrefix("[草稿]") || s.hasPrefix("［草稿］") || s.hasPrefix("[草稿］") || s.hasPrefix("［草稿]") { return "" }
-        s = s.replacingOccurrences(of: #"^(\[(有人@我|@所有人|\d+条|\d+條|\d+则|\d+則)\])+"#, with: "", options: .regularExpression)
         while s.hasSuffix("…") || s.hasSuffix(".") { s.removeLast() }
-        return s
+        return kind + s
+    }
+
+    /// 219: a tag the list puts before a preview that is no part of the message: someone's @, a count of lines, and
+    /// what waits in the chat — a red packet, a transfer, a call not taken — one or several (「…」 when cut short).
+    static func listReminder(_ tag: String) -> Bool {
+        if ["有人@我", "@所有人"].contains(tag) { return true }
+        if tag.range(of: #"^\d+[条條则則]$"#, options: .regularExpression) != nil { return true }
+        let waits: Set<String> = ["红包", "紅包", "转账", "轉賬", "转帐", "轉帳", "未接通话", "未接通話", "未接来电", "未接來電", "…", "..."]
+        let items = tag.split(whereSeparator: { "，,、".contains($0) }).map(String.init)
+        return !items.isEmpty && items.contains { $0 != "…" && $0 != "..." } && items.allSatisfy { waits.contains($0) }
+    }
+
+    /// 219: a message's own kind as the list shows it in brackets (not its words).
+    static let listKinds: Set<String> = ["图片", "圖片", "视频", "視頻", "语音", "語音", "文件", "链接", "鏈接", "連結", "小程序", "动画表情", "動畫表情",
+                                         "表情", "位置", "名片", "个人名片", "個人名片", "聊天记录", "聊天記錄", "微信红包", "微信紅包", "企业红包",
+                                         "企業紅包", "语音通话", "語音通話", "视频通话", "視頻通話", "音乐", "音樂", "视频号", "視頻號", "笔记", "筆記"]
+
+    /// 219: the list's words for money that waits (「你有一笔待接收的转账」), the app's, no one's message.
+    static func moneyNotice(_ words: String) -> Bool {
+        let t = words.filter { !$0.isWhitespace }
+        return ["你有一笔待接收", "你有一筆待接收", "你有一个待领取", "你有一個待領取"].contains { t.hasPrefix($0) }
     }
 
     /// The preview shows this line: its words, cut short or with a group's "sender:" before them. A voice shows as
@@ -927,7 +957,7 @@ enum WatchReport {
            body.distance(from: body.startIndex, to: colon) <= 20 {
             words = String(body[body.index(after: colon)...])
         }
-        guard !words.isEmpty, !words.hasPrefix("[") else { return nil }
+        guard !words.isEmpty, !words.hasPrefix("["), !moneyNotice(words) else { return nil }  // 219: the app's words for money that waits
         if let i = lines.lastIndex(where: { !$0.mine && previewShows(body, $0) }) { return lines[i] }
         return Line(sender: sender ?? "", text: words, mine: false)
     }

@@ -287,6 +287,7 @@ enum WatchOCR {
             // 198 (Echo 197 11-28 05:16: WeCom's floating 「↓ 1条新消息」 chip, read 「¥1条新消息」, reported as the owner's line
             // and answered): the chip is no message
             if newMessagesChip(p.text) { continue }
+            if moneyChip(p) { continue }  // 219
             // 209 (Echo 207 and 208 11-29, WeChat: a .doc card read 「全新行车 / 记录仪.docx」, its icon 「W」 on its light blue —
             // taken for a bubble of mine by that blue — and 「305KB未下载」: the W closed the card's line, so its size came out
             // a message of its own, reported, and the card was never opened): a file icon's letters right by a file's name
@@ -327,6 +328,17 @@ enum WatchOCR {
         }
         close()
         return WatchReport.Screen(title: name, group: group, lines: lines)
+    }
+
+    /// 219 (218 on the iPad, 12-03: 「托底测试会转账」, 「[语音] 6"公红包」 — a line of theirs at the chat's top read with
+    /// more words after it, never read so before, and new again; the whole screen read 11:40: 「会转账」 by itself at 0.90
+    /// across the window, 0.12 down): the chip WeChat floats at a chat's top right while a red packet or a transfer
+    /// is not taken (「« 红包」, 「« 转账」; its mark read as a character or two) is no line and no part of one. A line of
+    /// mine with those words starts further left and is on my colour.
+    static func moneyChip(_ p: Piece) -> Bool {
+        let t = p.text.filter { !$0.isWhitespace }
+        guard p.kind != .mine, Double(p.box.minX) >= 0.78, Double(p.box.midY) < 0.2, (2...4).contains(t.count) else { return false }
+        return ["红包", "紅包", "转账", "轉賬", "转帐", "轉帳"].contains { t.hasSuffix($0) }
     }
 
     /// 198: the chip a chat floats when new lines came in below the view (「↓ 1条新消息」, 「3條新消息」, its arrow read as

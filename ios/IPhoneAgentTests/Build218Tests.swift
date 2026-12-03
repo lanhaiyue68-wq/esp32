@@ -653,25 +653,88 @@ import UIKit
         XCTAssertFalse(XiaoLanGroups.filePicker([[p("我的iPad", 0.237, 0.061)], [p("浏觉", 0.346, 0.874)]]))
     }
 
-    /// 219: the list's tags as 218 read them on the iPad (12-03): taken off whatever the brackets; a missed call's, a
-    /// money reminder's or a red packet's line is no message of the preview's; an @ line is the chat's own line.
-    func testTheListsTagsAreTakenOffWhateverTheirBrackets() {
+    /// 219: the list's lines as 218 read them on the iPad (12-03). A reminder is taken off and the message read on; a
+    /// message's own kind is no words; a message that begins with brackets of its own is left as it is.
+    func testTheListsTagsAsTheyWereRead() {
         typealias L = WatchReport.Line
-        XCTAssertEqual(WatchReport.previewBody("［有人@我」监海乐：@范兆磊在吗"), "监海乐：@范兆磊在吗")
-        XCTAssertEqual(WatchReport.previewBody("[有人@我]蓝海乐：＠范兆磊在吗"), "蓝海乐：@范兆磊在吗")
-        let chat = [L(sender: "蓝海乐", text: "＠范兆磊在吗", mine: false)]
-        XCTAssertEqual(WatchReport.markedLine(chat, fresh: [], preview: "［有人@我」监海乐：@范兆磊在吗", sender: "蓝海乐")?.text, "＠范兆磊在吗",
-                       "the chat's own line, not a second one from the preview")
-        for preview in ["［转账，红包］全荧幕个微", "［语音通话］未接听", "［未接通话，转账，…］［语音通话］", "【红包］恭喜發財，大吉大利", "[视频通话]"] {
+        XCTAssertEqual(WatchReport.previewBody("［有人@我」监海乐：@范光磊在吗"), "监海乐：@范光磊在吗")
+        XCTAssertEqual(WatchReport.previewBody("［转账，红包］全荧幕个微"), "全荧幕个微")
+        XCTAssertEqual(WatchReport.previewBody("［转账，红包］不客气呀，有需要随时"), "不客气呀，有需要随时")
+        XCTAssertEqual(WatchReport.previewBody("［红包，转账］［微信红包］恭喜發財，"), "[微信红包]恭喜發財，")
+        XCTAssertEqual(WatchReport.previewBody("［未接通话，转账，…］［语音通话］"), "[语音通话]")
+        XCTAssertEqual(WatchReport.previewBody("［语音通话］未接听"), "[语音通话]未接听")
+        XCTAssertEqual(WatchReport.previewBody("【红包］恭喜發財，大吉大利"), "[红包]恭喜發財，大吉大利", "WeCom's red packet itself")
+        XCTAssertEqual(WatchReport.previewBody("［红包］你好"), "你好", "a red packet waits, the message after it")
+        XCTAssertEqual(WatchReport.previewBody("[3条][有人@我]蓝海乐：＠范兆磊在吗…"), "蓝海乐：@范兆磊在吗")
+        XCTAssertEqual(WatchReport.previewBody("［草稿］你好"), "")
+        XCTAssertEqual(WatchReport.previewBody("[图片]"), "[图片]")
+        XCTAssertEqual(WatchReport.previewBody("【模拟服务器】收到：123"), "【模拟服务器】收到：123", "its own words, left as they are")
+        XCTAssertEqual(WatchReport.previewBody("【通知】明天九点开会"), "【通知】明天九点开会")
+        // the message the reminder stands before is the preview's line; a call not taken, a red packet and the app's
+        // words for money that waits are no message
+        XCTAssertEqual(WatchReport.markedLine([], fresh: [], preview: "［转账，红包］全荧幕个微", sender: nil)?.text, "全荧幕个微")
+        for preview in ["［语音通话］未接听", "［未接通话，转账，…］［语音通话］", "［红包，转账］［微信红包］恭喜發財，", "[视频通话]", "【红包］恭喜發財，大吉大利",
+                        "［转账，红包］你有一笔待接收的转账", "［转账，红包］你有一笔待接收转账"] {
             XCTAssertNil(WatchReport.markedLine([], fresh: [], preview: preview, sender: nil), preview)
         }
-        XCTAssertEqual(WatchReport.markedLine([], fresh: [], preview: "全荧幕个微", sender: nil)?.text, "全荧幕个微")
-        XCTAssertEqual(WatchReport.previewBody("［草稿］你好"), "")
+        // an @ in a group: the chat's own line, not a second one made from the preview
+        let chat = [L(sender: "蓝海乐", text: "＠范兆磊在吗", mine: false)]
+        XCTAssertEqual(WatchReport.markedLine(chat, fresh: [], preview: "［有人@我」监海乐：@范兆磊在吗", sender: "蓝海乐")?.text, "＠范兆磊在吗")
+        XCTAssertEqual(WatchReport.markedLine([], fresh: [], preview: "［有人@我」监海乐：@范兆磊在吗", sender: "蓝海乐")?.text, "@范兆磊在吗")
+        // my own answer under a reminder is the last line read: the chat is not opened for it again
+        XCTAssertTrue(WatchReport.previewShows(WatchReport.previewBody("［转账，红包］不客气呀，有需要随时"),
+                                               L(sender: "我", text: "不客气呀，有需要随时找我~", mine: true)))
     }
 
     /// 219: a keyboard's top row read as a line (12-03 07:51, 「9 e t」) is no message; a person's short words are.
     func testAKeyboardsLoneKeysAreNoMessage() {
         for keys in ["9 e t", "q w e r", "1 2 3"] { XCTAssertEqual(WatchOCR.withoutUIWords(keys), "", keys) }
         for said in ["ok", "1", "A B", "2 个", "e t c 好"] { XCTAssertEqual(WatchOCR.withoutUIWords(said), said, said) }
+    }
+
+    /// 219: 12-03 09:02, WeChat's 蓝海乐. Every answer the same sentence, read a character off the second time: the
+    /// history's last line matched the older copy at the window's top, and 「托底测试」 — answered already — was new again.
+    func testAnAnswerSaidTwiceIsNoPlaceToGoOnFrom() {
+        typealias L = WatchReport.Line
+        let said = "您好，我是小蓝助手，请问有什么具体的需求可以帮您处理呢？"
+        let readOff = "您好，我是小蓝助手，请问有什么具体需求可以帮您处理呢？"
+        let history = [L(sender: "蓝海乐", text: "手机测试", mine: false), L(sender: "", text: said, mine: true),
+                       L(sender: "蓝海乐", text: "托底测试", mine: false), L(sender: "", text: said, mine: true)]
+        let window = [L(sender: "", text: said, mine: true), L(sender: "蓝海乐", text: "托底测试", mine: false),
+                      L(sender: "", text: readOff, mine: true), L(sender: "蓝海乐", text: "只守企微测试", mine: false),
+                      L(sender: "蓝海乐", text: "只守个微测试", mine: false)]
+        XCTAssertTrue(XiaoLanBatch.alike(window[0], window[2]))
+        XCTAssertFalse(XiaoLanBatch.alike(window[1], window[3]))
+        let place = XiaoLanBatch.anchor(window, history: history)
+        XCTAssertFalse(place?.sure ?? false, "an answer said twice on the window is no sure place")
+        let seen = Set(history.map { XiaoLanSelf.plain($0.text) })
+        let live = XiaoLanBatch.pick(window, history: history, opened: .live, seen: seen).lines.filter { !$0.mine }.map(\.text)
+        XCTAssertEqual(live, ["只守企微测试", "只守个微测试"])
+        let marked = XiaoLanBatch.pick(window, history: history, opened: .mark(1), seen: seen).lines.filter { !$0.mine }.map(\.text)
+        XCTAssertFalse(marked.contains("托底测试"))
+        // read the same both times, the lines round it agree: sure as before
+        let clean = [window[0], window[1], L(sender: "", text: said, mine: true), window[3], window[4]]
+        let sure = XiaoLanBatch.anchor(clean, history: history)
+        XCTAssertEqual(sure?.index, 3)
+        XCTAssertTrue(sure?.sure ?? false)
+        // one long line alone on the window, as before 219
+        let single = [L(sender: "", text: said, mine: true), L(sender: "蓝海乐", text: "新的一句话来了", mine: false)]
+        XCTAssertEqual(XiaoLanBatch.anchor(single, history: history)?.index, 1)
+        XCTAssertTrue(XiaoLanBatch.anchor(single, history: history)?.sure ?? false)
+    }
+
+    /// 219: the chip for money not taken, beside a line of theirs at the chat's top, is no part of that line.
+    func testTheMoneyChipIsNoPartOfTheLineBesideIt() {
+        func p(_ t: String, _ x: Double, _ y: Double, _ w: Double, _ k: WatchOCR.Kind) -> WatchOCR.Piece {
+            WatchOCR.Piece(text: t, box: CGRect(x: x, y: y, width: w, height: 0.02), kind: k)
+        }
+        let top = [p("托底测试", 0.14, 0.112, 0.16, .theirs), p("会转账", 0.84, 0.112, 0.10, .theirs),
+                   p("您好，我是小蓝助手", 0.40, 0.18, 0.38, .mine)]
+        XCTAssertEqual(WatchOCR.lines(top, title: "蓝海乐").lines.map(\.text), ["托底测试", "您好，我是小蓝助手"])
+        XCTAssertTrue(WatchOCR.moneyChip(p("公红包", 0.85, 0.11, 0.09, .theirs)))
+        XCTAssertTrue(WatchOCR.moneyChip(p("红包", 0.86, 0.11, 0.06, .other)))
+        XCTAssertFalse(WatchOCR.moneyChip(p("转账", 0.72, 0.11, 0.07, .mine)), "a line of mine")
+        XCTAssertFalse(WatchOCR.moneyChip(p("我要转账", 0.14, 0.11, 0.2, .theirs)), "a line of theirs, at the left")
+        XCTAssertFalse(WatchOCR.moneyChip(p("会转账", 0.84, 0.50, 0.10, .theirs)), "down the window")
     }
 }
