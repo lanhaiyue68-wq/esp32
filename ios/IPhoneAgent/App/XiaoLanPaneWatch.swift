@@ -540,6 +540,15 @@ extension AppModel {
             guard await paneSeenTap(at, half: (0.035, 0.025), blindOK: true) else { log("its button not clicked"); return false }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             icons = await dock()
+            // 221 (220 on the iPad, 12-03 16:31: 辅助触控 clicked over 腾讯视频, the Home Screen still sliding in a second on —
+            // 「WeChat's icon not seen in the Dock」, the owner asked; the next try 20 s later found both at once): the Dock
+            // looked at again for three seconds more before it is given up
+            var waited = 0
+            while icons.wechat == nil, waited < 6 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                waited += 1
+                icons = await dock()
+            }
         }
         // 191 (measured 11-27 15:15 首爾, Echo 190: from the Home Screen WeCom first came back alone on the right and the
         // Dock went down, so WeChat's click fell on the wallpaper; WeChat first left the Dock up and WeCom joined it on
@@ -689,6 +698,20 @@ extension AppModel {
     /// along or into one — looked for where it then rests, and taken on to `s` by short moves, each looked at (three at
     /// the most). True: it rests on `s` (seen there; or, where `blindOK` lets a click go unseen — the Dock on a red
     /// wallpaper — seen one short move before). Only here: no other move is made differently.
+    /// 221 (220 on the iPad, 12-03 16:24: WeCom's back arrow clicked, 腾讯视频 HD opened over the whole screen — a notice of
+    /// its own over the arrow the moment it was clicked, most likely — 「a window is gone after the back arrow; watch
+    /// stopped」, and 86 orders after it failed): one window left after a back arrow is brought back as at any time
+    /// (辅助触控, the Dock: paneRecall) before the watch is given up; brought back, the watch goes on.
+    func paneWindowGoneAfterBack() async {
+        DebugLog.write("watch: a window is gone after the back arrow; bringing WeChat and WeCom back")
+        if await paneRecall(attempt: 1), await paneWindowCount() == 2 {
+            DebugLog.write("watch: both windows back after the back arrow; the watch goes on")
+            return
+        }
+        DebugLog.write("watch: a window is gone after the back arrow and not brought back; watch stopped")
+        stopWatch("有一个窗口不见了：请点 Dock 上它的图标叫回来，再开守候")
+    }
+
     func panePulledBackOnto(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool, at: String) async -> Bool {
         let back = XiaoLanPanes.pullBack(from: s)
         if let pace = Pointer.lastPace, now() - pace.at < 10 {
@@ -1227,8 +1250,7 @@ extension AppModel {
             if direct {
                 DebugLog.write("watch: \(who): back: " + String(format: "straight to the arrow (%.3f, %.3f), seen on it", Double(arrow.x), Double(arrow.y)))
                 if windows == 2, await paneWindowCount(after: t) == 1 {
-                    DebugLog.write("watch: a window is gone after the back arrow; watch stopped")
-                    stopWatch("有一个窗口不见了：请点 Dock 上它的图标叫回来，再开守候")
+                    await paneWindowGoneAfterBack()  // 221
                     return false
                 }
                 return true
@@ -1258,8 +1280,7 @@ extension AppModel {
                                                                     Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
                 }
                 if windows == 2, await paneWindowCount(after: t) == 1 {
-                    DebugLog.write("watch: a window is gone after the back arrow; watch stopped")
-                    stopWatch("有一个窗口不见了：请点 Dock 上它的图标叫回来，再开守候")
+                    await paneWindowGoneAfterBack()  // 221
                     return false
                 }
                 return true
@@ -1278,8 +1299,7 @@ extension AppModel {
             DebugLog.write("watch: \(who): back: pointer seen at "
                 + String(format: "(%.3f, %.3f), then up to the arrow (%.3f, %.3f), seen on it", Double(s.x), Double(s.y), Double(arrow.x), Double(arrow.y)))
             if windows == 2, await paneWindowCount(after: t) == 1 {
-                DebugLog.write("watch: a window is gone after the back arrow; watch stopped")
-                stopWatch("有一个窗口不见了：请点 Dock 上它的图标叫回来，再开守候")
+                await paneWindowGoneAfterBack()  // 221
                 return false
             }
             return true
