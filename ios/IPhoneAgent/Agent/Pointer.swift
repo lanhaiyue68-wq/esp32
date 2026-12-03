@@ -267,7 +267,34 @@ import Foundation
         guard abs(units) >= 400, abs(moved) >= 0.08, span > 0 else { return nil }
         let fresh = Double(units) / (Double(span) * moved)
         guard fresh > 0, (0.8...1.25).contains(fresh / g) else { return nil }
-        return min(1.15, max(0.85, fresh))
+        // 221: no longer held to 0.85–1.15 — after a re-fit (padGainRefit) the gain may be anywhere in padGainRange
+        return min(padGainRange.upperBound, max(padGainRange.lowerBound, fresh))
+    }
+
+    /// 221 (220 on the owner's iPad, 12-03 16:24–19:00: its 跟踪速度 — 设置 › 通用 › 触控板与鼠标 — changed, how far is
+    /// not known: moves went 50 % too far, then 12 %, then 11–13 % short, then 26–28 % too far as the owner tried notch
+    /// after notch, and the gain learned nothing past ±25 % — every such hop thrown away as 「not the pointer」 — so the
+    /// pointer missed by a quarter of the screen till the speed came within 25 % of the old. The owner: 「這個自主學習要
+    /// 加到程式裡面…不可能在這一個設備上用，要考慮到以後多設備」): a hop's gain outside padGainSample's window but
+    /// within half and twice the one kept, its start seen and its arrival seen — far, kept apart (padGainRefit decides).
+    static let padGainRange = 0.4...2.5
+    static func padGainFar(_ g: Double, units: Int, span: Int, moved: Double) -> Double? {
+        guard abs(units) >= 400, abs(moved) >= 0.08, span > 0 else { return nil }
+        let fresh = Double(units) / (Double(span) * moved)
+        guard fresh > 0, !(0.8...1.25).contains(fresh / g), (0.5...2.0).contains(fresh / g), padGainRange.contains(fresh) else { return nil }
+        return fresh
+    }
+
+    /// 221: the last far hops (padGainFar) that agree — three in a row, the same side of the gain kept, within 8 % of
+    /// each other — say the pointer's speed changed (a new tracking speed, another iPad): the gain is theirs at once,
+    /// their middle one. One far hop, or far hops that scatter (another red thing taken for the pointer, a start read
+    /// wrong), change nothing. nil: no re-fit.
+    static let padGainAgree = 3
+    static func padGainRefit(_ far: [Double], kept g: Double) -> Double? {
+        let last = Array(far.suffix(padGainAgree))
+        guard last.count == padGainAgree, let lo = last.min(), let hi = last.max(), hi / lo <= 1.08 else { return nil }
+        guard last.allSatisfy({ $0 > g }) || last.allSatisfy({ $0 < g }) else { return nil }
+        return last.sorted()[last.count / 2]
     }
     static let padGainKeep = 15
     static let padGainLeast = 5
@@ -277,6 +304,7 @@ import Foundation
         return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
     }
     private var padGainSaid: (x: [Double], y: [Double], w: Int, h: Int) = ([], [], 0, 0)
+    private var padGainFarSaid: (x: [Double], y: [Double]) = ([], [])  // 221
 
     /// 215 (measured 12-02 on the iPad: moves from rest to the back arrows' aims through the gate every move passes,
     /// one gain; the eight of 2,700–3,800 units down the screen rested within 0.007 of the aim, the eight of 5,900–6,500
@@ -1403,14 +1431,31 @@ import Foundation
         if let hop, CommandChannel.onPad() {  // 187
             let s = CommandChannel.padSpan, g = padGain(for: s)
             // 215: what this hop says is kept with the hops before it; the gain is their middle one (padGainMiddle)
-            if padGainSaid.w != s.w || padGainSaid.h != s.h { padGainSaid = ([], [], s.w, s.h) }
-            if let fx = Self.padGainSample(g.x, units: Self.padLongLess(hop.units.0), span: s.w, moved: Double(seen.x) - Double(hop.from.x)) {
+            if padGainSaid.w != s.w || padGainSaid.h != s.h { (padGainSaid, padGainFarSaid) = (([], [], s.w, s.h), ([], [])) }
+            let ux = Self.padLongLess(hop.units.0), uy = Self.padLongLess(hop.units.1)
+            let mx = Double(seen.x) - Double(hop.from.x), my = Double(seen.y) - Double(hop.from.y)
+            if let fx = Self.padGainSample(g.x, units: ux, span: s.w, moved: mx) {
                 padGainSaid.x = Array((padGainSaid.x + [fx]).suffix(Self.padGainKeep))
+                padGainFarSaid.x = []  // 221: a hop that fits: the far ones were stray
+            } else if let far = Self.padGainFar(g.x, units: ux, span: s.w, moved: mx) {
+                padGainFarSaid.x = Array((padGainFarSaid.x + [far]).suffix(Self.padGainAgree))
             }
-            if let fy = Self.padGainSample(g.y, units: Self.padLongLess(hop.units.1), span: s.h, moved: Double(seen.y) - Double(hop.from.y)) {
+            if let fy = Self.padGainSample(g.y, units: uy, span: s.h, moved: my) {
                 padGainSaid.y = Array((padGainSaid.y + [fy]).suffix(Self.padGainKeep))
+                padGainFarSaid.y = []
+            } else if let far = Self.padGainFar(g.y, units: uy, span: s.h, moved: my) {
+                padGainFarSaid.y = Array((padGainFarSaid.y + [far]).suffix(Self.padGainAgree))
             }
-            let learned = (x: Self.padGainMiddle(padGainSaid.x, kept: g.x), y: Self.padGainMiddle(padGainSaid.y, kept: g.y))
+            var learned = (x: Self.padGainMiddle(padGainSaid.x, kept: g.x), y: Self.padGainMiddle(padGainSaid.y, kept: g.y))
+            // 221: three far hops that agree: the pointer's speed changed — the gain re-fit at once, its window starting over
+            if let rx = Self.padGainRefit(padGainFarSaid.x, kept: g.x) {
+                log(String(format: "ipad gain re-fit across: %.3f → %.3f (three hops agreed; the pointer's speed changed)", g.x, rx))
+                (learned.x, padGainSaid.x, padGainFarSaid.x) = (rx, padGainFarSaid.x, [])
+            }
+            if let ry = Self.padGainRefit(padGainFarSaid.y, kept: g.y) {
+                log(String(format: "ipad gain re-fit down: %.3f → %.3f (three hops agreed; the pointer's speed changed)", g.y, ry))
+                (learned.y, padGainSaid.y, padGainFarSaid.y) = (ry, padGainFarSaid.y, [])
+            }
             if learned != g {
                 keepPadGain(learned, s)
                 log(String(format: "ipad gain %.3f / %.3f (was %.3f / %.3f)", learned.x, learned.y, g.x, g.y))

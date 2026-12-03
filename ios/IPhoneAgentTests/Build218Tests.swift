@@ -894,4 +894,27 @@ import UIKit
         XCTAssertFalse(XiaoLanMediaFind.nearlySameSignature(a, b), "a page moved")
         XCTAssertFalse(XiaoLanMediaFind.nearlySameSignature([], b))
     }
+
+    /// 221: 12-03 19:00, the owner's iPad one notch faster: moves 26–28 % too far, the gain kept at 1.105 learning
+    /// nothing. Three far hops that agree re-fit it at once; one far hop, or ones that scatter, do not; a hop twice as
+    /// far as asked (another red thing) is not even far.
+    func testTheGainReFitsWhenThePointersSpeedChanged() throws {
+        let g = 1.105
+        // 0.50 of the screen asked across (1750 units a screen): 0.64 gone, 0.63, 0.645
+        let far = try [0.64, 0.63, 0.645].map { try XCTUnwrap(Pointer.padGainFar(g, units: Int(0.5 * 1750 * g), span: 1750, moved: $0)) }
+        XCTAssertNil(Pointer.padGainSample(g, units: Int(0.5 * 1750 * g), span: 1750, moved: 0.64), "outside ±25 %: not learned the old way")
+        let fit = try XCTUnwrap(Pointer.padGainRefit(far, kept: g))
+        XCTAssertEqual(fit, g * 0.5 / 0.64, accuracy: 0.01, "the gain that makes 0.5 go 0.5")
+        XCTAssertNil(Pointer.padGainRefit(Array(far.prefix(2)), kept: g), "two are not enough")
+        XCTAssertNil(Pointer.padGainRefit([0.86, 1.30, 0.87], kept: g), "they scatter")
+        XCTAssertNil(Pointer.padGainRefit([0.80, 0.83, 1.40], kept: g), "both sides of the gain")
+        XCTAssertNil(Pointer.padGainFar(g, units: Int(0.5 * 1750 * g), span: 1750, moved: 1.2), "2.4 times as far: not the pointer")
+        XCTAssertNil(Pointer.padGainFar(g, units: 200, span: 1750, moved: 0.2), "a short hop teaches nothing")
+        // the speed at its fastest (12-03 18:50: 50 % too far with the gain at 0.97): re-fit to some 0.65, and learned on
+        // from there by hops that fit (no longer held to 0.85)
+        let fastest = try [0.75, 0.74, 0.76].map { try XCTUnwrap(Pointer.padGainFar(0.97, units: Int(0.5 * 1750 * 0.97), span: 1750, moved: $0)) }
+        let fast = try XCTUnwrap(Pointer.padGainRefit(fastest, kept: 0.97))
+        XCTAssertEqual(fast, 0.65, accuracy: 0.02)
+        XCTAssertEqual(try XCTUnwrap(Pointer.padGainSample(fast, units: Int(0.5 * 1750 * fast), span: 1750, moved: 0.5)), fast, accuracy: 0.001)
+    }
 }
