@@ -917,4 +917,26 @@ import UIKit
         XCTAssertEqual(fast, 0.65, accuracy: 0.02)
         XCTAssertEqual(try XCTUnwrap(Pointer.padGainSample(fast, units: Int(0.5 * 1750 * fast), span: 1750, moved: 0.5)), fast, accuracy: 0.001)
     }
+
+    /// 222: 12-03 19:55–20:10 on 221, the speed drawn faster a segment at a time, moves across only: the gain across
+    /// re-fit 1.105 → 0.862 → 0.679 → 0.514, down it stayed 1.134. One axis's re-fit takes the other by the same ratio;
+    /// and hops on both sides of the ±25 % line (24 %, 27 %, 24 %) count together.
+    func testOneAxisReFitTakesTheOtherAlong() throws {
+        let both = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.650, y: 1.134), refit: (x: 0.514, y: nil)))
+        XCTAssertEqual(both.x, 0.514, accuracy: 0.0001)
+        XCTAssertEqual(both.y, 1.134 * 0.514 / 0.650, accuracy: 0.001, "down by the same ratio")
+        let down = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.9, y: 1.0), refit: (x: nil, y: 0.8)))
+        XCTAssertEqual(down.x, 0.72, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.9, y: 1.0), refit: (x: 0.7, y: 0.75))).y, 0.75, accuracy: 0.0001, "each its own when both re-fit")
+        XCTAssertNil(Pointer.padGainBoth(kept: (x: 0.9, y: 1.0), refit: (x: nil, y: nil)))
+        // the hops of 12-03 20:00 (0.3 of the screen asked, 0.372, 0.396, 0.375 gone): inside and outside ±25 %, agreeing
+        let g = 0.865
+        let said = try [0.372, 0.396, 0.375].map { try XCTUnwrap(Pointer.padGainSeen(g, units: Int(0.3 * 1750 * g), span: 1750, moved: $0)) }
+        XCTAssertNotNil(Pointer.padGainSample(g, units: Int(0.3 * 1750 * g), span: 1750, moved: 0.372), "24 %: inside the window")
+        XCTAssertNil(Pointer.padGainSample(g, units: Int(0.3 * 1750 * g), span: 1750, moved: 0.396), "32 %: outside")
+        XCTAssertNotNil(Pointer.padGainRefit(said, kept: g), "they agree, well off the gain: re-fit")
+        // the noise of a gain that fits (2–5 %): no re-fit
+        let fits = try [0.306, 0.312, 0.309].map { try XCTUnwrap(Pointer.padGainSeen(g, units: Int(0.3 * 1750 * g), span: 1750, moved: $0)) }
+        XCTAssertNil(Pointer.padGainRefit(fits, kept: g))
+    }
 }

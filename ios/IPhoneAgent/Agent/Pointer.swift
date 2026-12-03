@@ -290,11 +290,37 @@ import Foundation
     /// their middle one. One far hop, or far hops that scatter (another red thing taken for the pointer, a start read
     /// wrong), change nothing. nil: no re-fit.
     static let padGainAgree = 3
+    /// 222 (221 on the owner's iPad, 12-03 20:00: one notch's hops said the gain 24 %, 27 %, 24 %, 26 % off — some inside
+    /// the ±25 % window, some outside — and each inside one cleared the far ones: the re-fit came at the eighth hop, not
+    /// the third): what the last hops said, inside the window or out (padGainSeen), three that agree and stand more than
+    /// 12 % from the gain kept — a change of speed, not the noise of a place read under way.
+    static let padGainMoved = 0.12
     static func padGainRefit(_ far: [Double], kept g: Double) -> Double? {
         let last = Array(far.suffix(padGainAgree))
         guard last.count == padGainAgree, let lo = last.min(), let hi = last.max(), hi / lo <= 1.08 else { return nil }
         guard last.allSatisfy({ $0 > g }) || last.allSatisfy({ $0 < g }) else { return nil }
-        return last.sorted()[last.count / 2]
+        let middle = last.sorted()[last.count / 2]
+        guard abs(middle / g - 1) > padGainMoved else { return nil }
+        return middle
+    }
+
+    /// 222: what one hop says of the gain, inside padGainSample's window or out, within half and twice the one kept.
+    static func padGainSeen(_ g: Double, units: Int, span: Int, moved: Double) -> Double? {
+        padGainSample(g, units: units, span: span, moved: moved) ?? padGainFar(g, units: units, span: span, moved: moved)
+    }
+
+    /// 222 (221 on the owner's iPad, 12-03 19:55–20:10: its 跟踪速度 drawn faster a segment at a time and the moves made
+    /// across only — the gain across re-fit three times, 1.105 → 0.862 → 0.679 → 0.514; down it stayed 1.134, twice as
+    /// much as wanted, and the first move down went off the screen's foot, unseen, learning nothing. One 跟踪速度 drives
+    /// the pointer both ways — measured 11-25, 5.83 units a frame pixel every way — so): an axis re-fit takes the other
+    /// with it by the same ratio, unless that one re-fit too.
+    static func padGainBoth(kept g: (x: Double, y: Double), refit: (x: Double?, y: Double?)) -> (x: Double, y: Double)? {
+        switch refit {
+        case (nil, nil): return nil
+        case (let rx?, let ry?): return (rx, ry)
+        case (let rx?, nil): return (rx, min(padGainRange.upperBound, max(padGainRange.lowerBound, g.y * rx / g.x)))
+        case (nil, let ry?): return (min(padGainRange.upperBound, max(padGainRange.lowerBound, g.x * ry / g.y)), ry)
+        }
     }
     static let padGainKeep = 15
     static let padGainLeast = 5
@@ -1456,25 +1482,28 @@ import Foundation
             let mx = Double(seen.x) - Double(hop.from.x), my = Double(seen.y) - Double(hop.from.y)
             if let fx = Self.padGainSample(g.x, units: ux, span: s.w, moved: mx) {
                 padGainSaid.x = Array((padGainSaid.x + [fx]).suffix(Self.padGainKeep))
-                padGainFarSaid.x = []  // 221: a hop that fits: the far ones were stray
-            } else if let far = Self.padGainFar(g.x, units: ux, span: s.w, moved: mx) {
-                padGainFarSaid.x = Array((padGainFarSaid.x + [far]).suffix(Self.padGainAgree))
             }
             if let fy = Self.padGainSample(g.y, units: uy, span: s.h, moved: my) {
                 padGainSaid.y = Array((padGainSaid.y + [fy]).suffix(Self.padGainKeep))
-                padGainFarSaid.y = []
-            } else if let far = Self.padGainFar(g.y, units: uy, span: s.h, moved: my) {
-                padGainFarSaid.y = Array((padGainFarSaid.y + [far]).suffix(Self.padGainAgree))
+            }
+            // 222: every hop's word, inside the window or out, for the re-fit (padGainRefit wants three that agree)
+            if let sx = Self.padGainSeen(g.x, units: ux, span: s.w, moved: mx) {
+                padGainFarSaid.x = Array((padGainFarSaid.x + [sx]).suffix(Self.padGainAgree))
+            }
+            if let sy = Self.padGainSeen(g.y, units: uy, span: s.h, moved: my) {
+                padGainFarSaid.y = Array((padGainFarSaid.y + [sy]).suffix(Self.padGainAgree))
             }
             var learned = (x: Self.padGainMiddle(padGainSaid.x, kept: g.x), y: Self.padGainMiddle(padGainSaid.y, kept: g.y))
-            // 221: three far hops that agree: the pointer's speed changed — the gain re-fit at once, its window starting over
-            if let rx = Self.padGainRefit(padGainFarSaid.x, kept: g.x) {
-                log(String(format: "ipad gain re-fit across: %.3f → %.3f (three hops agreed; the pointer's speed changed)", g.x, rx))
-                (learned.x, padGainSaid.x, padGainFarSaid.x) = (rx, padGainFarSaid.x, [])
-            }
-            if let ry = Self.padGainRefit(padGainFarSaid.y, kept: g.y) {
-                log(String(format: "ipad gain re-fit down: %.3f → %.3f (three hops agreed; the pointer's speed changed)", g.y, ry))
-                (learned.y, padGainSaid.y, padGainFarSaid.y) = (ry, padGainFarSaid.y, [])
+            // 221: three hops that agree, well off the gain: the pointer's speed changed — the gain re-fit at once;
+            // 222: the other axis with it by the same ratio (one 跟踪速度 drives both), its window starting over
+            let refit = (x: Self.padGainRefit(padGainFarSaid.x, kept: g.x), y: Self.padGainRefit(padGainFarSaid.y, kept: g.y))
+            if let both = Self.padGainBoth(kept: g, refit: refit) {
+                log(String(format: "ipad gain re-fit: %.3f / %.3f → %.3f / %.3f (three hops agreed %@; the pointer's speed changed)",
+                           g.x, g.y, both.x, both.y, refit.x != nil && refit.y != nil ? "both ways" : (refit.x != nil ? "across" : "down")))
+                learned = both
+                if refit.x != nil { padGainSaid.x = padGainFarSaid.x } else { padGainSaid.x = [] }
+                if refit.y != nil { padGainSaid.y = padGainFarSaid.y } else { padGainSaid.y = [] }
+                padGainFarSaid = ([], [])
             }
             if learned != g {
                 keepPadGain(learned, s)
