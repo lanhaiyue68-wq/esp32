@@ -609,6 +609,9 @@ extension HIDDevice {
     private var pacedLink = -1, pacedStep = 0, pacedMs = 0
     /// 223: the step the board is at (nil: not known). A planned move names its own; anything else has it put back.
     private var padStepNow: Int?
+    /// 223: where the pointer was when the idle nudges began (app units), and the last action's time then.
+    private var padNudgeHome: (x: Int, y: Int)?
+    private var padNudgeActed = 0.0
     private func padStepBack() async {
         if padStepNow != Self.padStep { _ = try? await sendWatched("step \(Self.padStep)") }
     }
@@ -778,9 +781,27 @@ extension HIDDevice {
                     defer { Self.lastActedAt = acted }
                     // held a moment: there and back within one display frame changes no pixel, and the watch needs a
                     // frame now and then on a still screen (VideoFeed.watchable)
-                    try await send("move 8 0")  // 4 can send nothing: the board keeps a remainder (4 units a count)
-                    try await Task.sleep(nanoseconds: 120_000_000)
-                    try await send("move -8 0")
+                    if Self.onPad(), Self.padPlanOn, !Self.padCalibrating, let p = Self.padPos {
+                        // 223 (221 on the iPad, 12-03, its 跟踪速度 at its fastest: out on one curve and back on another
+                        // left the pointer a few px off each time, and an hour and a half of it walked the pointer
+                        // into the screen's top-left corner): with planned moves the nudge goes out from, and back to,
+                        // the place the pointer was first nudged at — each from where it was last seen (202), so
+                        // nothing adds up. As far as 「move 8 0」 went before: ~6 px.
+                        let d = max(8, Int((6 / PadPlan.width * Double(Self.padSpan.w)).rounded()))
+                        if padNudgeHome == nil || acted != padNudgeActed { (padNudgeHome, padNudgeActed) = (p, acted) }
+                        var home = padNudgeHome ?? p
+                        if abs(home.x - p.x) > Self.padSpan.w / 20 || abs(home.y - p.y) > Self.padSpan.h / 20 {
+                            home = p  // moved by something else since: from here
+                            padNudgeHome = p
+                        }
+                        try await send("move \(home.x + d - p.x) \(home.y - p.y)")
+                        try await Task.sleep(nanoseconds: 120_000_000)
+                        try await send("move \(-d) 0")
+                    } else {
+                        try await send("move 8 0")  // 4 can send nothing: the board keeps a remainder (4 units a count)
+                        try await Task.sleep(nanoseconds: 120_000_000)
+                        try await send("move -8 0")
+                    }
                     if Self.onPad() { await Self.padAfterNudge?() }  // 202: where it really stopped, by looking
                 } else {
                     try await send("ping")
