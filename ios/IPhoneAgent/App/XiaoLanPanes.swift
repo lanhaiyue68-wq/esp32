@@ -119,8 +119,112 @@ import UIKit
     /// bar's letters are on a few columns only. Neither (a dark page open: an album, a picture): the top last measured
     /// at that place; never measured, the screen's top as before. On 1,115 frames kept from this iPad: 0 for 2,200
     /// windows, 38 and 39 px for the two lowered ones, none for 28 dark pages.
-    private struct KeptTop { var w: Int; var h: Int; var from: Int; var to: Int; var top: Double }
+    private struct KeptTop { var w: Int; var h: Int; var from: Int; var to: Int; var top: Double; var byDots = false; var at = 0.0 }
     private static var keptTops: [KeptTop] = []
+    /// 219: for tests — what was measured on one frame is not carried to the next.
+    static func forgetTops() { keptTops = [] }
+
+    /// 219 (218 on the iPad, 12-03 08:52–08:55: the watch started from Echo's page, Echo's pale page behind the two
+    /// windows; the owner drew them 38 px down. 「Light on the screen's first rows: the screen's top」 — but the light was
+    /// Echo's page: tops at 0, WeCom's back arrow clicked six times over its window, WeChat's at the place of the
+    /// window's own control — its three dots opened under the pointer into close / minimise / full screen, the next
+    /// click closed WeChat and the watch stopped): a window's top by what is the window's own, whatever lies behind it —
+    /// the three dots of its control at its top left: red, yellow, green on the active window, grey on the other, each
+    /// some 7 px across, 12 apart, the middle one 49 px from the window's left and 19.5 under its top (measured on
+    /// 5,900 windows of 12-03's frames and the fixtures: 0 for 4,280, 38 for 135 while they lay lower, none found for
+    /// 1,450 — a notice over the top, a picture or a call's page, the control opened — and 9 others, single frames of
+    /// a window on its way). The middle dot's place in the frame's pixels; nil: not seen.
+    static func controlDots(_ px: WatchOCR.Pixels, from: Int) -> (x: Double, y: Double)? {
+        let w = px.w, h = px.h
+        guard w >= 400, h >= 400, from >= 0 else { return nil }
+        let k = Double(w) / 960
+        let x0 = from + Int(18 * k), x1 = min(w, from + Int(100 * k))
+        guard x1 - x0 > 30 else { return nil }
+        typealias RGB = (r: Int, g: Int, b: Int)
+        func rgb(_ x: Int, _ y: Int) -> RGB {
+            let i = (y * w + x) * 4
+            return (Int(px.bytes[i]), Int(px.bytes[i + 1]), Int(px.bytes[i + 2]))
+        }
+        func lum(_ p: RGB) -> Int { (p.r * 3 + p.g * 6 + p.b) / 10 }
+        func sat(_ p: RGB) -> Int { max(p.r, p.g, p.b) - min(p.r, p.g, p.b) }
+        // on a row: three runs of dot pixels, each 3 to 10 px, their middles 9 to 15 px apart and evenly
+        func triples(_ y: Int, _ dot: (RGB) -> Bool) -> [[Double]] {
+            var runs: [(a: Int, b: Int)] = []
+            var start: Int?
+            for x in x0..<x1 {
+                let d = dot(rgb(x, y))
+                if d, start == nil { start = x }
+                if !d, let s = start { runs.append((s, x - 1)); start = nil }
+            }
+            if let s = start { runs.append((s, x1 - 1)) }
+            let wide = Int((3 * k).rounded())...Int((10 * k).rounded())
+            runs = runs.filter { wide.contains($0.b - $0.a + 1) }
+            var out: [[Double]] = []
+            guard runs.count >= 3 else { return out }
+            for i in 0..<(runs.count - 2) {
+                let c = (0...2).map { Double(runs[i + $0].a + runs[i + $0].b) / 2 }
+                let d1 = c[1] - c[0], d2 = c[2] - c[1]
+                if d1 >= 9 * k, d1 <= 15 * k, d2 >= 9 * k, d2 <= 15 * k, abs(d1 - d2) <= 2.5 * k { out.append(c) }
+            }
+            return out
+        }
+        var rows: [(y: Int, mid: Double, colour: Bool)] = []
+        for y in 3..<Int(0.12 * Double(h)) {
+            var found: (mid: Double, colour: Bool)?
+            // the active window's: red, yellow, green, on a pill of any shade
+            for c in triples(y, { sat($0) >= 60 }) {
+                let a = rgb(Int(c[0]), y), b = rgb(Int(c[1]), y), g = rgb(Int(c[2]), y)
+                let between = [rgb(Int((c[0] + c[1]) / 2), y), rgb(Int((c[1] + c[2]) / 2), y)]
+                if a.r > a.g + 40, a.r > a.b + 40, b.r > 150, b.g > 130, b.b < min(b.r, b.g) - 40, g.g > g.r + 30, g.g > g.b + 30,
+                   between.allSatisfy({ sat($0) <= 50 }) {
+                    found = (c[1], true)
+                    break
+                }
+            }
+            if found == nil {
+                // the other window's: grey dots on a light pill
+                for c in triples(y, { sat($0) < 45 && lum($0) <= 190 }) {
+                    let lightest = c.map { lum(rgb(Int($0), y)) }.max() ?? 255
+                    let between = [rgb(Int((c[0] + c[1]) / 2), y), rgb(Int((c[1] + c[2]) / 2), y)]
+                    if between.allSatisfy({ sat($0) < 45 && lum($0) >= lightest + 25 }) {
+                        found = (c[1], false)
+                        break
+                    }
+                }
+            }
+            if let f = found { rows.append((y, f.mid, f.colour)) }
+        }
+        // three to ten rows one after another with the dots at the same place (letters are higher), the middle dot 49 px
+        // from the window's left
+        let high = 3...max(3, Int((10 * Double(h) / 1280).rounded()))
+        func good(_ r: [(y: Int, mid: Double, colour: Bool)]) -> Bool {
+            guard high.contains(r.count), let f = r.first else { return false }
+            return abs(f.mid - Double(from) - 49 * k) <= 4 * k
+        }
+        var run: [(y: Int, mid: Double, colour: Bool)] = []
+        for r in rows {
+            if let l = run.last, r.y == l.y + 1, abs(r.mid - l.mid) <= 1.5 * k, r.colour == l.colour {
+                run.append(r)
+                continue
+            }
+            if good(run) { break }
+            run = [r]
+        }
+        guard good(run), let f = run.first, let l = run.last else { return nil }
+        return (f.mid, Double(f.y + l.y) / 2)
+    }
+
+    /// 219: `p` (the screen's fractions) is on a window's own control — its three dots, and where they open into close /
+    /// minimise / full screen under the pointer: never a place to click or to rest the pointer on.
+    static func onWindowControl(_ p: CGPoint, _ px: WatchOCR.Pixels) -> Bool {
+        let w = Double(px.w), h = Double(px.h)
+        for r in windows(px) {
+            guard let d = controlDots(px, from: Int((Double(r.minX) * w).rounded())) else { continue }
+            let dx = Double(p.x) * w - d.x, dy = Double(p.y) * h - d.y
+            if dx >= -40 * w / 960, dx <= 80 * w / 960, abs(dy) <= 22 * h / 1280 { return true }
+        }
+        return false
+    }
     static func windowTop(_ px: WatchOCR.Pixels, from: Int, to: Int) -> Double {
         let w = px.w, h = px.h, span = to - from
         guard span > 20, h > 200, from >= 0, to <= w else { return 0 }
@@ -134,11 +238,19 @@ import UIKit
         }
         func share(_ y: Int) -> Int { xs.filter { window($0, y) }.count }
         func same(_ k: KeptTop) -> Bool { k.w == w && k.h == h && abs(k.from - from) <= 6 && abs(k.to - to) <= 6 }
-        func keep(_ top: Double) -> Double {
+        func keep(_ top: Double, byDots: Bool = false) -> Double {
             keptTops.removeAll { same($0) }
-            keptTops = Array((keptTops + [KeptTop(w: w, h: h, from: from, to: to, top: top)]).suffix(8))
+            keptTops = Array((keptTops + [KeptTop(w: w, h: h, from: from, to: to, top: top, byDots: byDots,
+                                                  at: Date().timeIntervalSince1970)]).suffix(8))
             return top
         }
+        // 219: the window's own control first (controlDots), whatever is behind the window; not seen (a notice over the
+        // top, a picture's or a call's page, the control opened), the top its dots gave here within ten minutes
+        if let dots = controlDots(px, from: from) {
+            let top = dots.y - 19.5 * Double(h) / 1280
+            return keep(top < 3 ? 0 : top / Double(h), byDots: true)
+        }
+        if let k = keptTops.last(where: { same($0) && $0.byDots && Date().timeIntervalSince1970 - $0.at < 600 }) { return k.top }
         if (0..<4).allSatisfy({ share($0) >= need }) { return keep(0) }
         let limit = Int(0.08 * Double(h)), run = max(8, h / 32)
         for y in 2..<limit where share(y) >= need && share(y - 2) <= xs.count - need {

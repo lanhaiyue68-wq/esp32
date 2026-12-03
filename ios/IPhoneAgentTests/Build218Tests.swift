@@ -45,6 +45,8 @@ import UIKit
     /// 17:42: the two windows called back by 开始守候 lay 38 px under the screen's top (the wallpaper over them), their
     /// titles at 0.082 of the screen, not 0.053.
     func testAWindowUnderTheScreensTopIsMeasuredFromItsOwnTop() throws {
+        XiaoLanPanes.forgetTops()
+        defer { XiaoLanPanes.forgetTops() }
         let frame = try fixture("echo218-split-lower-38px")
         let wins = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(frame)))
         XCTAssertEqual(wins.count, 2)
@@ -736,5 +738,38 @@ import UIKit
         XCTAssertFalse(WatchOCR.moneyChip(p("转账", 0.72, 0.11, 0.07, .mine)), "a line of mine")
         XCTAssertFalse(WatchOCR.moneyChip(p("我要转账", 0.14, 0.11, 0.2, .theirs)), "a line of theirs, at the left")
         XCTAssertFalse(WatchOCR.moneyChip(p("会转账", 0.84, 0.50, 0.10, .theirs)), "down the window")
+    }
+
+    /// 219: 12-03 08:54, the watch started from Echo's page — its pale page behind the two windows, drawn 38 px down by
+    /// the owner. 218 took the pale rows for the windows' own and their tops for 0. A window's top by its own three
+    /// dots, whatever lies behind; the place 218 clicked — the arrow's, had the top been 0 — is the window's control.
+    func testAWindowsTopByItsOwnControlWithEchosPageBehind() throws {
+        XiaoLanPanes.forgetTops()
+        defer { XiaoLanPanes.forgetTops() }
+        // both windows 38 px down, Echo's page behind (the gap between them shows pale on pale: the windows' edges are
+        // not asked of this frame, their own controls are): WeChat's from the screen's left, WeCom's from 471
+        let lower = try XCTUnwrap(WatchOCR.Pixels(try fixture("echo219-lower-echo-behind")))
+        for (from, to) in [(0, 458), (471, 960)] {
+            let dots = try XCTUnwrap(XiaoLanPanes.controlDots(lower, from: from), "from \(from)")
+            XCTAssertEqual(dots.x - Double(from), 49, accuracy: 3)
+            XCTAssertEqual(dots.y, 57.5, accuracy: 3)
+            XCTAssertEqual(XiaoLanPanes.windowTop(lower, from: from, to: to), 38.0 / 1280, accuracy: 0.003, "from \(from)")
+        }
+        XCTAssertNil(XiaoLanPanes.controlDots(lower, from: 200), "no control there")
+        // the arrow's place with the top taken for 0 — where 218's pointer went — is the control; lower, the arrow's own
+        XCTAssertTrue(XiaoLanPanes.onWindowControl(CGPoint(x: 0.030, y: 0.052), lower))
+        XCTAssertFalse(XiaoLanPanes.onWindowControl(CGPoint(x: 0.030, y: 0.082), lower))
+        // the same morning, the windows at the screen's top, Echo's page behind: 0 for both, their arrows no control
+        let level = try XCTUnwrap(WatchOCR.Pixels(try fixture("echo219-level-echo-behind")))
+        let at = XiaoLanPanes.windows(level)
+        print("ECHO219 level windows " + at.map { String(format: "x %.3f-%.3f y %.4f-%.3f", Double($0.minX), Double($0.maxX), Double($0.minY), Double($0.maxY)) }.joined(separator: " | "))
+        XCTAssertEqual(at.count, 2)
+        for win in at {
+            XCTAssertEqual(Double(win.minY), 0, accuracy: 0.001)
+            XCTAssertFalse(XiaoLanPanes.onWindowControl(XiaoLanPanes.onScreen(XiaoLanPanes.back, in: win), level))
+            XCTAssertTrue(XiaoLanPanes.onWindowControl(CGPoint(x: Double(win.minX) + 0.05, y: 0.016), level))
+        }
+        // a chat's own 「•••」 at its top right is no window's control
+        XCTAssertFalse(XiaoLanPanes.onWindowControl(CGPoint(x: 0.44, y: 0.054), level))
     }
 }

@@ -684,6 +684,12 @@ extension AppModel {
         // 209: the pointer placed where a click lands on `s` (Pointer.padClickOffset); seen there, clicked in place
         let s = Pointer.padAim(s)
         let at = String(format: "%.3f, %.3f", s.x, s.y)
+        // 219 (12-03 08:55: the pointer rested on WeChat's own control, it opened, the click closed the window): never
+        // onto a window's control, whatever was reckoned
+        if let f = feed.frame, let px = WatchOCR.Pixels(f), XiaoLanPanes.onWindowControl(s, px) {
+            DebugLog.write("watch: tap at (\(at)): that is a window's own control (its three dots); the pointer not taken there, nothing clicked")
+            return false
+        }
         pointer.aimHalf = half  // 188 (B44): a first stop on the button is clicked, not corrected toward its middle
         defer { pointer.aimHalf = nil }
         do { try await pointer.point(Double(s.x), Double(s.y), aim: true, rehome: false) } catch {
@@ -1257,6 +1263,10 @@ extension AppModel {
     /// (XiaoLanPanes.hopOnArrow: its box, and what the iPad showed of it). Not seen there, nothing is clicked by the window's top this round: the next round
     /// backs again (an order's back says 「返回键旁看不到鼠标，没有点」, as when it is not seen below the arrow).
     private func paneHopClick(from s: CGPoint, to aim: CGPoint, arrow: CGPoint, side: Int, _ who: String) async -> Bool {
+        if let f = feed.frame, let px = WatchOCR.Pixels(f), XiaoLanPanes.onWindowControl(aim, px) {  // 219
+            DebugLog.write("watch: \(who): back: the arrow's place is the window's own control (its three dots); nothing clicked")
+            return false
+        }
         do { try await pointer.moveBy(Double(aim.x - s.x), Double(aim.y - s.y)) } catch {
             DebugLog.write("watch: \(who): back: the short hop failed: \(error.localizedDescription)")
             return false
