@@ -214,6 +214,15 @@ import UIKit
         return (f.mid, Double(f.y + l.y) / 2)
     }
 
+    /// 219: the move that draws a pointer not found back into view from `p`: 0.15 of the screen toward the screen's
+    /// middle (straight up from the middle itself) — away from any edge, never along one.
+    static func pullBack(from p: CGPoint) -> CGPoint {
+        let dx = 0.5 - Double(p.x), dy = 0.5 - Double(p.y)
+        let d = (dx * dx + dy * dy).squareRoot()
+        guard d > 0.02 else { return CGPoint(x: 0, y: -0.15) }
+        return CGPoint(x: 0.15 * dx / d, y: 0.15 * dy / d)
+    }
+
     /// 219: `p` (the screen's fractions) is on a window's own control — its three dots, and where they open into close /
     /// minimise / full screen under the pointer: never a place to click or to rest the pointer on.
     static func onWindowControl(_ p: CGPoint, _ px: WatchOCR.Pixels) -> Bool {

@@ -679,6 +679,44 @@ extension AppModel {
     /// reckoned units since ≤ 3000): a big icon in a row of icons, nothing there undone by a click.
     /// 217: `beforeClick` runs with the pointer seen on the spot, right before the click (the back arrow's: a banner
     /// come down over it meanwhile is waited out).
+    /// 219 (218 on the iPad, 12-03 08:40: 腾讯视频 just opened over the whole screen, the iPad busy — the move to 辅助触控
+    /// landed (+0.047, +0.092) past it, seen and put right; the next, to WeChat in the Dock at (0.341, 0.943), went 17 in
+    /// 100 too far across and down off the screen's foot: half a ring at the very edge, 「pointer not seen there; nothing
+    /// clicked」 three times, WeChat and WeCom not brought back. Measured the same day, the iPad idle: five moves across
+    /// the screen, straight and slanting, each within 0.02 — the same moves go 11 to 29 in 100 further when the iPad is
+    /// busy. The owner, asked 「游標不見時，讓它往螢幕中間退回一小段再找，可以嗎」: 「游標這個可以的」): the pointer not found
+    /// after a move is drawn back 0.15 of the screen toward the screen's middle — away from whatever edge took it, never
+    /// along or into one — looked for where it then rests, and taken on to `s` by short moves, each looked at (three at
+    /// the most). True: it rests on `s` (seen there; or, where `blindOK` lets a click go unseen — the Dock on a red
+    /// wallpaper — seen one short move before). Only here: no other move is made differently.
+    func panePulledBackOnto(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool, at: String) async -> Bool {
+        let back = XiaoLanPanes.pullBack(from: s)
+        do { try await pointer.moveBy(Double(back.x), Double(back.y)) } catch { return false }
+        guard var from = await pointer.seenStill(Double(s.x + back.x), Double(s.y + back.y), window: 0.35) else {
+            DebugLog.write("watch: tap at (\(at)): pointer not seen; drawn back toward the screen's middle, not seen there either")
+            return false
+        }
+        Pointer.syncPad(from)
+        DebugLog.write(String(format: "watch: tap at (%@): pointer not seen; drawn back toward the screen's middle and seen at (%.3f, %.3f); on from there", at, from.x, from.y))
+        for _ in 0..<3 {
+            do { try await pointer.moveBy(Double(s.x - from.x), Double(s.y - from.y)) } catch { return false }
+            guard let p = await pointer.seenStill(Double(s.x), Double(s.y), window: 0.2) else {
+                if blindOK {
+                    DebugLog.write(String(format: "watch: tap at (%@): pointer not seen there (a red wallpaper?), seen at (%.3f, %.3f) one short move before; clicked where reckoned", at, from.x, from.y))
+                    return true
+                }
+                return false
+            }
+            Pointer.syncPad(p)
+            if abs(Double(p.x - s.x)) <= max(half.x, 0.008), abs(Double(p.y - s.y)) <= max(half.y, 0.008) {
+                DebugLog.write(String(format: "watch: tap at (%@): after the draw back the pointer is seen at (%.3f, %.3f), on the button", at, p.x, p.y))
+                return true
+            }
+            from = p
+        }
+        return false
+    }
+
     func paneSeenTap(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool = false,
                      beforeClick: (() async -> Void)? = nil) async -> Bool {
         // 209: the pointer placed where a click lands on `s` (Pointer.padClickOffset); seen there, clicked in place
@@ -707,6 +745,8 @@ extension AppModel {
             DebugLog.write("watch: tap at (\(at)): pointer not seen (a red wallpaper?), seen a short way before (\(CommandChannel.padUnseenUnits) units); clicked where reckoned")
             seen = true
         }
+        // 219: not seen anywhere — drawn back toward the screen's middle, seen there, on from there (panePulledBackOnto)
+        if !seen, await panePulledBackOnto(s, half: half, blindOK: blindOK, at: at) { seen = true }
         guard seen else {
             DebugLog.write("watch: tap at (\(at)) by a window's top: pointer not seen there; nothing clicked")
             return false

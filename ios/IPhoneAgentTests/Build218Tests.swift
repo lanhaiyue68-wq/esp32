@@ -808,4 +808,21 @@ import UIKit
         for took in [0.04, 0.086, 0.17, 0.29] { XCTAssertFalse(Pointer.pressTooSlow(took), "\(took)") }
         for took in [0.31, 0.764, 2.0] { XCTAssertTrue(Pointer.pressTooSlow(took), "\(took)") }
     }
+
+    /// 219: the pointer not found is drawn back toward the screen's middle: from the Dock's WeChat up and a little right
+    /// (to 0.39, 0.80 — over the Dock, in view), from a corner inward, always 0.15 long and never toward an edge.
+    func testAPointerNotFoundIsDrawnBackTowardTheMiddle() {
+        let dock = XiaoLanPanes.pullBack(from: CGPoint(x: 0.341, y: 0.943))
+        XCTAssertEqual(Double(dock.x), 0.051, accuracy: 0.003)
+        XCTAssertEqual(Double(dock.y), -0.141, accuracy: 0.003)
+        for p in [CGPoint(x: 0.02, y: 0.05), CGPoint(x: 0.98, y: 0.5), CGPoint(x: 0.5, y: 0.99), CGPoint(x: 0.9, y: 0.02), CGPoint(x: 0.03, y: 0.97)] {
+            let b = XiaoLanPanes.pullBack(from: p)
+            XCTAssertEqual((Double(b.x) * Double(b.x) + Double(b.y) * Double(b.y)).squareRoot(), 0.15, accuracy: 0.001)
+            let after = CGPoint(x: p.x + b.x, y: p.y + b.y)
+            XCTAssertLessThan(abs(Double(after.x) - 0.5), abs(Double(p.x) - 0.5) + 0.0001, "\(p)")
+            XCTAssertLessThan(abs(Double(after.y) - 0.5), abs(Double(p.y) - 0.5) + 0.0001, "\(p)")
+            XCTAssertTrue((0.03...0.97).contains(Double(after.x)) && (0.03...0.97).contains(Double(after.y)), "\(p) -> \(after)")
+        }
+        XCTAssertEqual(Double(XiaoLanPanes.pullBack(from: CGPoint(x: 0.5, y: 0.5)).y), -0.15, accuracy: 0.0001)
+    }
 }
