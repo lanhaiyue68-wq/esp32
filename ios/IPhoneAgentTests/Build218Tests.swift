@@ -908,7 +908,8 @@ import UIKit
         XCTAssertNil(Pointer.padGainRefit(Array(far.prefix(2)), kept: g), "two are not enough")
         XCTAssertNil(Pointer.padGainRefit([0.86, 1.30, 0.87], kept: g), "they scatter")
         XCTAssertNil(Pointer.padGainRefit([0.80, 0.83, 1.40], kept: g), "both sides of the gain")
-        XCTAssertNil(Pointer.padGainFar(g, units: Int(0.5 * 1750 * g), span: 1750, moved: 1.2), "2.4 times as far: not the pointer")
+        XCTAssertNotNil(Pointer.padGainFar(g, units: Int(0.5 * 1750 * g), span: 1750, moved: 1.2), "2.4 times as far: far (222)")
+        XCTAssertNil(Pointer.padGainFar(g, units: Int(0.25 * 1750 * g), span: 1750, moved: 0.9), "3.6 times as far: not the pointer")
         XCTAssertNil(Pointer.padGainFar(g, units: 200, span: 1750, moved: 0.2), "a short hop teaches nothing")
         // the speed at its fastest (12-03 18:50: 50 % too far with the gain at 0.97): re-fit to some 0.65, and learned on
         // from there by hops that fit (no longer held to 0.85)
@@ -938,5 +939,15 @@ import UIKit
         // the noise of a gain that fits (2–5 %): no re-fit
         let fits = try [0.306, 0.312, 0.309].map { try XCTUnwrap(Pointer.padGainSeen(g, units: Int(0.3 * 1750 * g), span: 1750, moved: $0)) }
         XCTAssertNil(Pointer.padGainRefit(fits, kept: g))
+    }
+
+    /// 222: 12-03 20:20, down kept at 1.134 with the speed 2.2 times faster: hops down said 0.45 of the gain — far now,
+    /// and three that agree re-fit it on their own (0.2 of the screen asked down, 0.44 gone).
+    func testADownGainTwiceTooMuchReFitsOnItsOwn() throws {
+        let g = 1.134
+        let said = try [0.44, 0.45, 0.43].map { try XCTUnwrap(Pointer.padGainFar(g, units: Int(0.2 * 2330 * g), span: 2330, moved: $0)) }
+        let fit = try XCTUnwrap(Pointer.padGainRefit(said, kept: g))
+        XCTAssertEqual(fit, g * 0.2 / 0.44, accuracy: 0.02)
+        XCTAssertNil(Pointer.padGainRefit([0.52, 0.31, 0.47], kept: g), "a stray sighting among them: no re-fit")
     }
 }

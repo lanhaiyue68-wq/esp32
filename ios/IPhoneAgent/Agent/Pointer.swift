@@ -277,11 +277,16 @@ import Foundation
     /// pointer missed by a quarter of the screen till the speed came within 25 % of the old. The owner: 「這個自主學習要
     /// 加到程式裡面…不可能在這一個設備上用，要考慮到以後多設備」): a hop's gain outside padGainSample's window but
     /// within half and twice the one kept, its start seen and its arrival seen — far, kept apart (padGainRefit decides).
-    static let padGainRange = 0.4...2.5
+    static let padGainRange = 0.25...3.0
+    static let padGainFarLeast = 1.0 / 3, padGainFarMost = 3.0
     static func padGainFar(_ g: Double, units: Int, span: Int, moved: Double) -> Double? {
         guard abs(units) >= 400, abs(moved) >= 0.08, span > 0 else { return nil }
         let fresh = Double(units) / (Double(span) * moved)
-        guard fresh > 0, !(0.8...1.25).contains(fresh / g), (0.5...2.0).contains(fresh / g), padGainRange.contains(fresh) else { return nil }
+        // 222 (12-03 20:20: down kept at 1.134 while the speed had gone 2.2 times faster — every hop down said 0.45 of it,
+        // under half, so not even far, and never re-fit): a third to three times the gain kept. A thing taken for the
+        // pointer says something else each time, so three that agree within 8 % (padGainRefit) are still the pointer's
+        guard fresh > 0, !(0.8...1.25).contains(fresh / g), (padGainFarLeast...padGainFarMost).contains(fresh / g),
+              padGainRange.contains(fresh) else { return nil }
         return fresh
     }
 
