@@ -317,12 +317,32 @@ import Foundation
     /// much as wanted, and the first move down went off the screen's foot, unseen, learning nothing. One 跟踪速度 drives
     /// the pointer both ways — measured 11-25, 5.83 units a frame pixel every way — so): an axis re-fit takes the other
     /// with it by the same ratio, unless that one re-fit too.
-    static func padGainBoth(kept g: (x: Double, y: Double), refit: (x: Double?, y: Double?)) -> (x: Double, y: Double)? {
+    /// 222, before it was built (found reading it over, 12-03 21:40 — the gains 221 left on the owner's iPad are 0.514
+    /// across, learned, and 1.134 down, never learned: with the speed back where it was, across re-fits to 1.105 and
+    /// took down to 2.44; down then re-fits to 1.134 and took across back to 0.514; and so on for good, every other
+    /// re-fit sending one axis twice too far):
+    /// - gains kept that are not alike (one more than a quarter over the other — the screen's two ways never differ
+    ///   so) are not carried on by their ratio: the other axis takes the re-fit one's own gain;
+    /// - an axis taken along (`taken`), re-fitting by hops of its own before any bore it out, is putting that right:
+    ///   the other axis stays as it is.
+    static func padGainBoth(kept g: (x: Double, y: Double), refit: (x: Double?, y: Double?),
+                            taken: (x: Bool, y: Bool) = (false, false)) -> (x: Double, y: Double)? {
+        func held(_ v: Double) -> Double { min(padGainRange.upperBound, max(padGainRange.lowerBound, v)) }
+        let alike = g.x > 0 && (0.8...1.25).contains(g.y / g.x)
         switch refit {
         case (nil, nil): return nil
         case (let rx?, let ry?): return (rx, ry)
-        case (let rx?, nil): return (rx, min(padGainRange.upperBound, max(padGainRange.lowerBound, g.y * rx / g.x)))
-        case (nil, let ry?): return (min(padGainRange.upperBound, max(padGainRange.lowerBound, g.x * ry / g.y)), ry)
+        case (let rx?, nil): return (rx, taken.x ? g.y : held(alike ? g.y * rx / g.x : rx))
+        case (nil, let ry?): return (taken.y ? g.x : held(alike ? g.x * ry / g.y : ry), ry)
+        }
+    }
+    /// 222: which axis stands taken along after a re-fit (till a hop of its own bears it out: padGainSample).
+    static func padGainTakenAfter(refit: (x: Double?, y: Double?), taken: (x: Bool, y: Bool)) -> (x: Bool, y: Bool) {
+        switch refit {
+        case (nil, nil): return taken
+        case (_?, _?): return (false, false)
+        case (_?, nil): return (false, taken.x ? taken.y : true)
+        case (nil, _?): return (taken.y ? taken.x : true, false)
         }
     }
     static let padGainKeep = 15
@@ -334,6 +354,7 @@ import Foundation
     }
     private var padGainSaid: (x: [Double], y: [Double], w: Int, h: Int) = ([], [], 0, 0)
     private var padGainFarSaid: (x: [Double], y: [Double]) = ([], [])  // 221
+    private var padGainTaken = (x: false, y: false)  // 222: taken along by the other's re-fit, not yet borne out
 
     /// 215 (measured 12-02 on the iPad: moves from rest to the back arrows' aims through the gate every move passes,
     /// one gain; the eight of 2,700–3,800 units down the screen rested within 0.007 of the aim, the eight of 5,900–6,500
@@ -578,7 +599,7 @@ import Foundation
         if provisional {  // 222: a calibration just measured the pointer as it is: the gain learned before it starts over
             CommandChannel.padGainKept = nil
             UserDefaults.standard.removeObject(forKey: Self.padGainKey)
-            (padGainSaid, padGainFarSaid) = (([], [], 0, 0), ([], []))
+            (padGainSaid, padGainFarSaid, padGainTaken) = (([], [], 0, 0), ([], []), (false, false))
         }
         provisional = false
         backup = nil
@@ -1496,9 +1517,11 @@ import Foundation
             let mx = Double(seen.x) - Double(hop.from.x), my = Double(seen.y) - Double(hop.from.y)
             if let fx = Self.padGainSample(g.x, units: ux, span: s.w, moved: mx) {
                 padGainSaid.x = Array((padGainSaid.x + [fx]).suffix(Self.padGainKeep))
+                padGainTaken.x = false  // 222: borne out by a hop of its own
             }
             if let fy = Self.padGainSample(g.y, units: uy, span: s.h, moved: my) {
                 padGainSaid.y = Array((padGainSaid.y + [fy]).suffix(Self.padGainKeep))
+                padGainTaken.y = false
             }
             // 222: every hop's word, inside the window or out, for the re-fit (padGainRefit wants three that agree)
             if let sx = Self.padGainSeen(g.x, units: ux, span: s.w, moved: mx) {
@@ -1511,13 +1534,16 @@ import Foundation
             // 221: three hops that agree, well off the gain: the pointer's speed changed — the gain re-fit at once;
             // 222: the other axis with it by the same ratio (one 跟踪速度 drives both), its window starting over
             let refit = (x: Self.padGainRefit(padGainFarSaid.x, kept: g.x), y: Self.padGainRefit(padGainFarSaid.y, kept: g.y))
-            if let both = Self.padGainBoth(kept: g, refit: refit) {
-                log(String(format: "ipad gain re-fit: %.3f / %.3f → %.3f / %.3f (three hops agreed %@; the pointer's speed changed)",
-                           g.x, g.y, both.x, both.y, refit.x != nil && refit.y != nil ? "both ways" : (refit.x != nil ? "across" : "down")))
+            if let both = Self.padGainBoth(kept: g, refit: refit, taken: padGainTaken) {
+                let after = Self.padGainTakenAfter(refit: refit, taken: padGainTaken)
+                log(String(format: "ipad gain re-fit: %.3f / %.3f → %.3f / %.3f (three hops agreed %@%@; the pointer's speed changed)",
+                           g.x, g.y, both.x, both.y, refit.x != nil && refit.y != nil ? "both ways" : (refit.x != nil ? "across" : "down"),
+                           after.x || after.y ? ", the other way taken along" : ""))
                 learned = both
-                if refit.x != nil { padGainSaid.x = padGainFarSaid.x } else { padGainSaid.x = [] }
-                if refit.y != nil { padGainSaid.y = padGainFarSaid.y } else { padGainSaid.y = [] }
-                padGainFarSaid = ([], [])
+                // the re-fit axis starts over from its three hops; one taken along starts over empty; one left as it is keeps its own
+                if refit.x != nil { (padGainSaid.x, padGainFarSaid.x) = (padGainFarSaid.x, []) } else if after.x { (padGainSaid.x, padGainFarSaid.x) = ([], []) }
+                if refit.y != nil { (padGainSaid.y, padGainFarSaid.y) = (padGainFarSaid.y, []) } else if after.y { (padGainSaid.y, padGainFarSaid.y) = ([], []) }
+                padGainTaken = after
                 // 222 (measured 12-03, docs/pointer-self-learning.md): well faster than when calibrated, iPadOS speeds a
                 // long move up far more than a short one, and no one gain fits both — first landings turn coarse
                 if both.x < 0.6 || both.y < 0.6 {

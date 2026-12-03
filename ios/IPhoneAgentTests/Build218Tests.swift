@@ -924,9 +924,9 @@ import UIKit
     /// re-fit 1.105 → 0.862 → 0.679 → 0.514, down it stayed 1.134. One axis's re-fit takes the other by the same ratio;
     /// and hops on both sides of the ±25 % line (24 %, 27 %, 24 %) count together.
     func testOneAxisReFitTakesTheOtherAlong() throws {
-        let both = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.650, y: 1.134), refit: (x: 0.514, y: nil)))
+        let both = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.650, y: 0.667), refit: (x: 0.514, y: nil)))
         XCTAssertEqual(both.x, 0.514, accuracy: 0.0001)
-        XCTAssertEqual(both.y, 1.134 * 0.514 / 0.650, accuracy: 0.001, "down by the same ratio")
+        XCTAssertEqual(both.y, 0.667 * 0.514 / 0.650, accuracy: 0.001, "down by the same ratio")
         let down = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.9, y: 1.0), refit: (x: nil, y: 0.8)))
         XCTAssertEqual(down.x, 0.72, accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.9, y: 1.0), refit: (x: 0.7, y: 0.75))).y, 0.75, accuracy: 0.0001, "each its own when both re-fit")
@@ -1026,5 +1026,36 @@ import UIKit
         XCTAssertEqual(Double(moved.y), 0.487, accuracy: 0.001, "under the button")
         let low = XiaoLanPanes.drawerClose(CGPoint(x: 0.9775, y: 0.85), clearOf: CGPoint(x: 0.951, y: 0.83), in: r)
         XCTAssertEqual(Double(low.y), 0.72, accuracy: 0.001, "no room under it: over it")
+    }
+
+    /// 222, found before it was built: the gains 221 left on the owner's iPad — 0.514 across, learned; 1.134 down, never
+    /// learned — with the speed back where it was (1.105 / 1.134 true). Carried on by their ratio the two axes took each
+    /// other back and forth for good; now across re-fits and down takes its gain, then down's own hops put down right
+    /// and leave across alone.
+    func testTwoAxesDoNotTakeEachOtherBackAndForth() throws {
+        var g = (x: 0.514, y: 1.134), taken = (x: false, y: false)
+        // across re-fits by its own hops: the kept gains are not alike, so down takes across's own gain, not the ratio
+        var refit: (x: Double?, y: Double?) = (1.105, nil)
+        g = try XCTUnwrap(Pointer.padGainBoth(kept: g, refit: refit, taken: taken))
+        taken = Pointer.padGainTakenAfter(refit: refit, taken: taken)
+        XCTAssertEqual(g.x, 1.105, accuracy: 0.0001)
+        XCTAssertEqual(g.y, 1.105, accuracy: 0.0001, "not 2.44: within 3 % of the 1.134 it really is")
+        XCTAssertTrue(taken.y && !taken.x)
+        // had it been taken far off, down's own re-fit puts down right and leaves across as it is
+        refit = (nil, 1.134)
+        let next = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 1.105, y: 2.438), refit: refit, taken: taken))
+        XCTAssertEqual(next.x, 1.105, accuracy: 0.0001, "across stays: down is putting right what it was taken to")
+        XCTAssertEqual(next.y, 1.134, accuracy: 0.0001)
+        taken = Pointer.padGainTakenAfter(refit: refit, taken: taken)
+        XCTAssertTrue(!taken.x && !taken.y)
+        // the speed at its fastest instead (0.3 / 0.3 true): down goes with across at once
+        let fast = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 0.514, y: 1.134), refit: (x: 0.30, y: nil)))
+        XCTAssertEqual(fast.y, 0.30, accuracy: 0.0001)
+        // gains that are alike keep their small difference (the calibration's): by the ratio
+        let alike = try XCTUnwrap(Pointer.padGainBoth(kept: (x: 1.105, y: 1.134), refit: (x: 0.862, y: nil)))
+        XCTAssertEqual(alike.y, 1.134 * 0.862 / 1.105, accuracy: 0.001)
+        // both re-fit in one hop: each its own, neither taken along
+        let two = Pointer.padGainTakenAfter(refit: (x: 0.9, y: 0.95), taken: (x: false, y: true))
+        XCTAssertTrue(!two.x && !two.y)
     }
 }
