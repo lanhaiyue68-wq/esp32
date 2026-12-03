@@ -1835,6 +1835,15 @@ extension AppModel {
         if opened == nil, await paneAllowPhotos() {  // 203: iOS asked for the photos first
             opened = await paneLook(p.side, after: now(), tries: 6, until: { XiaoLanGroups.photoAlbum($0.rows) })
         }
+        // 220 (219 on the iPad, 12-03 15:14: 照片 clicked, the album slow — 「照片: the window did not show what should
+        // follow」 7 s on, and its 「最近项目」 on the window a second later; the send failed with the album left open): the
+        // album looked for a while longer before it is given up
+        if opened == nil {
+            opened = await paneLook(p.side, after: now(), tries: 8, until: { XiaoLanGroups.photoAlbum($0.rows) })
+            if opened.map({ XiaoLanGroups.photoAlbum($0.rows) }) == true {
+                DebugLog.write("watch: \(app.rawValue): album: open after all, slow to come")
+            }
+        }
         guard let album = opened, XiaoLanGroups.photoAlbum(album.rows) else { return (false, "＋面板的「照片」没打开相册") }
         // 204 (Echo 203 11-29 12:50: WeCom's album shows the newest LAST, WeChat's first; WeCom's first cell — a photo of the
         // owner's — was chosen, and only 「发送 · 1」 unread kept it from being sent): the cell is the one whose look is
@@ -1867,9 +1876,20 @@ extension AppModel {
         // — on the photo, which opened whole; XiaoLanPanes.textLift): the ring aimed at as a line of text is, over its
         // middle; should the photo open all the same, its own 发送 (the owner's way), once it shows the photo just saved
         let ring = XiaoLanPanes.onText(XiaoLanMediaFind.cellRing(cells[pick]), in: album.rect)
-        guard let chosen = await groupStep(album, ring, "the saved photo's ring (cell \(pick))", wide: 0.015, tall: 0.008, until: {
-            XiaoLanGroups.photoSend($0.rows) != nil || XiaoLanGroups.photoPreviewSend($0.rows) != nil
-        }) else {
+        let picked: (PaneLook) -> Bool = { XiaoLanGroups.photoSend($0.rows) != nil || XiaoLanGroups.photoPreviewSend($0.rows) != nil }
+        var chosenLook = await groupStep(album, ring, "the saved photo's ring (cell \(pick))", wide: 0.015, tall: 0.008, until: picked)
+        // 220 (219 on the iPad, 12-03 15:15: the ring clicked, seen on it, and 「发送·1」 not read 6 s on — the send failed;
+        // the next order's same click took): looked at once more — chosen after all, it goes on; the album as it was, its
+        // ring clicked once more (never a second click on a ring that took: that would let the photo go again)
+        if chosenLook == nil, let fresh = await paneLooks(side: album.side).first(where: { $0.side == album.side }) {
+            if picked(fresh) {
+                chosenLook = fresh
+            } else if XiaoLanGroups.photoAlbum(fresh.rows) {
+                DebugLog.write("watch: \(app.rawValue): album: the ring's click did not take; clicked once more")
+                chosenLook = await groupStep(fresh, ring, "the saved photo's ring once more (cell \(pick))", wide: 0.015, tall: 0.008, until: picked)
+            }
+        }
+        guard let chosen = chosenLook else {
             await closeAlbum(album)
             return (false, "相册里没选上刚存的那张（没看到「发送·1」），没有发送")
         }
