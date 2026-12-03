@@ -149,6 +149,44 @@ extension HIDDevice {
 
     /// App units across the iPad (Pointer sets the calibrated span; these are the measured values before one).
     static var padSpan = (w: 1750, h: 2330)  // the customer's iPad 9 at 60 counts / 30 ms (11-25; 3900 x 5300 at 10 / 20 ms)
+    /// 222 (221 on the owner's iPad, 12-03: the gain a hop's arrival teaches — Pointer.padGain — has taken a change of
+    /// the iPad's 跟踪速度 since 221, 0.2 to 4, and only the hop went by it. A correction, a draw back, a drag and a swipe
+    /// went by the span alone: with the speed at its fastest three times too far — 19:19, the pointer seen 0.35 under
+    /// its target, 「correcting by -647, -2780 units」, and it flew to the screen's top. And the hop's own curve was drawn,
+    /// and kept clear of the edges, in units already multiplied: on a screen taken for smaller or bigger than it is):
+    /// the gain is kept here, and every `move` and `stroke` sent to an iPad goes by it — asked in the span's units, the
+    /// screen's own, its counts multiplied as they leave (padGained). A gain of 1: sent as asked, as every build before.
+    static let padGainKey = "padGainV1"
+    static var padGainKept: (x: Double, y: Double, w: Int, h: Int)? = {
+        guard let v = UserDefaults.standard.array(forKey: CommandChannel.padGainKey) as? [Double], v.count == 4 else { return nil }
+        return (v[0], v[1], Int(v[2]), Int(v[3]))
+    }()
+    /// The gain of the span in use (1 / 1 for another span: a new calibration starts over).
+    static var padGainNow: (x: Double, y: Double) {
+        // a calibration measures the pointer as it is: its moves go as asked
+        guard !padCalibrating, let g = padGainKept, g.w == padSpan.w, g.h == padSpan.h, g.x > 0, g.y > 0 else { return (1, 1) }
+        return (g.x, g.y)
+    }
+    /// A `move` or a `stroke` with its units multiplied by the gain. Each piece ends where all the pieces up to it,
+    /// multiplied, end — rounded as a whole, so nothing is lost piece by piece. Anything else, or a gain of 1: as it is.
+    static func padGained(_ command: String, _ g: (x: Double, y: Double)) -> String {
+        guard g.x != 1 || g.y != 1 else { return command }
+        let parts = command.split(separator: " ")
+        guard let verb = parts.first, verb == "move" || verb == "stroke", parts.count >= 3, parts.count % 2 == 1 else {
+            return command
+        }
+        let v = parts.dropFirst().compactMap { Int($0) }
+        guard v.count == parts.count - 1 else { return command }
+        var sum = (x: 0, y: 0), sent = (x: 0, y: 0)
+        var out: [String] = []
+        for i in stride(from: 0, to: v.count, by: 2) {
+            sum = (sum.x + v[i], sum.y + v[i + 1])
+            let now = (x: Int((Double(sum.x) * g.x).rounded()), y: Int((Double(sum.y) * g.y).rounded()))
+            if verb == "move" || now.x != sent.x || now.y != sent.y { out.append("\(now.x - sent.x) \(now.y - sent.y)") }
+            sent = now
+        }
+        return "\(verb) " + (out.isEmpty ? "0 0" : out.joined(separator: " "))
+    }
     /// How far past the left and top edges a home pushes: ~5.7% of the screen's height (300 units on the customer's iPad
     /// at its pointer speed of 11-25; 800 there tested harmless), so it stays as small a push if the speed changes.
     static func margin(_ span: (w: Int, h: Int)) -> Int { max(80, span.h * 57 / 1000) }
@@ -258,11 +296,12 @@ extension HIDDevice {
     static let padShortTable: [(want: Double, send: Double)] = [(0, 0), (1, 80), (36, 80), (52, 95), (60, 105), (78, 126),
         (118, 166), (142, 196), (166, 240), (202, 284), (268, 359), (347, 445), (455, 526), (564, 594), (657, 667)]
     static let padShortStep = 60, padShortPace = 30
-    static func padShort(_ command: String, step: Int? = nil, pace: Int? = nil) -> String? {
+    static func padShort(_ command: String, step: Int? = nil, pace: Int? = nil, gain: (x: Double, y: Double) = (1, 1)) -> String? {
         guard (step ?? padStep) == padShortStep, (pace ?? padPaceMs) == padShortPace else { return nil }
         let parts = command.split(separator: " ")
         guard parts.count == 3, parts[0] == "move", let dx = Int(parts[1]), let dy = Int(parts[2]) else { return nil }
-        guard let k = padShortRatio(hypot(Double(dx), Double(dy))) else { return nil }
+        // 222: the table is in counts as they leave (the length times the gain: padGained multiplies after)
+        guard let k = padShortRatio(hypot(Double(dx) * gain.x, Double(dy) * gain.y)) else { return nil }
         return "move \(Int((Double(dx) * k).rounded())) \(Int((Double(dy) * k).rounded()))"
     }
     /// What a short fast move of `len` app units is sent as, over `len` (nil: long enough to go as it is). 197 (N91): also
@@ -355,8 +394,9 @@ extension HIDDevice {
         if !padHeld, let push = Self.padPushParts(command, from: Self.padPos, span: Self.padSpan) {
             return try await padPush(command, push)
         }
-        let sent = Self.padCurved(command, from: Self.padPos, span: Self.padSpan, held: padHeld)
-            ?? (padHeld ? nil : Self.padAnywhere(command)) ?? (padHeld ? nil : Self.padShort(command)) ?? command
+        let g = Self.padGainNow  // 222: every move by the gain, a drag's and a swipe's too
+        let sent = Self.padGained(Self.padCurved(command, from: Self.padPos, span: Self.padSpan, held: padHeld, gain: g)
+            ?? (padHeld ? nil : Self.padAnywhere(command)) ?? (padHeld ? nil : Self.padShort(command, gain: g)) ?? command, g)
         do {
             let reply = try await sendWatched(sent)
             Self.padPos = Self.padTrack(command, from: Self.padPos, span: Self.padSpan)  // app units, as asked
@@ -377,14 +417,14 @@ extension HIDDevice {
             if push.fast.x != 0 || push.fast.y != 0 {
                 let fast = "move \(push.fast.x) \(push.fast.y)"
                 // 199 (user 11-28: every move a Bezier curve): from a place not known, a curve all the same
-                _ = try await sendWatched(Self.padCurved(fast, from: from, span: Self.padSpan, held: false)
-                                          ?? PadCurve.strokeAnywhere(by: push.fast, span: Self.padSpan) ?? fast)
+                _ = try await sendWatched(Self.padGained(Self.padCurved(fast, from: from, span: Self.padSpan, held: false, gain: Self.padGainNow)
+                                          ?? PadCurve.strokeAnywhere(by: push.fast, span: Self.padSpan) ?? fast, Self.padGainNow))  // 222
             }
             let r = Self.padSlowRatio
             let slow = (x: Int((Double(push.slow.x) * r).rounded()), y: Int((Double(push.slow.y) * r).rounded()))
             _ = try await sendWatched("step \(Self.padSlowStep)")
             // 199 (Echo 198 11-28: the search's ±141 and 1434 went as straight lines here): the slow part a curve too
-            _ = try await sendWatched(PadCurve.strokeAnywhere(by: slow, span: Self.padSpan) ?? "move \(slow.x) \(slow.y)")
+            _ = try await sendWatched(Self.padGained(PadCurve.strokeAnywhere(by: slow, span: Self.padSpan) ?? "move \(slow.x) \(slow.y)", Self.padGainNow))  // 222
             _ = try await sendWatched("step \(Self.padStep)")
         } catch {
             Self.padPos = nil
@@ -408,7 +448,7 @@ extension HIDDevice {
             // 197 (N91): a small curve too, its units scaled by the slow ratio (the pace it goes at)
             let curve = from.flatMap { PadCurve.stroke(from: $0, by: (dx, 0), span: Self.padSpan, scale: Self.padSlowRatio) }
                 ?? PadCurve.strokeAnywhere(by: (dx, 0), span: Self.padSpan, scale: Self.padSlowRatio)  // 199: a place not known too
-            _ = try await sendWatched(curve ?? "move \(Int((Double(dx) * Self.padSlowRatio).rounded())) 0")
+            _ = try await sendWatched(Self.padGained(curve ?? "move \(Int((Double(dx) * Self.padSlowRatio).rounded())) 0", Self.padGainNow))  // 222
             _ = try await sendWatched("step \(Self.padStep)")
         } catch {
             Self.padPos = nil
@@ -424,14 +464,16 @@ extension HIDDevice {
     /// 197 (N91; user 11-28: 「必須强制走！不要設立門檻！」): however short; a short one lengthened as padShort would
     /// (only at padShort's pace; at another pace it goes as asked).
     static func padCurved(_ command: String, from pos: (x: Int, y: Int)?, span: (w: Int, h: Int), held: Bool,
-                          step: Int? = nil, pace: Int? = nil,
+                          step: Int? = nil, pace: Int? = nil, gain: (x: Double, y: Double) = (1, 1),
                           random: (ClosedRange<Double>) -> Double = { Double.random(in: $0) }) -> String? {
         let parts = command.split(separator: " ")
         guard !held, let pos, parts.count == 3, parts[0] == "move", let dx = Int(parts[1]), let dy = Int(parts[2]) else {
             return nil
         }
         let atShortPace = (step ?? padStep) == padShortStep && (pace ?? padPaceMs) == padShortPace
-        let scale = atShortPace ? padShortRatio(hypot(Double(dx), Double(dy))) ?? 1 : 1
+        // 222: the curve is drawn on the screen as it is (the span's units); what makes a short move short is its
+        // counts as they leave — the length times the gain (padGained multiplies the curve's pieces after)
+        let scale = atShortPace ? padShortRatio(hypot(Double(dx) * gain.x, Double(dy) * gain.y)) ?? 1 : 1
         return PadCurve.stroke(from: pos, by: (dx, dy), span: span, scale: scale, random: random)
     }
 
@@ -510,7 +552,7 @@ extension HIDDevice {
         if let push = Self.padPushParts(steps[1], from: from, span: Self.padSpan) {
             _ = try await padPush(steps[1], push)
         } else {
-            _ = try await sendWatched(steps[1])
+            _ = try await sendWatched(Self.padGained(steps[1], Self.padGainNow))  // 222
         }
         Self.padPos = (0, 0)
         return ""

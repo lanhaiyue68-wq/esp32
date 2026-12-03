@@ -933,19 +933,26 @@ extension AppModel {
         // 221 (220 on the iPad, 12-03 17:42, the pointer 27 % off after its tracking speed changed: the drawer's close
         // clicked twice beside WeCom, and 备忘录 came up over the whole screen): both windows up first; the click past the
         // drawer only on the screen's right window; another app up after it — WeChat and WeCom brought back
-        guard await paneWindowCount() == 2, Double(look.rect.minX) > 0.3 || Double(look.rect.width) >= 0.47 else {
-            DebugLog.write("watch: WeCom's side drawer is open, but the two windows are not both up; not clicked beside it")
+        // 222: 221 asked for two windows here — WeCom watched alone (one window) never had its drawer closed, and one
+        // window after the click would have been taken for 「a window is gone」: the windows are counted before and after
+        let before = await paneWindowCount()
+        guard before >= 1, Double(look.rect.minX) > 0.3 || Double(look.rect.width) >= 0.47 else {
+            DebugLog.write("watch: WeCom's side drawer is open, but its window is not the screen's right one; not clicked beside it")
             return false
         }
         let r = look.rect
         // the window whole (half the screen, or what the gap leaves it): the strip inside its picture; cut at the drawer: past it
         let whole = Double(r.width) >= 0.47
         let x = whole ? Double(r.minX) + 0.955 * Double(r.width) : min(Double(r.maxX) + 0.03, 0.985)
-        let spot = CGPoint(x: x, y: Double(r.minY) + 0.45 * Double(r.height))  // 218: a window may begin under the screen's top
+        var spot = CGPoint(x: x, y: Double(r.minY) + 0.45 * Double(r.height))  // 218: a window may begin under the screen's top
+        // 222 (12-03: the owner keeps 辅助触控's button by the screen's right edge, its foot 0.04 over this spot): kept off it
+        if let frame = feed.frame, let px = WatchOCR.Pixels(frame) {
+            spot = XiaoLanPanes.drawerClose(spot, clearOf: XiaoLanRecall.assistiveTouchButton(px), in: r)
+        }
         DebugLog.write(String(format: "watch: WeCom's side drawer is open; closed by a click beside it at (%.3f, %.3f)", Double(spot.x), Double(spot.y)))
         let t = now()
         let clicked = await paneSeenTap(spot, half: (0.012, 0.03))
-        if clicked, await paneWindowCount(after: t) == 1 {  // 221
+        if clicked, before == 2, await paneWindowCount(after: t) == 1 {  // 221; 222: only when there were two
             await paneWindowGoneAfterBack()
             return false
         }

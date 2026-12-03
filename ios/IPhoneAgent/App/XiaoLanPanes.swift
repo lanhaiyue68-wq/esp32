@@ -903,6 +903,14 @@ import UIKit
     /// 213 (Echo 212 11-30 15:41): WeCom's side drawer over its list — the owner's name, 「我的名片」, the enterprises to
     /// switch between, 「高级功能」, 「创建/加入企业」, 「设置」 (read on the iPad: 「我的名片」 at 0.157, 「创建/加入企业」 by its
     /// foot): 「我的名片」 with either of the foot's two.
+    /// 222: the spot that closes WeCom's drawer (the strip of its list by the window's right edge) kept clear of
+    /// 辅助触控's button when that sits by it: under the button, or over it when the window ends too soon below.
+    static func drawerClose(_ spot: CGPoint, clearOf button: CGPoint?, in r: CGRect) -> CGPoint {
+        guard let b = button, abs(b.x - spot.x) < 0.09, abs(b.y - spot.y) < 0.09 else { return spot }
+        let under = b.y + 0.11, over = b.y - 0.11
+        return CGPoint(x: spot.x, y: under <= r.maxY - 0.12 ? under : max(over, r.minY + 0.12))
+    }
+
     static func weworkDrawer(_ rows: [[Piece]]) -> Bool {
         let t = rows.joined().map { $0.text.filter { !$0.isWhitespace } }
         guard t.contains(where: { $0.contains("我的名片") }) else { return false }

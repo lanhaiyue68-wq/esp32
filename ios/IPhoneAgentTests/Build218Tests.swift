@@ -959,4 +959,72 @@ import UIKit
         let said = try [0.17, 0.168, 0.172].map { try XCTUnwrap(Pointer.padGainFar(g, units: Int(0.05 * 7626 * g), span: 7626, moved: $0)) }
         XCTAssertEqual(try XCTUnwrap(Pointer.padGainRefit(said, kept: g)), g * 0.05 / 0.17, accuracy: 0.01)
     }
+
+    /// 222: every move sent to an iPad goes by the gain. 12-03 19:19 on 221, the speed at its fastest and only the hop
+    /// going by the gain: 「correcting by -647, -2780 units」 took the pointer from (0.662, 0.841) to the screen's top.
+    func testEveryMoveLeavesByTheGain() {
+        XCTAssertEqual(CommandChannel.padGained("move 400 -200", (x: 1, y: 1)), "move 400 -200", "a gain of 1: as asked")
+        XCTAssertEqual(CommandChannel.padGained("move -647 -2780", (x: 0.25, y: 0.25)), "move -162 -695")
+        XCTAssertEqual(CommandChannel.padGained("move 100 100", (x: 0.5, y: 2)), "move 50 200", "each axis by its own")
+        // a stroke's pieces end where all of them, multiplied, end: nothing lost piece by piece
+        let s = CommandChannel.padGained("stroke 3 3 3 3 3 3 3 3", (x: 0.25, y: 0.25))
+        let v = s.split(separator: " ").dropFirst().compactMap { Int($0) }
+        XCTAssertTrue(s.hasPrefix("stroke "))
+        XCTAssertEqual(stride(from: 0, to: v.count, by: 2).reduce(0) { $0 + v[$1] }, 3)
+        XCTAssertEqual(stride(from: 1, to: v.count, by: 2).reduce(0) { $0 + v[$1] }, 3)
+        XCTAssertEqual(CommandChannel.padGained("stroke 1 0", (x: 0.25, y: 0.25)), "stroke 0 0", "too small to leave: nothing moves")
+        for other in ["click", "press", "release", "step 60", "pace 30", "type abc", "key cmd+h", "scroll -3", "home"] {
+            XCTAssertEqual(CommandChannel.padGained(other, (x: 0.25, y: 0.25)), other)
+        }
+    }
+
+    /// 222: a short move is short by its counts as they leave — the length times the gain — and its curve is drawn on
+    /// the screen as it is (the span's units).
+    func testAShortMoveIsShortByTheCountsThatLeave() throws {
+        let g = (x: 0.25, y: 0.25)
+        let k = try XCTUnwrap(CommandChannel.padShortRatio(200))
+        // 800 units asked leave as 200 counts, a short move: lengthened as 200 counts are, not sent as the long 800
+        XCTAssertNil(CommandChannel.padShort("move 800 0", step: 60, pace: 30), "at a gain of 1 it is long: as it is")
+        let straight = CommandChannel.padGained(try XCTUnwrap(CommandChannel.padShort("move 800 0", step: 60, pace: 30, gain: g)), g)
+        XCTAssertEqual(Double(try XCTUnwrap(Int(straight.split(separator: " ")[1]))), 200 * k, accuracy: 1.5)
+        let mid: (ClosedRange<Double>) -> Double = { ($0.lowerBound + $0.upperBound) / 2 }
+        let curve = try XCTUnwrap(CommandChannel.padCurved("move 800 0", from: (2000, 3000), span: (5854, 7626), held: false,
+                                                           step: 60, pace: 30, gain: g, random: mid))
+        let c = curve.split(separator: " ").dropFirst().compactMap { Int($0) }
+        XCTAssertEqual(Double(stride(from: 0, to: c.count, by: 2).reduce(0) { $0 + c[$1] }), 800 * k, accuracy: 2,
+                       "the curve in the span's units, lengthened as 200 counts are")
+        let left = CommandChannel.padGained(curve, g).split(separator: " ").dropFirst().compactMap { Int($0) }
+        XCTAssertEqual(Double(stride(from: 0, to: left.count, by: 2).reduce(0) { $0 + left[$1] }), 200 * k, accuracy: 1.5,
+                       "what leaves the board: 200 counts' worth")
+        let plain = try XCTUnwrap(CommandChannel.padCurved("move 800 0", from: (2000, 3000), span: (5854, 7626), held: false,
+                                                           step: 60, pace: 30, random: mid))
+        let p = plain.split(separator: " ").dropFirst().compactMap { Int($0) }
+        XCTAssertEqual(stride(from: 0, to: p.count, by: 2).reduce(0) { $0 + p[$1] }, 800, "a gain of 1: as every build before")
+        XCTAssertEqual(CommandChannel.padGained(plain, (x: 1, y: 1)), plain)
+    }
+
+    /// 222: a correction asks at least one board count as it leaves (4 units make one; more units at a gain under 1).
+    func testACorrectionAsksAtLeastOneCountAsItLeaves() {
+        XCTAssertEqual(Pointer.leastUnits(1), 4)
+        XCTAssertEqual(Pointer.leastUnits(1.13), 4)
+        XCTAssertEqual(Pointer.leastUnits(0.25), 16)
+        XCTAssertEqual(Pointer.fineUnits(0.0005, perUnit: 1.0 / 5854, least: 16), 16)
+        XCTAssertEqual(Pointer.fineUnits(-0.0005, perUnit: 1.0 / 5854, least: 16), -16)
+        XCTAssertEqual(Pointer.fineUnits(0.02, perUnit: 1.0 / 5854, least: 16), 117)
+        XCTAssertEqual(Pointer.fineUnits(0.009, perUnit: 1.0 / 276), 4, "as before with no least given")
+    }
+
+    /// 222: the spot that closes WeCom's drawer keeps off 辅助触控's button (12-03: the owner keeps it at (0.951, 0.377),
+    /// its foot 0.04 over the spot).
+    func testTheDrawersCloseKeepsOffAssistiveTouch() {
+        let r = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        let spot = CGPoint(x: 0.9775, y: 0.45)
+        XCTAssertEqual(XiaoLanPanes.drawerClose(spot, clearOf: nil, in: r), spot)
+        XCTAssertEqual(XiaoLanPanes.drawerClose(spot, clearOf: CGPoint(x: 0.946, y: 0.236), in: r), spot, "the button well over it: as it is")
+        let moved = XiaoLanPanes.drawerClose(spot, clearOf: CGPoint(x: 0.951, y: 0.377), in: r)
+        XCTAssertEqual(moved.x, spot.x)
+        XCTAssertEqual(Double(moved.y), 0.487, accuracy: 0.001, "under the button")
+        let low = XiaoLanPanes.drawerClose(CGPoint(x: 0.9775, y: 0.85), clearOf: CGPoint(x: 0.951, y: 0.83), in: r)
+        XCTAssertEqual(Double(low.y), 0.72, accuracy: 0.001, "no room under it: over it")
+    }
 }

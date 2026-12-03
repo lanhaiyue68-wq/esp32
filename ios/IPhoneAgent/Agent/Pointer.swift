@@ -228,21 +228,17 @@ import Foundation
     // so a move goes from where the pointer was last seen (CommandChannel.padPos) straight to the target in the span's
     // units, times a gain per axis learned from where hops arrived. With PadCurve's bow made good, 10 such hops landed
     // within 8 px but two long ones (17 px): inside the target, clicked with no stop.
-    static let padGainKey = "padGainV1"
-    private var padGainKept: (x: Double, y: Double, w: Int, h: Int)?
+    static let padGainKey = "padGainV1"  // 222: kept by the board's channel (CommandChannel.padGainKept), which sends every move by it
     /// Where the last iPad move began (screen fraction) and the units it was sent: what its arrival teaches the gain.
     private var padHopFrom: (from: CGPoint, units: (Int, Int))?
 
     /// The gain per axis for this span (1 until hops were seen; a new calibration's span starts over).
     func padGain(for s: (w: Int, h: Int)) -> (x: Double, y: Double) {
-        if padGainKept == nil, let v = UserDefaults.standard.array(forKey: Self.padGainKey) as? [Double], v.count == 4 {
-            padGainKept = (v[0], v[1], Int(v[2]), Int(v[3]))
-        }
-        guard let g = padGainKept, g.w == s.w, g.h == s.h else { return (1, 1) }
+        guard let g = CommandChannel.padGainKept, g.w == s.w, g.h == s.h else { return (1, 1) }
         return (g.x, g.y)
     }
     private func keepPadGain(_ g: (x: Double, y: Double), _ s: (w: Int, h: Int)) {
-        padGainKept = (g.x, g.y, s.w, s.h)
+        CommandChannel.padGainKept = (g.x, g.y, s.w, s.h)
         UserDefaults.standard.set([g.x, g.y, Double(s.w), Double(s.h)], forKey: Self.padGainKey)
     }
 
@@ -363,8 +359,11 @@ import Foundation
         let s = CommandChannel.padSpan
         guard s.w > 0, s.h > 0 else { return nil }
         let g = padGain(for: s)
-        // 215: a long move a little longer (padLong)
-        return (Int(Self.padLong((x * Double(s.w) - Double(p.x)) * g.x).rounded()), Int(Self.padLong((y * Double(s.h) - Double(p.y)) * g.y).rounded()))
+        // 215: a long move a little longer (padLong, reckoned in the counts that leave).
+        // 222: asked in the span's units — the board's channel multiplies by the gain as the move leaves, as it does
+        // every other move's (CommandChannel.padGained); the counts that leave are the same as before
+        return (Int((Self.padLong((x * Double(s.w) - Double(p.x)) * g.x) / g.x).rounded()),
+                Int((Self.padLong((y * Double(s.h) - Double(p.y)) * g.y) / g.y).rounded()))
     }
 
     /// 219 (measured on the owner's iPad 12-03 — docs/test-2026-12-03-218.md: the board streams a move at its pace, 60
@@ -395,10 +394,13 @@ import Foundation
     private func padMove(_ x: Double, _ y: Double) async throws -> Bool {
         guard let units = padHop(to: x, y), let p = CommandChannel.padPos else { return false }
         let s = CommandChannel.padSpan
+        // 222: the counts that leave the board (what a hop's arrival teaches the gain by, and its pace)
+        let g = padGain(for: s)
+        let counts = (Int((Double(units.0) * g.x).rounded()), Int((Double(units.1) * g.y).rounded()))
         // 188 (B43): only a hop from where the pointer was just seen teaches the gain
         let reckoned = CommandChannel.padUnseenUnits
         if reckoned <= CommandChannel.padFreshUnits {
-            padHopFrom = (CGPoint(x: Double(p.x) / Double(s.w), y: Double(p.y) / Double(s.h)), units)
+            padHopFrom = (CGPoint(x: Double(p.x) / Double(s.w), y: Double(p.y) / Double(s.h)), counts)
         } else {
             padHopFrom = nil
             log("ipad gain: this hop starts where the pointer was reckoned, not seen (\(min(reckoned, 999_999)) units since); it teaches nothing")
@@ -406,7 +408,7 @@ import Foundation
         pos = nil  // unknown until the move succeeds
         let began = Date().timeIntervalSince1970
         try await device.send("move \(units.0) \(units.1)")
-        notePace(units: units, seconds: Date().timeIntervalSince1970 - began)  // 219
+        notePace(units: counts, seconds: Date().timeIntervalSince1970 - began)  // 219
         CommandChannel.padPos = (Int((x * Double(s.w)).rounded()), Int((y * Double(s.h)).rounded()))
         (pos, moves) = ((dx(x), dy(y)), moves + 1)
         return true
@@ -573,6 +575,11 @@ import Foundation
         let measured = requiresFeedback ? q : max(q, maps?.values.map(\.scatter).max() ?? 0)
         guard q.isFinite, measured <= Self.calibrationTolerance else { discardProbe(); return false }
         quality = measured
+        if provisional {  // 222: a calibration just measured the pointer as it is: the gain learned before it starts over
+            CommandChannel.padGainKept = nil
+            UserDefaults.standard.removeObject(forKey: Self.padGainKey)
+            (padGainSaid, padGainFarSaid) = (([], [], 0, 0), ([], []))
+        }
         provisional = false
         backup = nil
         stale = false
@@ -1511,6 +1518,11 @@ import Foundation
                 if refit.x != nil { padGainSaid.x = padGainFarSaid.x } else { padGainSaid.x = [] }
                 if refit.y != nil { padGainSaid.y = padGainFarSaid.y } else { padGainSaid.y = [] }
                 padGainFarSaid = ([], [])
+                // 222 (measured 12-03, docs/pointer-self-learning.md): well faster than when calibrated, iPadOS speeds a
+                // long move up far more than a short one, and no one gain fits both — first landings turn coarse
+                if both.x < 0.6 || both.y < 0.6 {
+                    log("ipad gain: the pointer is much faster than when it was calibrated; first landings will be coarse — 跟踪速度 back to the middle (设置 › 通用 › 触控板与鼠标), or calibrate again at this speed")
+                }
             }
             if learned != g {
                 keepPadGain(learned, s)
@@ -1546,8 +1558,10 @@ import Foundation
                 log(String(format: "arrive (%.3f, %.3f): seen at (%.3f, %.3f), still off after %ld corrections", x, y, seen.x, seen.y, corrections))
                 return .offTarget
             }
-            let ux = offX ? Self.fineUnits(ex, perUnit: fineX ?? 1 / Double(span.w)) : 0
-            let uy = offY ? Self.fineUnits(ey, perUnit: fineY ?? 1 / Double(span.h)) : 0
+            // 222: the least a correction asks is one count as it leaves the board — more units when the gain is under 1
+            let gained = CommandChannel.onPad() ? CommandChannel.padGainNow : (x: 1.0, y: 1.0)
+            let ux = offX ? Self.fineUnits(ex, perUnit: fineX ?? 1 / Double(span.w), least: Self.leastUnits(gained.x)) : 0
+            let uy = offY ? Self.fineUnits(ey, perUnit: fineY ?? 1 / Double(span.h), least: Self.leastUnits(gained.y)) : 0
             log(String(format: "arrive (%.3f, %.3f): seen at (%.3f, %.3f); correcting by %ld, %ld units", x, y, seen.x, seen.y, ux, uy))
             corrections += 1
             let moved = now()
@@ -1596,9 +1610,13 @@ import Foundation
     }
 
     /// Units for a correction of `error` (screen fraction): at least one board count (4 units), so it always sends one.
-    static func fineUnits(_ error: Double, perUnit: Double) -> Int {
+    static func fineUnits(_ error: Double, perUnit: Double, least: Int = Pointer.unitsPerCount) -> Int {
         let units = Int((error / max(perUnit, 1e-6)).rounded())
-        return abs(units) >= unitsPerCount ? units : (error < 0 ? -unitsPerCount : unitsPerCount)
+        return abs(units) >= least ? units : (error < 0 ? -least : least)
+    }
+    /// 222: the units that make one board count once multiplied by the gain (4 at a gain of 1 or more).
+    static func leastUnits(_ gain: Double) -> Int {
+        max(unitsPerCount, Int((Double(unitsPerCount) / max(gain, 0.05)).rounded(.up)))
     }
 
     /// Screen fraction per unit a short correction really moved, blended into the estimate (a move the board held
