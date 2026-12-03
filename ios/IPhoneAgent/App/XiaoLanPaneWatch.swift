@@ -1120,11 +1120,12 @@ extension AppModel {
         // 219 (218 on the iPad, 12-03 08:48–08:50: the owner's hand gone, the watch never went on — Echo's own wiggle of the
         // pointer, every 26 s, changed the picture, the 30 s begun again each time): a change within 2 s of an action of
         // Echo's own is Echo's, not a hand's; the picture taken as it is now, the time still kept
-        if !sig.isEmpty, !XiaoLanMediaFind.sameSignature(sig, state.handSig), now() - CommandChannel.lastActedAt < 2 {
+        if !sig.isEmpty, !XiaoLanMediaFind.nearlySameSignature(sig, state.handSig), now() - CommandChannel.lastActedAt < 2 {
             state.handSig = sig
             return now() - state.handStillSince >= Double(WatchSettings.handPause)
         }
-        if sig.isEmpty || !XiaoLanMediaFind.sameSignature(sig, state.handSig) {
+        // 221: a caret blinking, the status bar's mark: still enough (nearlySameSignature)
+        if sig.isEmpty || !XiaoLanMediaFind.nearlySameSignature(sig, state.handSig) {
             state.handSig = sig
             state.handStillSince = now()
             return false

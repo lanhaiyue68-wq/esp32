@@ -881,4 +881,17 @@ import UIKit
         XCTAssertEqual(busy, 1.46, accuracy: 0.04)
         XCTAssertNil(Pointer.paceRatio(units: (120, 60), seconds: 0.2, step: 60, paceMs: 30))
     }
+
+    /// 221: 12-03 18:39, four frames of WeChat's chat with its field chosen: one or two cells of 4,608 changed each time
+    /// (the caret at (3, 73) and (3, 74), the status bar's mark at (42, 1)) — still enough; a scroll is not.
+    func testACaretBlinkingIsStillEnough() {
+        var a = [UInt8](repeating: 200, count: 48 * 96)
+        var b = a
+        b[73 * 48 + 3] = 69; b[74 * 48 + 3] = 72; b[1 * 48 + 42] = 188
+        XCTAssertFalse(XiaoLanMediaFind.sameSignature(a, b))
+        XCTAssertTrue(XiaoLanMediaFind.nearlySameSignature(a, b))
+        for i in stride(from: 0, to: 48 * 40, by: 3) { a[i] = 90 }
+        XCTAssertFalse(XiaoLanMediaFind.nearlySameSignature(a, b), "a page moved")
+        XCTAssertFalse(XiaoLanMediaFind.nearlySameSignature([], b))
+    }
 }

@@ -1696,6 +1696,20 @@ enum XiaoLanMediaFind {
         return out
     }
 
+    /// 221 (220 on the iPad, 12-03 18:30–18:40: the owner left WeChat's chat with its field chosen and the watch never
+    /// went on after his hand — the caret blinking in the field, two cells of 4,608 changing every frame, the
+    /// recording mark in the status bar one more): still enough for a hand gone — at most `cells` cells moved by more
+    /// than 10. A finger scrolling or a page turning moves hundreds.
+    static func nearlySameSignature(_ a: [UInt8], _ b: [UInt8], cells: Int = 8) -> Bool {
+        guard a.count == b.count, !a.isEmpty else { return false }
+        var moved = 0
+        for (x, y) in zip(a, b) where abs(Int(x) - Int(y)) > 10 {
+            moved += 1
+            if moved > cells { return false }
+        }
+        return true
+    }
+
     /// Unchanged: the same size and no cell moved by more than 10 (a red mark coming moves a few by far more).
     static func sameSignature(_ a: [UInt8], _ b: [UInt8]) -> Bool {
         guard a.count == b.count, !a.isEmpty else { return false }
