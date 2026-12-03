@@ -1,5 +1,9 @@
 # 当前进度
 
+## 2026-12-03 19:45（韓國）**221 已編譯**（main 577b4ca）：IPA 在桌面 `XiaoLan-build221-unsigned.ipa`（sha256 959d1c63…，版本 221），220 的檔已刪
+- 內容見上一節（自主學習＋下午的五項修正）。CI 1,333／0（run 47082906792）。都沒在 iPad 上跑過。
+- 裝上後：跟蹤速度直接拉到最右，守候關著時用 `%TEMP%/t218/learn.sh 10` 點標題列，看 log 有沒有 `ipad gain re-fit`；再開守候跑連發、成對、長測；最後兩台協同（docs/collab-ipad-pilot-2026-12-03.md）。
+
 ## 2026-12-03 19:35（韓國）221 寫完、側分支 CI 全過（1,333／0，run 47082906792，ac8e9fc）；**沒編譯，等使用者說「編譯」**
 - 221 內容（全在本機 build123）：自主學習（連續三下同方向大偏差就重校增益，4d0d93a）；返回後少一個視窗先叫回（dd359d8）；輔助觸控後等 Dock；輸入框游標閃爍算靜止（67f3d8a）；共享斷了照推算位置點「共享整个屏幕」（reckonedTap）、關企微側欄前要兩個視窗都在、點完跳出別的 App 就叫回（ac8e9fc）。
 - 編譯步驟：Shared.xcconfig 版號 221、commit [tests]、git push build68 build123:main、tools/ci/ipa218_wait.sh <run>、IPA 放桌面、刪 220。
