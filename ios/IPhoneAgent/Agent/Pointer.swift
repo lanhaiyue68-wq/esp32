@@ -232,7 +232,13 @@ import Foundation
     /// Where the last iPad move began (screen fraction) and the units it was sent: what its arrival teaches the gain.
     private var padHopFrom: (from: CGPoint, units: (Int, Int))?
     /// 223: the same move as it was planned (PadPlan): its step and where it was reckoned to go, px.
-    private var padHopPlanned: (step: Int, predicted: (x: Double, y: Double))?
+    private var padHopPlanned: (step: Int, predicted: (x: Double, y: Double), ended: Double)?
+    /// 223 (215: the arrival's place was often read with the pointer still under way, and a gain taught by such reads
+    /// went 0.94–1.00 in a morning): a planned move teaches the table only from a frame captured this long after the
+    /// board said its last report went — the pointer at rest there. An earlier frame still serves the correction.
+    static let restAfterEnd = 0.05
+    /// When the frame the screen holds now was captured (when it was published, for a source that does not say).
+    static func capturedAt(_ s: ScreenSource) -> Double { s.capturedAt > 0 ? s.capturedAt : s.updated }
 
     /// The gain per axis for this span (1 until hops were seen; a new calibration's span starts over).
     func padGain(for s: (w: Int, h: Int)) -> (x: Double, y: Double) {
@@ -433,7 +439,7 @@ import Foundation
         try await device.send("move \(units.0) \(units.1)")
         if let p = CommandChannel.padPlanned, p.sends == CommandChannel.padSends {
             // 223: it went planned: what its arrival teaches is PadPlan's (its time is its reports', not its length's)
-            if padHopFrom == nil { padHopPlanned = nil } else { padHopPlanned = (p.step, p.predicted) }
+            if padHopFrom == nil { padHopPlanned = nil } else { padHopPlanned = (p.step, p.predicted, p.ended) }
         } else {
             padHopPlanned = nil
             notePace(units: counts, seconds: Date().timeIntervalSince1970 - began)  // 219
@@ -1521,15 +1527,18 @@ import Foundation
             log(String(format: "arrive (%.3f, %.3f): no frame after the move; clicking at the estimate", x, y))
             return .unseen
         }
+        let firstAt = Self.capturedAt(screen)  // 223: when the frame looked at was captured
         guard var seen = Self.sighting(before, first, near: target) else {
             log(String(format: "arrive (%.3f, %.3f): pointer not seen; clicking at the estimate", x, y))
             return .unseen
         }
         firstSeen = seen
         if let hop, let planned, CommandChannel.onPad() {
-            // 223: a planned move seen where it stopped (not against an edge, where it may have been held) teaches
-            // PadPlan's table — every move, with no computer by
-            if seen.x > 0.03, seen.x < 0.97, seen.y > 0.04, seen.y < 0.96 {
+            // 223: a planned move seen where it stopped (not against an edge, where it may have been held; in a frame
+            // captured after the move ended) teaches PadPlan's table — every move, with no computer by
+            if firstAt < planned.ended + Self.restAfterEnd {
+                log(String(format: "ipad plan: the frame looked at was captured %.0f ms before the move ended; it teaches nothing", (planned.ended - firstAt) * 1000))
+            } else if seen.x > 0.03, seen.x < 0.97, seen.y > 0.04, seen.y < 0.96 {
                 let h = PadPlan.width / CommandChannel.padAspect
                 let went = (x: (Double(seen.x) - Double(hop.from.x)) * PadPlan.width, y: (Double(seen.y) - Double(hop.from.y)) * h)
                 if let said = PadPlan.learn(step: planned.step, predicted: planned.predicted, observed: went) { log("ipad plan: " + said) }
@@ -1620,6 +1629,7 @@ import Foundation
             if let p = pos { pos = (p.0 + ux, p.1 + uy) }
             // Nothing on screen changed: the board held the counts back (it keeps a remainder); the same again sends them.
             guard let after = await stopped(since: moved, on: screen, wait: 0.6) else { continue }
+            let afterAt = Self.capturedAt(screen)  // 223
             guard let next = Self.sighting(before, after, near: target) else {
                 log(String(format: "arrive (%.3f, %.3f): pointer not seen after a correction; clicking at the estimate", x, y))
                 return .unseen
@@ -1642,7 +1652,7 @@ import Foundation
             }
             // 223: a correction that went planned teaches the table too (PadPlan takes only moves of 20 px or more)
             if CommandChannel.onPad(), let p = CommandChannel.padPlanned, p.sends == CommandChannel.padSends,
-               next.x > 0.03, next.x < 0.97, next.y > 0.04, next.y < 0.96 {
+               afterAt >= p.ended + Self.restAfterEnd, next.x > 0.03, next.x < 0.97, next.y > 0.04, next.y < 0.96 {
                 let went = (x: Double(next.x - seen.x) * PadPlan.width, y: Double(next.y - seen.y) * PadPlan.width / CommandChannel.padAspect)
                 if let said = PadPlan.learn(step: p.step, predicted: p.predicted, observed: went) { log("ipad plan: " + said) }
             }

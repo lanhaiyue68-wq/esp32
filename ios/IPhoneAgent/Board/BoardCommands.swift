@@ -187,7 +187,7 @@ extension HIDDevice {
     }
     /// The last planned move — its step, where it was reckoned to go (px), and the count of commands when it went — for
     /// what its arrival teaches (Pointer's look).
-    static var padPlanned: (step: Int, predicted: (x: Double, y: Double), sends: Int)?
+    static var padPlanned: (step: Int, predicted: (x: Double, y: Double), sends: Int, ended: Double)?
     /// After a move far off what was reckoned and until four have landed as reckoned (PadPlan.Learner.unsure), a move
     /// ending within this of a screen's edge is aimed short by `padShortBy`: the look that follows puts it right, and a
     /// table gone wrong (somebody drew the 跟踪速度) cannot throw the pointer into an edge or a corner.
@@ -466,7 +466,7 @@ extension HIDDevice {
                 let reply = try await sendWatched("stroke " + plan.pieces.map { "\($0.x) \($0.y)" }.joined(separator: " "))
                 Self.padPos = Self.padTrack(command, from: from, span: Self.padSpan)  // app units, as asked
                 Self.padReckoned(command)  // 188
-                Self.padPlanned = (plan.step, plan.predicted, Self.padSends)
+                Self.padPlanned = (plan.step, plan.predicted, Self.padSends, now())  // ended: the board said its last report went
                 return reply
             } catch {
                 Self.padPos = nil  // a command that failed may have moved part of the way

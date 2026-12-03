@@ -136,6 +136,8 @@ python tools/ipad/measure/222/meas.py <標記> "stroke 200 0" "stroke -200 0" "s
 - 差在 12% 內：連續三次都偏同一邊 → 整張表微調；同一個點累積三次 → 只調那個點。
 - 剛出現「遠」之後、連續四次落點正常之前算「沒把握」：這段期間目標離螢幕邊 0.12 以內的移動先只走 85%，靠後面那一下「看了再修」補上，避免表錯的時候衝到邊或角落。
 - 表存在 UserDefaults `padPlanTableV1`，重開 App 還在。
+- **只用「游標停下後」的畫面學**：學習用的那張畫面，拍攝時間要在板子回報「最後一包送完」之後 0.05 秒以上（`Pointer.restAfterEnd`，比 `VideoFeed.capturedAt`）；早於這個時間的畫面可能拍到游標還在走（215 版時記錄過這種情況會讓學習偏短），那次只拿來修正、不學，log 寫 `ipad plan: the frame looked at was captured … before the move ended; it teaches nothing`。
+- **待機小晃動不會再累積**：每次晃動都從「第一次晃動時的位置」出發、回到那裡（`keepAwake` 的 `padNudgeHome`），Echo 自己有動作或游標被移開超過 5% 才換新位置。
 - 真機驗證（電腦端同一套規則）：表故意給高 50% → 第 2 下校回、之後 2–3% 內；給低 20% → 第 2 下校回、之後 10 下有 9 下一次到位。
 
 **不重編就能關掉**：`python tools/ipad/lan_usb_ipad.py padplan off`（回到 222 的單一增益做法）；`padplan on` 打開；`padplan reset` 把表改回起點；不帶參數只看現在的表。
@@ -149,3 +151,5 @@ python tools/ipad/measure/222/meas.py <標記> "stroke 200 0" "stroke -200 0" "s
 4. 超過 700 像素的長移動（今晚空白區不夠大沒量到）。
 5. 待機時的小晃動會不會再把游標帶走。
 6. 中間速度的 iPad：起點表是拉滿的，照理頭幾下會走不夠、再學下來；沒實測過。
+7. iPad 很忙時（剛開大 App、背景播影片，219 量過移動會多走 1–3 成）會不會被當成「速度變了」去重校、之後又校回來：看 log 有沒有在短時間內連續出現 `the pointer's speed changed`。
+8. log 裡 `it teaches nothing`（畫面拍得太早）佔多少：太多表示學得慢，要調 `restAfterEnd`。
