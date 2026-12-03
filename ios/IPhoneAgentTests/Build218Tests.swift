@@ -825,4 +825,17 @@ import UIKit
         }
         XCTAssertEqual(Double(XiaoLanPanes.pullBack(from: CGPoint(x: 0.5, y: 0.5)).y), -0.15, accuracy: 0.0001)
     }
+
+    /// 219: 12-03 09:19 and 09:50, WeChat: the ＋ panel's drag made, its first page sprung back (the frames kept as the
+    /// sends failed). Told as the first page still, so the drag is made once more.
+    func testThePlusPanelSprungBackIsItsFirstPageStill() throws {
+        for name in ["echo219-wechat-panel-sprung-back", "echo219-wechat-panel-sprung-back-group"] {
+            let crop = try XCTUnwrap(XiaoLanPanes.crop(try fixture(name), CGRect(x: 0, y: 0, width: 0.477, height: 0.898)))
+            let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+            XCTAssertTrue(XiaoLanGroups.panelOnFirstPage(rows), "\(name): \(rows.joined().filter { $0.box.midY > 0.6 }.map(\.text))")
+        }
+        func p(_ t: String, _ x: Double, _ y: Double) -> CandidatePicker.Piece { CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y, width: 0.08, height: 0.02)) }
+        XCTAssertFalse(XiaoLanGroups.panelOnFirstPage([[p("文件", 0.1, 0.78), p("个人名片", 0.35, 0.78), p("语音输入", 0.6, 0.78)]]), "its second page")
+        XCTAssertFalse(XiaoLanGroups.panelOnFirstPage([[p("蓝海乐", 0.4, 0.05)], [p("你好", 0.2, 0.3)]]), "no panel")
+    }
 }

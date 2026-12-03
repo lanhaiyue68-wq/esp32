@@ -160,6 +160,11 @@ import UIKit
             && find(rows, ["我的iPad", "我的 iPad", "iCloud云盘", "iCloud 云盘", "位置"], exact: true) != nil)
     }
 
+    /// 219: the ＋ panel on its first page — 照片 or 拍摄 among its tiles, no 文件.
+    static func panelOnFirstPage(_ rows: [[Piece]]) -> Bool {
+        find(rows, ["文件"], exact: true, band: 0.5...0.97) == nil && find(rows, ["照片", "拍摄", "拍攝"], exact: true, band: 0.5...0.97) != nil
+    }
+
     static func filePicker(_ rows: [[Piece]]) -> Bool {
         guard let recent = find(rows, ["最近项目", "最近項目"], exact: true) else { return false }
         if find(rows, ["浏览", "瀏覽", "共享"], exact: true) != nil { return true }
@@ -1675,9 +1680,27 @@ extension AppModel {
             // 202 (Echo 201 11-28 21:03 and 21:15: the panel dragged sideways in one quick stroke never turned, and WeChat's
             // window came out narrower both times, the pointer left on 红包): no drag — its page dot clicked
             // 203: its dot clicked turned nothing (WeChat) and sits by the window's foot (WeCom): the panel's drag, seen
-            let turned = await paneTurnPanel(panel, next: true)
-            guard let t = turned.look else { return (false, turned.why) }
-            panel = t
+            // 219 (218 on the iPad, 12-03 09:19 and 09:50, WeChat, 2 of the soak's 12 file sends: the panel dragged as every
+            // other time — press 55 and 151 ms, the stroke 0.3 s, release — and its first page sprang back; 「the ＋ panel
+            // dragged to its next page」 was written all the same, 文件 not found on it, the send failed; the frames kept
+            // show 照片 拍摄 … 红包 礼物 转账 收藏 and the first dot lit): its first page still showing after the drag,
+            // the drag is made once more (another start and length, as each is); a press that took too long to go
+            // (Pointer.pressTooSlow) is waited out and counts as one
+            var turns = 0
+            while turns < 2 {
+                turns += 1
+                let turned = await paneTurnPanel(panel, next: true)
+                guard let t = turned.look else {
+                    if turns < 2, turned.why.contains("按住送得太慢") {
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                        continue
+                    }
+                    return (false, turned.why)
+                }
+                panel = t
+                if !XiaoLanGroups.panelOnFirstPage(panel.rows) { break }
+                if turns < 2 { DebugLog.write("watch: \(app.rawValue): \(order.chat): the ＋ panel's first page still shows after the drag (it sprang back); dragged once more") }
+            }
         }
         guard var fileItem = XiaoLanGroups.find(panel.rows, ["文件"], exact: true, band: 0.5...0.97) else { return (false, "＋面板里没找到「文件」") }
         // 217 (Echo 216, 12-02 15:12, WeCom: the panel's next page still sliding in when it was read — 文件 found 0.87

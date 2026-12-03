@@ -1743,7 +1743,7 @@ import Foundation
                     throw DeviceError(message: "no drag to make")
                 }
                 log(String(format: "panel drag from (%.3f, %.3f) by %ld units, a curve", x, y, by.x))
-                try await device.send("press")
+                try await pressToDrag()  // 219
                 do { try await device.send(stroke) } catch {
                     pos = nil
                     _ = try? await device.send("release")
@@ -1760,7 +1760,10 @@ import Foundation
             let units = max(1, Int((min(max(room, 0.02), most) * Double(span.w)).rounded()))
             let steps = Self.rowSwipeSteps(units).map { rightward ? (dx: -$0.dx, dy: $0.dy) : $0 }
             _ = try? await device.send("pace 12")
-            try await device.send("press")
+            do { try await pressToDrag() } catch {  // 219
+                _ = try? await device.send("pace 30")
+                throw error
+            }
             do { try await device.send("stroke " + steps.map { "\($0.dx) \($0.dy)" }.joined(separator: " ")) } catch {
                 _ = try? await device.send("release")
                 _ = try? await device.send("pace 30")
@@ -1846,6 +1849,17 @@ import Foundation
     /// 219: seconds a 「press」 may take to go before a drag (a button down half a second with no move is a long press).
     static let slowPress = 0.3
     static func pressTooSlow(_ seconds: Double) -> Bool { seconds > slowPress }
+    /// 219: the button down for a drag; a 「press」 that took too long to go is let up at once and the drag not made.
+    private func pressToDrag() async throws {
+        let pressed = Date().timeIntervalSince1970
+        try await device.send("press")
+        let took = Date().timeIntervalSince1970 - pressed
+        if Self.pressTooSlow(took) {
+            _ = try? await device.send("release")
+            log(String(format: "drag: 「press」 took %.2f s to go; let up at once, nothing dragged (no long press made)", took))
+            throw DeviceError(message: String(format: "按住送得太慢（%.2f 秒），已放开，没有拖", took))
+        }
+    }
 
     func drag(_ points: [CGPoint], hold: Bool = true) async throws { try await oneAtATime { try await dragNow(points, hold: hold) } }
     private func dragNow(_ points: [CGPoint], hold: Bool, quick: Bool = false) async throws {
@@ -1911,14 +1925,7 @@ import Foundation
         // a finger's neither, till the owner swiped it away from the screen's left edge. The wheel and the keys were
         // tried in its place and move nothing on this iPad — docs/test-2026-12-03-218.md): a 「press」 that took too
         // long to go is let up at once and nothing is dragged; the caller reads on from what it has.
-        let pressed = Date().timeIntervalSince1970
-        try await device.send("press")
-        let took = Date().timeIntervalSince1970 - pressed
-        if Self.pressTooSlow(took) {
-            _ = try? await device.send("release")
-            log(String(format: "drag: 「press」 took %.2f s to go; let up at once, nothing dragged (no long press made)", took))
-            throw DeviceError(message: String(format: "按住送得太慢（%.2f 秒），已放开，没有拖", took))
-        }
+        try await pressToDrag()
         do {
             if points.count > 2, strokeCommand != false, let start = pos {
                 var (x, y) = start
