@@ -164,8 +164,67 @@ extension HIDDevice {
     /// The gain of the span in use (1 / 1 for another span: a new calibration starts over).
     static var padGainNow: (x: Double, y: Double) {
         // a calibration measures the pointer as it is: its moves go as asked
-        guard !padCalibrating, let g = padGainKept, g.w == padSpan.w, g.h == padSpan.h, g.x > 0, g.y > 0 else { return (1, 1) }
+        guard !padCalibrating else { return (1, 1) }
+        if padPlanOn {  // 223: what PadPlan's table says a long move takes, counts a unit (for the moves it does not plan)
+            let g = PadPlan.gain(60, PadPlan.learner.table)
+            guard g > 0, padSpan.w > 0, padSpan.h > 0, padAspect > 0 else { return (1, 1) }
+            return (4 * PadPlan.width / (Double(padSpan.w) * g), 4 * PadPlan.width / padAspect / (Double(padSpan.h) * g))
+        }
+        guard let g = padGainKept, g.w == padSpan.w, g.h == padSpan.h, g.x > 0, g.y > 0 else { return (1, 1) }
         return (g.x, g.y)
+    }
+
+    // MARK: 223 planned moves (PadPlan)
+
+    /// The planned moves off (the test channel's /padplan): every move then goes as in 222, by the one gain.
+    static let padPlanOffKey = "padPlanOffV1"
+    static var padPlanOn: Bool { !UserDefaults.standard.bool(forKey: padPlanOffKey) }
+    /// The screen's width over its height (Pointer sets it with a calibration's): a move's px down the screen.
+    static var padAspect = 0.75
+    /// A move of app units as px of the 960 px wide screen PadPlan's gain is in.
+    static func padPx(_ d: (x: Int, y: Int)) -> (x: Double, y: Double) {
+        (Double(d.x) / Double(max(1, padSpan.w)) * PadPlan.width, Double(d.y) / Double(max(1, padSpan.h)) * PadPlan.width / padAspect)
+    }
+    /// The last planned move — its step, where it was reckoned to go (px), and the count of commands when it went — for
+    /// what its arrival teaches (Pointer's look).
+    static var padPlanned: (step: Int, predicted: (x: Double, y: Double), sends: Int)?
+    /// After a move far off what was reckoned and until four have landed as reckoned (PadPlan.Learner.unsure), a move
+    /// ending within this of a screen's edge is aimed short by `padShortBy`: the look that follows puts it right, and a
+    /// table gone wrong (somebody drew the 跟踪速度) cannot throw the pointer into an edge or a corner.
+    static let padEdgeBand = 0.12, padShortBy = 0.85
+    /// A `move` (app units) from `pos` as a planned stroke; nil: not a move, or no curve fits (it goes the old way).
+    static func padPlan(_ command: String, from pos: (x: Int, y: Int),
+                        random: (ClosedRange<Double>) -> Double = { Double.random(in: $0) }) -> PadPlan.Plan? {
+        let parts = command.split(separator: " ")
+        guard parts.count == 3, parts[0] == "move", let dx = Int(parts[1]), let dy = Int(parts[2]), dx != 0 || dy != 0 else { return nil }
+        var D = padPx((dx, dy))
+        let start = padPx(pos), w = PadPlan.width, h = PadPlan.width / padAspect
+        let end = (x: (start.x + D.x) / w, y: (start.y + D.y) / h)
+        if PadPlan.learner.unsure, (D.x * D.x + D.y * D.y).squareRoot() > 60,
+           end.x < padEdgeBand || end.x > 1 - padEdgeBand || end.y < padEdgeBand || end.y > 1 - padEdgeBand {
+            D = (D.x * padShortBy, D.y * padShortBy)
+        }
+        // the curve stays on the screen (and out of the status bar and the Home bar), or where the pointer already is
+        let lo = (x: min(2, start.x), y: min(padTaskSafe.top * h, start.y))
+        let hi = (x: max(w - 2, start.x), y: max(padTaskSafe.bottom * h, start.y))
+        return PadPlan.plan(D, table: PadPlan.learner.table, random: random, inside: { p in
+            let x = start.x + p.x, y = start.y + p.y
+            return x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y
+        })
+    }
+    /// A held `stroke` (a drag, a swipe) made as long as the table says it takes to go as far as asked; nil: not one.
+    static func padHeldStroke(_ command: String) -> String? {
+        let parts = command.split(separator: " ")
+        guard parts.count >= 3, parts.count % 2 == 1, parts[0] == "stroke" else { return nil }
+        let v = parts.dropFirst().compactMap { Int($0) }
+        guard v.count == parts.count - 1 else { return nil }
+        let pieces = stride(from: 0, to: v.count, by: 2).map { PadPlan.Piece(x: v[$0], y: v[$0 + 1]) }
+        let sum = pieces.reduce((x: 0, y: 0)) { ($0.x + $1.x, $0.y + $1.y) }
+        let px = padPx(sum)
+        guard let out = PadPlan.held(pieces, want: (px.x * px.x + px.y * px.y).squareRoot(), table: PadPlan.learner.table, step: padStep) else {
+            return nil
+        }
+        return "stroke " + out.map { "\($0.x) \($0.y)" }.joined(separator: " ")
     }
     /// A `move` or a `stroke` with its units multiplied by the gain. Each piece ends where all the pieces up to it,
     /// multiplied, end — rounded as a whole, so nothing is lost piece by piece. Anything else, or a gain of 1: as it is.
@@ -386,6 +445,10 @@ extension HIDDevice {
         if command != "ping" { Self.padSends &+= 1 }  // 202
         if command == "home" { return try await padHomeNow() }
         await padPace()
+        if command.hasPrefix("raw ") {  // 223: a measuring stroke from the test channel, sent as it is
+            Self.padPos = nil
+            return try await sendWatched(String(command.dropFirst(4)))
+        }
         var command = command
         if !padHeld, let clear = Self.padKeptClear(command, from: Self.padPos, span: Self.padSpan, calibrating: Self.padCalibrating) {
             DebugLog.write("ipad: \(command) would end at the screen's edge; \(clear) instead (kept clear)")
@@ -393,6 +456,35 @@ extension HIDDevice {
         }
         if !padHeld, let push = Self.padPushParts(command, from: Self.padPos, span: Self.padSpan) {
             return try await padPush(command, push)
+        }
+        let moves = command.hasPrefix("move ") || command.hasPrefix("stroke ")
+        if moves { Self.padPlanned = nil }
+        // 223: a move planned (PadPlan) — its own step named, then one curve made to land where it is aimed
+        if !padHeld, !Self.padCalibrating, Self.padPlanOn, let from = Self.padPos, let plan = Self.padPlan(command, from: from) {
+            do {
+                if padStepNow != plan.step { _ = try await sendWatched("step \(plan.step)") }
+                let reply = try await sendWatched("stroke " + plan.pieces.map { "\($0.x) \($0.y)" }.joined(separator: " "))
+                Self.padPos = Self.padTrack(command, from: from, span: Self.padSpan)  // app units, as asked
+                Self.padReckoned(command)  // 188
+                Self.padPlanned = (plan.step, plan.predicted, Self.padSends)
+                return reply
+            } catch {
+                Self.padPos = nil  // a command that failed may have moved part of the way
+                throw error
+            }
+        }
+        if moves { await padStepBack() }  // 223: any other move goes at the board's own step
+        // 223: a drag's or a swipe's stroke as long as the table says it takes (its shape the caller's)
+        if padHeld, !Self.padCalibrating, Self.padPlanOn, let held = Self.padHeldStroke(command) {
+            do {
+                let reply = try await sendWatched(held)
+                Self.padPos = Self.padTrack(command, from: Self.padPos, span: Self.padSpan)
+                Self.padReckoned(command)
+                return reply
+            } catch {
+                Self.padPos = nil
+                throw error
+            }
         }
         let g = Self.padGainNow  // 222: every move by the gain, a drag's and a swipe's too
         let sent = Self.padGained(Self.padCurved(command, from: Self.padPos, span: Self.padSpan, held: padHeld, gain: g)
@@ -413,6 +505,7 @@ extension HIDDevice {
     /// units scaled so it goes as far as asked; then back to the fast pace.
     private func padPush(_ command: String, _ push: (fast: (x: Int, y: Int), slow: (x: Int, y: Int))) async throws -> String {
         let from = Self.padPos
+        await padStepBack()  // 223
         do {
             if push.fast.x != 0 || push.fast.y != 0 {
                 let fast = "move \(push.fast.x) \(push.fast.y)"
@@ -499,8 +592,12 @@ extension HIDDevice {
 
     private func sendWatched(_ command: String) async throws -> String {
         if command != "ping" { Self.lastActedAt = Date().timeIntervalSince1970 }  // 218
+        let stepped = command.hasPrefix("step ")
+        if stepped { padStepNow = nil }  // 223: not known till the board answers
         do {
-            return try await send(command, timeout: nil)
+            let reply = try await send(command, timeout: nil)
+            if stepped { padStepNow = Int(command.dropFirst(5)) }
+            return reply
         } catch let e as BoardTimeout {
             if command != "ping", !command.hasPrefix("stream"), let onTimeout { await onTimeout(command) }
             throw e
@@ -510,12 +607,18 @@ extension HIDDevice {
     /// 171: the board starts at 40 counts a report (v35): set the one iPad pace (padStep) once per link, before anything
     /// moves. Every push past an edge of 11-25 was tested at 10. Older boards answer "unknown command": asked once a link.
     private var pacedLink = -1, pacedStep = 0, pacedMs = 0
+    /// 223: the step the board is at (nil: not known). A planned move names its own; anything else has it put back.
+    private var padStepNow: Int?
+    private func padStepBack() async {
+        if padStepNow != Self.padStep { _ = try? await sendWatched("step \(Self.padStep)") }
+    }
     private var padHeld = false
     func padPace() async {
         let step = Self.padStep, ms = Self.padPaceMs
         guard pacedLink != links || pacedStep != step || pacedMs != ms else { return }
         (pacedLink, pacedStep, pacedMs) = (links, step, ms)
         _ = try? await send("step \(step)", timeout: nil)
+        padStepNow = step  // 223
         // 174: v37 boards' report interval; Bluetooth before Wi-Fi on the board's radio (11-25: at 40 counts a move went
         // ~3.5% too far one time in 7, one in 26 with `coex bt`: a missed connection event carried two reports).
         _ = try? await send("pace \(ms)", timeout: nil)

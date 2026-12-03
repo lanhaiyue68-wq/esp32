@@ -81,6 +81,13 @@ extension AppModel {
             return .json(["padStep": .num(Double(CommandChannel.padStep)), "pace": .num(Double(CommandChannel.padPaceMs)),
                           "slowRatio": .num(CommandChannel.padSlowRatio)])
 
+        case ("POST", "/padplan"):
+            // 223: the planned moves (PadPlan) off or on, or their table back to where learning starts, without a new build
+            if body["on"] != nil { UserDefaults.standard.set(number("on") == 0, forKey: CommandChannel.padPlanOffKey) }
+            if number("reset") > 0 { PadPlan.reset() }
+            return .json(["on": .bool(CommandChannel.padPlanOn), "unsure": .bool(PadPlan.learner.unsure),
+                          "table": .arr(PadPlan.learner.table.map { JValue.num($0) })])
+
         case ("POST", "/calibrate"):
             // 171: the Calibrate button, from the computer (it moves the iPad's pointer: only with the user there).
             calibrator.calibrate(why: "test channel")

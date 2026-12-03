@@ -1,0 +1,415 @@
+import Foundation
+
+/// 223 (user 12-03, the iPad's 跟踪速度 at its fastest: 「先維持拉滿」, 「這個自己學也要寫進去…以后電腦不在了，自己跑的時候也能夠
+/// 邊跑邊學…哪怕以后真的有人拖動那個速度，我們也能盡最快的速度把它學會」): an iPad move planned to land where it is aimed
+/// at any tracking speed, and what it learns from where each move really went.
+///
+/// Measured on the owner's iPad 9 that night (221, raw strokes from the computer, each looked at before and after —
+/// docs/pointer-self-learning.md, tools/ipad/measure/222): the same stroke goes the same way every time, to the pixel.
+/// - The board (hid_bridge.ino v38–v41, `round on`) sends a stroke as reports `step` counts long, `step` the lesser of
+///   the one set and a quarter of the stroke's length, and what is left over as a last, shorter report.
+/// - iPadOS moves the pointer, for each report, by its counts times a gain that grows with the report's size: at the
+///   fastest speed 0.46 px a count at 8 counts a report, 1.41 at 32, 2.85 at 62 (of a 960 px wide picture of the
+///   screen), nearly alike every way. The first report goes as if `kick` counts longer; the short last one barely counts.
+/// So with the step left to the board (a quarter of the length) a move goes as the square of its length — no one gain
+/// fits (221's first landings were 20–35 % off) — and where it can stop jumps 12–23 px with every count more a report.
+///
+/// Here the app names the step: `step c`, then one curve whose chord is the distance over the gain at c (less the
+/// kick) and whose bow is made just so deep that its arc is a whole number of reports of c — no short last report.
+/// The stroke is chopped here as the board will chop it, where it lands is reckoned report by report, and its end is
+/// moved till that is the target. From the computer, on the iPad: of 57 moves the fit had not seen, 50–700 px, 52
+/// first landed within 7.7 px (0.008 of the screen), 4.5 px the middle one; of 29 of 9–110 px, all; 5–8 reports
+/// (0.15–0.24 s) a move. Still one Bezier curve in one go, its bow, side and bulge random.
+enum PadPlan {
+    struct Piece: Equatable { var x: Int; var y: Int }
+    struct Report: Equatable {
+        var x: Int, y: Int
+        var length: Double { (Double(x) * Double(x) + Double(y) * Double(y)).squareRoot() }
+    }
+    /// What the board sends for a stroke: its reports in counts, the step it used, how many of them were whole.
+    struct Chop: Equatable { var reports: [Report]; var step: Int; var full: Int }
+
+    // MARK: The board's chopping
+
+    /// A stroke's pieces (app units, four to a count) chopped as hid_bridge.ino chops them with `round on`: the step is
+    /// the lesser of `limit` and a quarter of the stroke's length (its pieces' longer sides, in counts), 2 at the least;
+    /// the counts pile up piece by piece and leave as reports `step` long along what is piled up; the rest goes last.
+    static func chop(_ pieces: [Piece], step limit: Int) -> Chop {
+        let length = pieces.reduce(0) { $0 + max(abs($1.x), abs($1.y)) } / 4
+        let step = max(2, min(limit, length / 4))
+        var rx = 0, ry = 0, bx = 0, by = 0, full = 0
+        var out: [Report] = []
+        for p in pieces {
+            let tx = p.x + bx, ty = p.y + by
+            let cx = tx / 4, cy = ty / 4  // toward zero, as the board's C
+            (bx, by) = (tx - cx * 4, ty - cy * 4)
+            rx += cx
+            ry += cy
+            while rx * rx + ry * ry >= step * step {
+                let len = (Double(rx) * Double(rx) + Double(ry) * Double(ry)).squareRoot()
+                var sx = rx, sy = ry
+                if len > Double(step) {
+                    sx = Int((Double(rx) * Double(step) / len).rounded())
+                    sy = Int((Double(ry) * Double(step) / len).rounded())
+                }
+                if sx == 0 && sy == 0 { break }
+                out.append(Report(x: sx, y: sy))
+                full += 1
+                rx -= sx
+                ry -= sy
+            }
+        }
+        if rx != 0 || ry != 0 { out.append(Report(x: rx, y: ry)) }
+        return Chop(reports: out, step: step, full: full)
+    }
+
+    // MARK: The iPad's gain
+
+    /// Counts a report at which the gain is kept (between them it runs straight; under the first, straight to nothing).
+    static let knots: [Double] = [8, 16, 24, 32, 40, 48, 56, 62]
+    /// Px a count (of a 960 px wide screen) at the knots, fitted to 108 moves on the owner's iPad 9, 12-03, its 跟踪速度
+    /// at its fastest: where learning starts from.
+    static let fastest: [Double] = [0.4644, 0.7469, 1.0979, 1.4121, 1.7611, 2.1089, 2.5190, 2.8516]
+    /// The first report of a move goes as if this many counts longer.
+    static let kick = 21.65
+    /// Off the axes a report goes this much differently at 45° (measured: 1 % further).
+    static let skew = -0.010
+    /// Px a count of the short last report (measured: 10 to 35 counts after reports of 60 went 6–8 px).
+    static let tailGain = 0.3
+    /// The picture's width the gain is in.
+    static let width = 960.0
+
+    static func gain(_ c: Double, _ t: [Double]) -> Double {
+        guard t.count == knots.count, c > 0 else { return 0 }
+        if c <= knots[0] { return t[0] * c / knots[0] }
+        for i in 1..<knots.count where c <= knots[i] {
+            return t[i - 1] + (t[i] - t[i - 1]) * (c - knots[i - 1]) / (knots[i] - knots[i - 1])
+        }
+        return t[t.count - 1]
+    }
+
+    /// Where the pointer is after each report of a chopped stroke (px from where it began), by the gain.
+    static func path(_ c: Chop, _ t: [Double]) -> [(x: Double, y: Double)] {
+        var x = 0.0, y = 0.0
+        var out: [(x: Double, y: Double)] = []
+        for (i, r) in c.reports.enumerated() {
+            let len = r.length
+            guard len > 0 else { continue }
+            var g = tailGain
+            if i < c.full {
+                let s = sin(2 * atan2(abs(Double(r.y)), abs(Double(r.x))))
+                g = gain(len, t) * (1 - skew * s * s)
+            }
+            let k = i == 0 ? 1 + kick / len : 1
+            x += Double(r.x) * g * k
+            y += Double(r.y) * g * k
+            out.append((x, y))
+        }
+        return out
+    }
+    /// Where a chopped stroke lands (px from where it began).
+    static func predict(_ c: Chop, _ t: [Double]) -> (x: Double, y: Double) { path(c, t).last ?? (0, 0) }
+
+    // MARK: The curve
+
+    /// A cubic Bezier from nothing to `C` (app units) in `n` pieces, its two control points `a` and 1 − `a` along it
+    /// and `bow` of its length off it to `side` (1 or −1).
+    static func bezier(to C: (x: Double, y: Double), bow: Double, side: Double, a: Double, count n: Int) -> [Piece] {
+        let len = (C.x * C.x + C.y * C.y).squareRoot()
+        guard len > 0, n > 0 else { return [] }
+        let ux = C.x / len, uy = C.y / len, z = 1 - a
+        let off = (x: -uy * side * bow * len, y: ux * side * bow * len)
+        let c1 = (x: C.x * a + off.x, y: C.y * a + off.y), c2 = (x: C.x * z + off.x, y: C.y * z + off.y)
+        var out: [Piece] = []
+        var last = (x: 0, y: 0)
+        for i in 1...n {
+            let t = Double(i) / Double(n), u = 1 - t
+            var q = (x: Int((3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * C.x).rounded()),
+                     y: Int((3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * C.y).rounded()))
+            if i == n { q = (Int(C.x.rounded()), Int(C.y.rounded())) }
+            if q.x != last.x || q.y != last.y { out.append(Piece(x: q.x - last.x, y: q.y - last.y)) }
+            last = q
+        }
+        return out
+    }
+    /// How many pieces a curve to `C` goes in (the board takes 40 a stroke).
+    static func pieceCount(_ C: (x: Double, y: Double)) -> Int {
+        min(30, max(8, Int((C.x * C.x + C.y * C.y).squareRoot() / 80)))
+    }
+
+    /// The bow at which the curve to `C` is just `n` whole reports of `c` counts (its arc n × c): nil when no bow
+    /// between 2 % and 30 % makes it so, or the board would not take that step for it.
+    static func fitBow(_ C: (x: Double, y: Double), side: Double, a: Double, step c: Int, reports n: Int)
+        -> (bow: Double, pieces: [Piece], chop: Chop)? {
+        let count = pieceCount(C)
+        func made(_ b: Double) -> (full: Int, pieces: [Piece], chop: Chop) {
+            let p = bezier(to: C, bow: b, side: side, a: a, count: count)
+            let ch = chop(p, step: c)
+            return (ch.step == c ? ch.full : -1, p, ch)
+        }
+        var lo = 0.02, hi = 0.30
+        if made(lo).full >= n || made(hi).full < n { return nil }
+        for _ in 0..<24 {
+            let mid = (lo + hi) / 2
+            if made(mid).full >= n { hi = mid } else { lo = mid }
+        }
+        let m = made(hi)
+        return m.full == n ? (hi, m.pieces, m.chop) : nil
+    }
+
+    struct Plan {
+        var step: Int
+        var pieces: [Piece]
+        var reports: Int
+        var predicted: (x: Double, y: Double)
+        var bow: Double
+    }
+
+    /// A move of `D` px (of the 960 px wide screen) as a step and a curve. `inside`: whether a place on its way (px from
+    /// its start) is on the screen — a curve that leaves it is not taken. nil: none found (under ~4 px, or no curve
+    /// fits): the move goes the old way.
+    static func plan(_ D: (x: Double, y: Double), table t: [Double],
+                     random: (ClosedRange<Double>) -> Double = { Double.random(in: $0) },
+                     inside: (((x: Double, y: Double)) -> Bool)? = nil) -> Plan? {
+        let dist = (D.x * D.x + D.y * D.y).squareRoot()
+        guard dist >= 3, t.count == knots.count else { return nil }
+        func onScreen(_ c: Chop) -> Bool {
+            guard let inside else { return true }
+            return path(c, t).allSatisfy(inside)
+        }
+        func off(_ p: (x: Double, y: Double)) -> Double { ((p.x - D.x) * (p.x - D.x) + (p.y - D.y) * (p.y - D.y)).squareRoot() }
+        var found: [(n: Int, err: Double, plan: Plan)] = []
+        if dist < 30 {
+            // a small correction: small reports, a little bow, its arc not fitted (a count there is a fraction of a px)
+            for c in [6, 5, 4, 3, 2] {
+                let g = gain(Double(c), t)
+                guard g > 0 else { continue }
+                let chord = dist / g - kick
+                guard chord >= 4.2 * Double(c), chord <= 13 * Double(c) else { continue }
+                for _ in 0..<6 {
+                    let bow = random(0.10...0.22), side: Double = random(0...1) < 0.5 ? -1 : 1, a = random(0.25...0.38)
+                    var C = (x: D.x / dist * chord * 4, y: D.y / dist * chord * 4)
+                    var ok = true
+                    for _ in 0..<5 {
+                        let ch = chop(bezier(to: C, bow: bow, side: side, a: a, count: 8), step: c)
+                        guard ch.step == c else { ok = false; break }
+                        let px = predict(ch, t)
+                        C = (C.x + (D.x - px.x) / g * 4, C.y + (D.y - px.y) / g * 4)
+                    }
+                    guard ok else { continue }
+                    let pieces = bezier(to: C, bow: bow, side: side, a: a, count: 8)
+                    let ch = chop(pieces, step: c)
+                    guard ch.step == c, onScreen(ch) else { continue }
+                    let px = predict(ch, t)
+                    if off(px) <= 2.5 {
+                        found.append((ch.full, off(px), Plan(step: c, pieces: pieces, reports: ch.reports.count, predicted: px, bow: bow * side)))
+                    }
+                }
+                if !found.isEmpty { break }
+            }
+        } else {
+            let most = dist >= 110 ? 8 : 12  // a short move may take a few more, smaller reports
+            for c in stride(from: 60, through: 3, by: -1) {
+                let g = gain(Double(c), t)
+                guard g > 0 else { continue }
+                let chord = dist / g - kick  // counts
+                guard chord >= 3.5 * Double(c) else { continue }
+                var n = max(5, Int((chord / Double(c)).rounded(.up)))
+                while n <= most, Double(n * c) <= chord * 1.2 {
+                    let first: Double = random(0...1) < 0.5 ? -1 : 1
+                    for side in [first, -first, first, -first] {  // either side, two bulges each: the first that fits
+                        let a = random(0.25...0.38)
+                        var C = (x: D.x / dist * chord * 4, y: D.y / dist * chord * 4)
+                        var fits = true
+                        for _ in 0..<4 {  // the end moved till the reckoning lands on the target
+                            guard let f = fitBow(C, side: side, a: a, step: c, reports: n) else { fits = false; break }
+                            let px = predict(f.chop, t)
+                            C = (C.x + (D.x - px.x) / g * 4, C.y + (D.y - px.y) / g * 4)
+                        }
+                        guard fits, let f = fitBow(C, side: side, a: a, step: c, reports: n), onScreen(f.chop) else { continue }
+                        let tail = f.chop.reports.count > n ? f.chop.reports[f.chop.reports.count - 1].length : 0
+                        let px = predict(f.chop, t)
+                        if tail <= 2, off(px) <= 3.5 {
+                            found.append((n, off(px), Plan(step: c, pieces: f.pieces, reports: f.chop.reports.count, predicted: px, bow: f.bow * side)))
+                            break
+                        }
+                    }
+                    n += 1
+                }
+                if found.count >= 6 { break }
+            }
+        }
+        guard !found.isEmpty else { return nil }
+        found.sort { ($0.n, $0.err) < ($1.n, $1.err) }
+        // one of the three quickest: which curve it is stays random
+        let pick = min(found.count - 1, Int(random(0...1) * Double(min(3, found.count))))
+        return found[pick].plan
+    }
+
+    /// A held stroke (a drag, a swipe: its shape is the caller's) made as long as it takes to go `want` px along its own
+    /// way, the board chopping it at `limit`: its pieces multiplied by one factor. nil: nothing to send.
+    static func held(_ pieces: [Piece], want: Double, table t: [Double], step limit: Int) -> [Piece]? {
+        let sum = pieces.reduce((x: 0, y: 0)) { ($0.x + $1.x, $0.y + $1.y) }
+        let len = (Double(sum.x) * Double(sum.x) + Double(sum.y) * Double(sum.y)).squareRoot()
+        guard len > 0, want > 0, t.count == knots.count else { return nil }
+        let u = (x: Double(sum.x) / len, y: Double(sum.y) / len)
+        func scaled(_ k: Double) -> [Piece] {
+            var at = (x: 0, y: 0), sent = (x: 0, y: 0)
+            var out: [Piece] = []
+            for p in pieces {
+                at = (at.x + p.x, at.y + p.y)
+                let now = (x: Int((Double(at.x) * k).rounded()), y: Int((Double(at.y) * k).rounded()))
+                if now.x != sent.x || now.y != sent.y { out.append(Piece(x: now.x - sent.x, y: now.y - sent.y)) }
+                sent = now
+            }
+            return out
+        }
+        func went(_ k: Double) -> Double {
+            let p = predict(chop(scaled(k), step: limit), t)
+            return p.x * u.x + p.y * u.y
+        }
+        var lo = 0.01, hi = 16.0
+        guard went(hi) >= want else { return scaled(hi) }
+        for _ in 0..<40 {
+            let mid = (lo + hi) / 2
+            if went(mid) >= want { hi = mid } else { lo = mid }
+        }
+        // where it can stop goes in jumps (a count more a report): the nearer of the two sides of the jump
+        let out = abs(went(lo) - want) < abs(went(hi) - want) ? scaled(lo) : scaled(hi)
+        return out.isEmpty ? nil : out
+    }
+
+    // MARK: What each move teaches
+
+    /// The gain's table and what the last moves said of it. A move planned to go `p` and seen to go `o`: the ratio of
+    /// the two along `p` is what the table is off by at that move's step.
+    /// - More than 12 % off (`far`): two such in a row, of different steps, within 10 % of each other — or two at one
+    ///   step — and the pointer's speed has changed: those knots are re-fit at once, and every knot with no word of
+    ///   its own goes with them (one 跟踪速度 moves the whole table). A knot borne out by its own moves stays.
+    /// - Within 12 %: three in a row on one side move the whole table a little; three at one knot move that knot.
+    /// One odd reading (another red thing taken for the pointer, the pointer read on its way) changes nothing.
+    struct Learner {
+        var table: [Double]
+        var far: [[Double]]
+        var near: [[Double]]
+        var own: [Bool]
+        var calm = 4
+        var lastKnot: Int?
+        var lastRatio = 1.0
+        var recent: [Double] = []
+
+        init(table: [Double]) {
+            self.table = table
+            far = Array(repeating: [], count: table.count)
+            near = Array(repeating: [], count: table.count)
+            own = Array(repeating: false, count: table.count)
+        }
+
+        static let farFrom = 0.12, agree = 1.10
+        static func knot(_ c: Int) -> Int {
+            var best = 0
+            for i in PadPlan.knots.indices where abs(PadPlan.knots[i] - Double(c)) < abs(PadPlan.knots[best] - Double(c)) { best = i }
+            return best
+        }
+        /// After a far reading and until four moves have landed as reckoned: the table is not to be trusted near an edge.
+        var unsure: Bool { calm < 4 }
+
+        private mutating func take(_ at: [Int], _ f: Double) -> Int {
+            var took = 0
+            for j in table.indices {
+                if at.contains(j) {
+                    own[j] = true
+                } else if own[j] {
+                    continue
+                } else {
+                    took += 1
+                }
+                table[j] = min(12, max(0.02, table[j] * f))
+                far[j] = []
+                near[j] = []
+            }
+            return took
+        }
+
+        /// What a move teaches; a line for the log when something was said.
+        mutating func learn(step c: Int, predicted p: (x: Double, y: Double), observed o: (x: Double, y: Double)) -> String? {
+            let pl = (p.x * p.x + p.y * p.y).squareRoot()
+            guard pl >= 20, table.count == PadPlan.knots.count else { return nil }
+            let along = (o.x * p.x + o.y * p.y) / pl, across = abs(o.x * p.y - o.y * p.x) / pl
+            let r = along / pl
+            guard (0.15...6).contains(r), across <= max(12, 0.25 * pl) else {
+                return String(format: "a move reckoned to go %.0f px went %.2f of it, %.0f px to the side: not taken for the pointer", pl, r, across)
+            }
+            let k = Self.knot(c)
+            if abs(r - 1) > Self.farFrom {
+                calm = 0
+                recent = []
+                let before = lastKnot.map { (knot: $0, ratio: lastRatio) }
+                (lastKnot, lastRatio) = (k, r)
+                if let b = before, b.knot != k, max(b.ratio, r) / min(b.ratio, r) <= Self.agree {
+                    let f = (b.ratio + r) / 2
+                    let took = take([b.knot, k], f)
+                    lastKnot = nil
+                    return String(format: "two moves in a row went %.2f and %.2f of what was reckoned (steps by %.0f and %.0f): the pointer's speed changed — the table ×%.2f there, %ld knots taken along",
+                                  b.ratio, r, PadPlan.knots[b.knot], PadPlan.knots[k], f, took)
+                }
+                far[k] = Array((far[k] + [r]).suffix(2))
+                if far[k].count == 2, let lo = far[k].min(), let hi = far[k].max(), hi / lo <= Self.agree {
+                    let f = (far[k][0] + far[k][1]) / 2
+                    let took = take([k], f)
+                    lastKnot = nil
+                    return String(format: "two moves at steps by %.0f went %.2f of what was reckoned: the table ×%.2f there, %ld knots taken along",
+                                  PadPlan.knots[k], f, f, took)
+                }
+                return String(format: "a move at step %ld went %.2f of what was reckoned (far; one more that agrees re-fits)", c, r)
+            }
+            far[k] = []
+            lastKnot = nil
+            calm += 1
+            own[k] = true
+            if calm >= 12 { own = Array(repeating: false, count: table.count) }
+            recent = Array((recent + [r]).suffix(3))
+            if recent.count == 3, recent.allSatisfy({ $0 > 1.015 }) || recent.allSatisfy({ $0 < 0.985 }) {
+                let m = recent.sorted()[1]
+                let f = 1 + (abs(m - 1) >= 0.03 ? 0.8 : 0.5) * (m - 1)
+                table = table.map { min(12, max(0.02, $0 * f)) }
+                recent = []
+                near = Array(repeating: [], count: table.count)
+                return String(format: "three moves in a row went %.3f of what was reckoned: the whole table ×%.3f", m, f)
+            }
+            near[k] = Array((near[k] + [r]).suffix(3))
+            if near[k].count >= 3 {
+                let m = near[k].sorted()[1]
+                near[k] = []
+                if abs(m - 1) > 0.015 {
+                    let f = 1 + 0.8 * (m - 1)
+                    table[k] = min(12, max(0.02, table[k] * f))
+                    return String(format: "three moves at steps by %.0f went %.3f of what was reckoned: that knot ×%.3f", PadPlan.knots[k], m, f)
+                }
+            }
+            return nil
+        }
+    }
+
+    static let tableKey = "padPlanTableV1"
+    /// The table in use and what the last moves said (kept across launches: the table only).
+    @MainActor static var learner: Learner = {
+        if let v = UserDefaults.standard.array(forKey: PadPlan.tableKey) as? [Double], v.count == PadPlan.knots.count,
+           v.allSatisfy({ $0 > 0 }) {
+            return Learner(table: v)
+        }
+        return Learner(table: PadPlan.fastest)
+    }()
+    /// What a planned move, seen where it stopped, teaches; the table kept when it changed. A line for the log, or nil.
+    @MainActor static func learn(step: Int, predicted: (x: Double, y: Double), observed: (x: Double, y: Double)) -> String? {
+        let before = learner.table
+        let said = learner.learn(step: step, predicted: predicted, observed: observed)
+        if learner.table != before { UserDefaults.standard.set(learner.table, forKey: tableKey) }
+        return said
+    }
+    /// The table back to where learning starts from (the test channel's /padplan).
+    @MainActor static func reset() {
+        learner = Learner(table: fastest)
+        UserDefaults.standard.removeObject(forKey: tableKey)
+    }
+}

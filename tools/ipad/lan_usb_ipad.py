@@ -14,16 +14,42 @@ import sys
 
 from pymobiledevice3.lockdown import create_using_usbmux
 from pymobiledevice3.services.house_arrest import HouseArrestService
-from pymobiledevice3.usbmux import select_device
+from pymobiledevice3.usbmux import list_devices, select_device
 
 BUNDLE = os.environ.get("LAN_BUNDLE", "com.example.esp32agent.xiaolan.67AUY82AXY")  # 小藍 as 爱思 signed it (11-25)
 PORT = 47821
 TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".lan_usb_token")
 REMOTE = "/Documents/testchannel.token"
+KIND = "iPad"  # this tool drives 小藍 on the iPad; agent-toolbox/iphone-logs/lan_usb.py drives 大藍 on the iPhone
+UDID_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".lan_usb_udid")
+
+
+async def pick():
+    """UDID of the device this tool drives, so the iPhone and the iPad can be plugged in at the same time.
+    LAN_UDID wins; else the one found last time if still plugged in; else the first USB device of class KIND."""
+    if os.environ.get("LAN_UDID"):
+        return os.environ["LAN_UDID"]
+    usb = [d.serial for d in await list_devices() if d.connection_type == "USB"]
+    if os.path.exists(UDID_FILE):
+        cached = open(UDID_FILE, encoding="ascii").read().strip()
+        if cached in usb:
+            return cached
+    for serial in usb:
+        try:
+            lockdown = await create_using_usbmux(serial, autopair=False)
+            kind = lockdown.short_info.get("DeviceClass")
+            await lockdown.close()
+        except Exception:
+            continue
+        if kind == KIND:
+            with open(UDID_FILE, "w", encoding="ascii") as f:
+                f.write(serial)
+            return serial
+    raise SystemExit(f"no {KIND} over USB: replug it, unlock it, tap Trust")
 
 
 async def afc():
-    return await HouseArrestService.create(await create_using_usbmux(), BUNDLE, documents_only=True)
+    return await HouseArrestService.create(await create_using_usbmux(await pick()), BUNDLE, documents_only=True)
 
 
 async def arm():
@@ -42,7 +68,7 @@ async def disarm():
 
 
 async def call(method, path, body=None, timeout=600):
-    device = await select_device()
+    device = await select_device(await pick())
     if device is None:
         raise SystemExit("no phone over USB: replug it, unlock it, tap Trust")
     sock = await device.connect(PORT)
@@ -112,6 +138,11 @@ async def main():
         if len(rest) > 1: body["pace"] = int(rest[1])
         if len(rest) > 2: body["ratio"] = float(rest[2])
         return show(*await call("POST", "/padstep", body))
+    if what == "padplan":  # build 223+: padplan [on|off|reset]  (the planned moves; their table back to its start)
+        body = {}
+        if rest and rest[0] in ("on", "off"): body["on"] = 1 if rest[0] == "on" else 0
+        if rest and rest[0] == "reset": body["reset"] = 1
+        return show(*await call("POST", "/padplan", body))
     if what == "calibrate":  # build 171+: starts calibration (moves the pointer: only with the user there)
         return show(*await call("POST", "/calibrate", {}))
     raise SystemExit(__doc__)

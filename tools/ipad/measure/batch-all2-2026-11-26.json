@@ -1,0 +1,608 @@
+[
+[
+"geren",
+{
+"type": 203,
+"titleList": [
+"测试群"
+],
+"receivedContent": "【小蓝测试】带@ 个微 0110",
+"atList": [
+"蓝海乐"
+]
+},
+120
+],
+[
+"qiwei",
+{
+"type": 203,
+"titleList": [
+"企微测试群"
+],
+"receivedContent": "【小蓝测试】带@ 企微 0111",
+"atList": [
+"范兆磊"
+]
+},
+120
+],
+[
+"geren",
+{
+"type": 203,
+"titleList": [
+"测试群"
+],
+"receivedContent": "【小蓝测试】隐私 13800000000 0112"
+},
+60
+],
+[
+"geren",
+{
+"type": 203,
+"titleList": [
+"微信"
+],
+"receivedContent": "【小蓝测试】列表标题 0113"
+},
+60
+],
+[
+"geren",
+{
+"type": 203,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"receivedContent": "【小蓝测试】不存在 0114"
+},
+120
+],
+[
+"geren",
+{
+"type": 203,
+"titleList": [
+"测试群"
+]
+},
+30
+],
+[
+"geren",
+{
+"type": 299,
+"titleList": [
+"测试群"
+]
+},
+30
+],
+[
+"geren",
+{
+"type": 206,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 207,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 212,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 213,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 219,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 220,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 231,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 232,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 241,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 242,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 243,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 260,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 261,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 263,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 265,
+"titleList": [
+"不存在的测试群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行",
+"friend": {
+"name": "不存在的测试人ZZ"
+}
+},
+30
+],
+[
+"geren",
+{
+"type": 221,
+"friend": {
+"name": "不存在的测试人ZZ"
+},
+"receivedContent": "测试备注"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 206,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 207,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 212,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 213,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 215,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 216,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 217,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 219,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 220,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 225,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 231,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 232,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 233,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 234,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 235,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 236,
+"titleList": [
+"不存在的企微群ZZ"
+],
+"nameList": [
+"不存在的测试人ZZ"
+],
+"receivedContent": "【小蓝测试】不会执行"
+},
+30
+],
+[
+"qiwei",
+{
+"type": 222
+},
+30
+],
+[
+"qiwei",
+{
+"type": 223
+},
+30
+],
+[
+"qiwei",
+{
+"type": 237
+},
+30
+],
+[
+"geren",
+{
+"type": 304
+},
+30
+],
+[
+"qiwei",
+{
+"type": 304
+},
+30
+]
+]

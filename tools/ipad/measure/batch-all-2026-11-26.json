@@ -1,0 +1,485 @@
+[
+[
+"qiwei",
+{
+"type": 303
+},
+30
+],
+[
+"geren",
+{
+"type": 509
+},
+30
+],
+[
+"qiwei",
+{
+"type": 509
+},
+30
+],
+[
+"qiwei",
+{
+"type": 510
+},
+60
+],
+[
+"qiwei",
+{
+"type": 513
+},
+30
+],
+[
+"qiwei",
+{
+"type": 514,
+"startDate": "2026-11-26 00:00"
+},
+30
+],
+[
+"geren",
+{
+"type": 503
+},
+90
+],
+[
+"geren",
+{
+"type": 505
+},
+90
+],
+[
+"geren",
+{
+"type": 507
+},
+90
+],
+[
+"geren",
+{
+"type": 508
+},
+90
+],
+[
+"geren",
+{
+"type": 501,
+"groupName": "测试群",
+"titleList": [
+"测试群"
+]
+},
+90
+],
+[
+"geren",
+{
+"type": 512,
+"groupName": "测试群",
+"titleList": [
+"测试群"
+]
+},
+90
+],
+[
+"geren",
+{
+"type": 504,
+"groupName": "测试群",
+"titleList": [
+"测试群"
+]
+},
+90
+],
+[
+"geren",
+{
+"type": 502,
+"titleList": [
+"蓝海乐"
+]
+},
+90
+],
+[
+"geren",
+{
+"type": 214,
+"titleList": [
+"测试群"
+],
+"groupName": "测试群"
+},
+90
+],
+[
+"qiwei",
+{
+"type": 503
+},
+90
+],
+[
+"qiwei",
+{
+"type": 505
+},
+90
+],
+[
+"qiwei",
+{
+"type": 506
+},
+90
+],
+[
+"qiwei",
+{
+"type": 507
+},
+90
+],
+[
+"qiwei",
+{
+"type": 508
+},
+90
+],
+[
+"qiwei",
+{
+"type": 511
+},
+90
+],
+[
+"qiwei",
+{
+"type": 501,
+"groupName": "企微测试群",
+"titleList": [
+"企微测试群"
+]
+},
+90
+],
+[
+"qiwei",
+{
+"type": 512,
+"groupName": "企微测试群",
+"titleList": [
+"企微测试群"
+]
+},
+90
+],
+[
+"qiwei",
+{
+"type": 214,
+"titleList": [
+"企微测试群"
+],
+"groupName": "企微测试群"
+},
+90
+],
+[
+"geren",
+{
+"type": 203,
+"titleList": [
+"测试群"
+],
+"receivedContent": "【小蓝测试】全功能 个微 0101"
+},
+90
+],
+[
+"qiwei",
+{
+"type": 203,
+"titleList": [
+"企微测试群"
+],
+"receivedContent": "【小蓝测试】全功能 企微 0102"
+},
+90
+],
+[
+"geren",
+{
+"type": 204,
+"titleList": [
+"测试群"
+],
+"originalContent": "【小蓝测试】全功能 个微 0101",
+"receivedContent": "【小蓝测试】引用回复 0103"
+},
+120
+],
+[
+"qiwei",
+{
+"type": 204,
+"titleList": [
+"企微测试群"
+],
+"originalContent": "【小蓝测试】全功能 企微 0102",
+"receivedContent": "【小蓝测试】引用回复 0104"
+},
+120
+],
+[
+"geren",
+{
+"type": 205,
+"titleList": [
+"测试群"
+],
+"originalContent": "【小蓝测试】全功能 个微 0101",
+"nameList": [
+"测试群"
+]
+},
+120
+],
+[
+"qiwei",
+{
+"type": 205,
+"titleList": [
+"企微测试群"
+],
+"originalContent": "【小蓝测试】全功能 企微 0102",
+"nameList": [
+"企微测试群"
+]
+},
+120
+],
+[
+"qiwei",
+{
+"type": 221,
+"titleList": [
+"企微测试群"
+],
+"originalContent": "【小蓝测试】全功能 企微 0102"
+},
+120
+],
+[
+"geren",
+{
+"type": 226,
+"titleList": [
+"测试群"
+],
+"originalContent": "【小蓝测试】引用回复 0103"
+},
+120
+],
+[
+"qiwei",
+{
+"type": 226,
+"titleList": [
+"企微测试群"
+],
+"originalContent": "【小蓝测试】引用回复 0104"
+},
+120
+],
+[
+"geren",
+{
+"type": 201
+},
+60
+],
+[
+"geren",
+{
+"type": 202
+},
+60
+],
+[
+"geren",
+{
+"type": 210,
+"titleList": [
+"测试群"
+],
+"objectName": "小蓝测试小程序"
+},
+60
+],
+[
+"geren",
+{
+"type": 218,
+"titleList": [
+"测试群"
+],
+"fileUrl": "http://127.0.0.1:9/none.png"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 201
+},
+60
+],
+[
+"qiwei",
+{
+"type": 202
+},
+60
+],
+[
+"qiwei",
+{
+"type": 208,
+"titleList": [
+"企微测试群"
+],
+"objectName": "测试图片.png"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 209,
+"titleList": [
+"企微测试群"
+],
+"objectName": "测试文件.txt"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 210,
+"titleList": [
+"企微测试群"
+],
+"objectName": "小蓝测试小程序"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 211,
+"titleList": [
+"企微测试群"
+],
+"objectName": "测试文档"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 218,
+"titleList": [
+"企微测试群"
+],
+"fileUrl": "http://127.0.0.1:9/none.png"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 224,
+"titleList": [
+"企微测试群"
+],
+"receivedContent": "https://example.com"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 227,
+"titleList": [
+"企微测试群"
+],
+"nameList": [
+"企微测试群"
+],
+"originalContent": "你好"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 228,
+"titleList": [
+"企微测试群"
+],
+"nameList": [
+"企微测试群"
+],
+"originalContent": "你好"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 229,
+"titleList": [
+"企微测试群"
+],
+"receivedContent": "【小蓝测试】多条"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 230,
+"titleList": [
+"企微测试群"
+],
+"receivedContent": "【小蓝测试】合并"
+},
+60
+],
+[
+"qiwei",
+{
+"type": 305,
+"messageIdList": [
+"none"
+]
+},
+60
+]
+]

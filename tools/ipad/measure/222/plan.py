@@ -76,28 +76,55 @@ def plan(D, rnd=random, most=None):
     """Curves for a move of D px (x, y): [(reports, err, step, pieces, predicted, tail, bow)], fastest first."""
     dist = math.hypot(*D); found = []
     if most is None: most = 8 if dist >= 110 else 12      # a short move may take a few more, smaller reports
+    if dist < 30:                                          # a small correction: small reports, a little bow, no fitting of its arc
+        for c in (6, 5, 4, 3, 2):
+            chord = dist / gamma(c) - DELTA
+            if chord < 4.2 * c or chord > 13 * c: continue
+            for _ in range(6):
+                bow = rnd.uniform(0.10, 0.22); side = rnd.choice((-1, 1)); a = rnd.uniform(0.25, 0.38)
+                C = (D[0] / dist * chord * 4, D[1] / dist * chord * 4); ok = True
+                for _ in range(5):
+                    pieces = bezier(C, bow, side, a, 8)
+                    reps, step, full = chop(pieces, STEP=c)
+                    if step != c: ok = False; break
+                    px = predict(reps, full)
+                    C = (C[0] + (D[0] - px[0]) / gamma(c) * 4, C[1] + (D[1] - px[1]) / gamma(c) * 4)
+                if not ok: continue
+                pieces = bezier(C, bow, side, a, 8)
+                reps, step, full = chop(pieces, STEP=c)
+                if step != c: continue
+                px = predict(reps, full); err = math.hypot(px[0] - D[0], px[1] - D[1])
+                tail = math.hypot(*reps[-1]) if len(reps) > full else 0.0
+                if err <= 2.5: found.append((full, err, c, pieces, px, tail, bow * side))
+            if found: break
+        found.sort(key=lambda b: (b[0], b[1]))
+        return found
     for c in range(60, 2, -1):
         chord = dist / gamma(c) - DELTA                     # counts
         if chord < 3.5 * c: continue
         for n in range(max(5, math.ceil(chord / c)), most + 1):
             if n * c > chord * 1.2: break
-            side = rnd.choice((-1, 1)); a = rnd.uniform(0.25, 0.38)
-            C = (D[0] / dist * chord * 4, D[1] / dist * chord * 4)
-            got = None
-            for _ in range(4):                              # the aim moved till the prediction lands on D
+            first = rnd.choice((-1, 1))
+            for side in (first, -first, first, -first):      # either side, two bulges each: the first that fits
+                a = rnd.uniform(0.25, 0.38)
+                C = (D[0] / dist * chord * 4, D[1] / dist * chord * 4)
+                got = None
+                for _ in range(4):                          # the aim moved till the prediction lands on D
+                    got = fit_bow(C, side, a, c, n)
+                    if got is None: break
+                    bow, pieces, reps = got
+                    px = predict(reps, n)
+                    C = (C[0] + (D[0] - px[0]) / gamma(c) * 4, C[1] + (D[1] - px[1]) / gamma(c) * 4)
+                if got is None: continue
                 got = fit_bow(C, side, a, c, n)
-                if got is None: break
+                if got is None: continue
                 bow, pieces, reps = got
+                tail = math.hypot(*reps[-1]) if len(reps) > n else 0.0
                 px = predict(reps, n)
-                C = (C[0] + (D[0] - px[0]) / gamma(c) * 4, C[1] + (D[1] - px[1]) / gamma(c) * 4)
-            if got is None: continue
-            got = fit_bow(C, side, a, c, n)
-            if got is None: continue
-            bow, pieces, reps = got
-            tail = math.hypot(*reps[-1]) if len(reps) > n else 0.0
-            px = predict(reps, n)
-            err = math.hypot(px[0] - D[0], px[1] - D[1])
-            if tail <= 2.0 and err <= (2.5 if dist >= 110 else 3.5): found.append((n, err, c, pieces, px, tail, bow * side))
+                err = math.hypot(px[0] - D[0], px[1] - D[1])
+                if tail <= 2.0 and err <= 3.5:
+                    found.append((n, err, c, pieces, px, tail, bow * side)); break
+        if len(found) >= 6: break
     found.sort(key=lambda b: (b[0], b[1]))
     return found
 

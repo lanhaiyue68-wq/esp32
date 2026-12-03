@@ -231,6 +231,8 @@ import Foundation
     static let padGainKey = "padGainV1"  // 222: kept by the board's channel (CommandChannel.padGainKept), which sends every move by it
     /// Where the last iPad move began (screen fraction) and the units it was sent: what its arrival teaches the gain.
     private var padHopFrom: (from: CGPoint, units: (Int, Int))?
+    /// 223: the same move as it was planned (PadPlan): its step and where it was reckoned to go, px.
+    private var padHopPlanned: (step: Int, predicted: (x: Double, y: Double))?
 
     /// The gain per axis for this span (1 until hops were seen; a new calibration's span starts over).
     func padGain(for s: (w: Int, h: Int)) -> (x: Double, y: Double) {
@@ -429,14 +431,26 @@ import Foundation
         pos = nil  // unknown until the move succeeds
         let began = Date().timeIntervalSince1970
         try await device.send("move \(units.0) \(units.1)")
-        notePace(units: counts, seconds: Date().timeIntervalSince1970 - began)  // 219
+        if let p = CommandChannel.padPlanned, p.sends == CommandChannel.padSends {
+            // 223: it went planned: what its arrival teaches is PadPlan's (its time is its reports', not its length's)
+            if padHopFrom == nil { padHopPlanned = nil } else { padHopPlanned = (p.step, p.predicted) }
+        } else {
+            padHopPlanned = nil
+            notePace(units: counts, seconds: Date().timeIntervalSince1970 - began)  // 219
+        }
         CommandChannel.padPos = (Int((x * Double(s.w)).rounded()), Int((y * Double(s.h)).rounded()))
         (pos, moves) = ((dx(x), dy(y)), moves + 1)
         return true
     }
 
     @Published private(set) var quality: Double?  // pointer error at the last check, fraction of the screen
-    private(set) var aspect: Double?  // frame width / height when calibrated
+    private(set) var aspect: Double? {  // frame width / height when calibrated
+        didSet { Self.shareAspect(aspect) }
+    }
+    /// 223: PadPlan reckons a move in px of the screen's picture; down the screen that takes its width over its height.
+    static func shareAspect(_ a: Double?) {
+        if let a, a > 0.3, a < 3 { CommandChannel.padAspect = a }
+    }
     /// An aimed tap missed by more than maxMiss or hit the border: the span no longer fits this phone (log25: saved
     /// 494 x 1110, real ~445 x 620). Every tap aims until the next calibration clears it.
     @Published private(set) var stale = false
@@ -456,6 +470,7 @@ import Foundation
             span = Span(w: saved.w, h: saved.h)
             Self.shareSpan(span)  // didSet does not run in init
             (quality, aspect, stale) = (saved.quality, saved.aspect, saved.stale ?? false)
+            Self.shareAspect(aspect)  // didSet does not run in init
             maps = saved.maps
             requiresFeedback = saved.requiresFeedback ?? false
             if let lift = saved.borderLift { borderLiftY = min(max(lift, -Self.borderLiftLimit), Self.borderLiftLimit) }
@@ -1494,6 +1509,8 @@ import Foundation
         firstSeen = nil
         let hop = padHopFrom  // 187: this look teaches the gain the move it follows went by
         padHopFrom = nil
+        let planned = padHopPlanned  // 223
+        padHopPlanned = nil
         guard let screen, let span else { return .unseen }
         guard let before else {
             log(String(format: "arrive (%.3f, %.3f): no screen frame before the move (screen sharing off?); clicking at the estimate", x, y))
@@ -1509,7 +1526,15 @@ import Foundation
             return .unseen
         }
         firstSeen = seen
-        if let hop, CommandChannel.onPad() {  // 187
+        if let hop, let planned, CommandChannel.onPad() {
+            // 223: a planned move seen where it stopped (not against an edge, where it may have been held) teaches
+            // PadPlan's table — every move, with no computer by
+            if seen.x > 0.03, seen.x < 0.97, seen.y > 0.04, seen.y < 0.96 {
+                let h = PadPlan.width / CommandChannel.padAspect
+                let went = (x: (Double(seen.x) - Double(hop.from.x)) * PadPlan.width, y: (Double(seen.y) - Double(hop.from.y)) * h)
+                if let said = PadPlan.learn(step: planned.step, predicted: planned.predicted, observed: went) { log("ipad plan: " + said) }
+            }
+        } else if let hop, CommandChannel.onPad(), !CommandChannel.padPlanOn {  // 187
             let s = CommandChannel.padSpan, g = padGain(for: s)
             // 215: what this hop says is kept with the hops before it; the gain is their middle one (padGainMiddle)
             if padGainSaid.w != s.w || padGainSaid.h != s.h { (padGainSaid, padGainFarSaid) = (([], [], s.w, s.h), ([], [])) }
@@ -1614,6 +1639,12 @@ import Foundation
                 log(String(format: "arrive (%.3f, %.3f): what was seen at (%.3f, %.3f) does not move; starting over from the corner", x, y, next.x, next.y))
                 try await startOver(x, y)
                 return .unseen
+            }
+            // 223: a correction that went planned teaches the table too (PadPlan takes only moves of 20 px or more)
+            if CommandChannel.onPad(), let p = CommandChannel.padPlanned, p.sends == CommandChannel.padSends,
+               next.x > 0.03, next.x < 0.97, next.y > 0.04, next.y < 0.96 {
+                let went = (x: Double(next.x - seen.x) * PadPlan.width, y: Double(next.y - seen.y) * PadPlan.width / CommandChannel.padAspect)
+                if let said = PadPlan.learn(step: p.step, predicted: p.predicted, observed: went) { log("ipad plan: " + said) }
             }
             if ux != 0 { fineX = Self.learned(fineX ?? 1 / Double(span.w), moved: Double(next.x - seen.x), units: ux) }
             if uy != 0 { fineY = Self.learned(fineY ?? 1 / Double(span.h), moved: Double(next.y - seen.y), units: uy) }

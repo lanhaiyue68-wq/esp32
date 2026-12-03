@@ -16,8 +16,14 @@ def run(*a):
     return subprocess.run([P, TOOL, *a], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
 
 
+_RAW = None
 def board(cmd):
-    return run("board", cmd)
+    # build 223 on: the app plans every move itself, so a measuring stroke is sent with `raw ` before it (as it is)
+    global _RAW
+    if _RAW is None:
+        try: _RAW = "raw " if int(json.loads(run("status")).get("build", "0")) >= 223 else ""
+        except Exception: _RAW = ""
+    return run("board", (_RAW + cmd) if cmd.split()[0] in ("stroke", "move") else cmd)
 
 
 def reds(name="m2.jpg"):
