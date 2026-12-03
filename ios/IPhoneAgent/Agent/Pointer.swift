@@ -306,6 +306,30 @@ import Foundation
         return (Int(Self.padLong((x * Double(s.w) - Double(p.x)) * g.x).rounded()), Int(Self.padLong((y * Double(s.h) - Double(p.y)) * g.y).rounded()))
     }
 
+    /// 219 (measured on the owner's iPad 12-03 — docs/test-2026-12-03-218.md: the board streams a move at its pace, 60
+    /// counts every 30 ms along the curve, and says ok when the last has gone. Idle, five moves across the screen took
+    /// 0.93 to 0.97 of that time and landed within 0.02. With 腾讯视频 just opened over the screen the same kind of move
+    /// took 1.27 and 1.46 of it — the iPad taking the reports late and in bunches — and went 11 to 29 in 100 too far:
+    /// the Dock's icon was missed off the screen's foot. Small commands' answers were no slower then, so nothing but a
+    /// move's own time tells): a move's time against its pace. Kept and logged when a fifth over, for the look that
+    /// follows (a pointer not found is drawn back and looked for: AppModel.panePulledBackOnto) and for what is
+    /// learned from the next days' logs; no move is made differently for it.
+    static func paceRatio(units: (Int, Int), seconds: Double, step: Int, paceMs: Int) -> Double? {
+        let path = Double(units.0 * units.0 + units.1 * units.1).squareRoot()
+        // eight reports or more: a short move's time is mostly its question and answer
+        guard step > 0, paceMs > 0, path >= Double(step) * 8 else { return nil }
+        return seconds * 1000 / (path / Double(step) * Double(paceMs))
+    }
+    private(set) static var lastPace: (ratio: Double, at: Double)?
+    private func notePace(units: (Int, Int), seconds: Double) {
+        guard let r = Self.paceRatio(units: units, seconds: seconds, step: CommandChannel.padStep, paceMs: CommandChannel.padPaceMs) else { return }
+        Self.lastPace = (r, Date().timeIntervalSince1970)
+        if r >= 1.2 {
+            log(String(format: "ipad move: %ld, %ld counts took %.0f ms, %.2f of its pace — the iPad is taking the pointer's moves late; this one may rest past its target",
+                       units.0, units.1, seconds * 1000, r))
+        }
+    }
+
     /// 187: an iPad move straight to (x, y) (PadCurve curves it); false when its start is not known.
     private func padMove(_ x: Double, _ y: Double) async throws -> Bool {
         guard let units = padHop(to: x, y), let p = CommandChannel.padPos else { return false }
@@ -319,7 +343,9 @@ import Foundation
             log("ipad gain: this hop starts where the pointer was reckoned, not seen (\(min(reckoned, 999_999)) units since); it teaches nothing")
         }
         pos = nil  // unknown until the move succeeds
+        let began = Date().timeIntervalSince1970
         try await device.send("move \(units.0) \(units.1)")
+        notePace(units: units, seconds: Date().timeIntervalSince1970 - began)  // 219
         CommandChannel.padPos = (Int((x * Double(s.w)).rounded()), Int((y * Double(s.h)).rounded()))
         (pos, moves) = ((dx(x), dy(y)), moves + 1)
         return true

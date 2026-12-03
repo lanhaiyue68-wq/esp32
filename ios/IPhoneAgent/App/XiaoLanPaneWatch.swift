@@ -691,6 +691,9 @@ extension AppModel {
     /// wallpaper — seen one short move before). Only here: no other move is made differently.
     func panePulledBackOnto(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool, at: String) async -> Bool {
         let back = XiaoLanPanes.pullBack(from: s)
+        if let pace = Pointer.lastPace, now() - pace.at < 10 {
+            DebugLog.write(String(format: "watch: tap at (%@): the move before took %.2f of its pace", at, pace.ratio))
+        }
         do { try await pointer.moveBy(Double(back.x), Double(back.y)) } catch { return false }
         guard var from = await pointer.seenStill(Double(s.x + back.x), Double(s.y + back.y), window: 0.35) else {
             DebugLog.write("watch: tap at (\(at)): pointer not seen; drawn back toward the screen's middle, not seen there either")

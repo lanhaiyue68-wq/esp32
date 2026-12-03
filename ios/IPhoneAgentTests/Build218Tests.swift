@@ -871,4 +871,14 @@ import UIKit
         XCTAssertEqual(XiaoLanPanes.controlsAcross(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo219-wecom-chat-over-tabs")))).count, 2)
         XCTAssertEqual(XiaoLanPanes.controlsAcross(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-full-wechat-chat")))).count, 0)
     }
+
+    /// 219: a move's time against its pace, by the moves of 12-03: 0.96 across the screen with the iPad idle, 1.46 to
+    /// the Dock with 腾讯视频 just opened (that one went 17 in 100 too far); a short move tells nothing.
+    func testAMovesTimeAgainstItsPace() throws {
+        let idle = try XCTUnwrap(Pointer.paceRatio(units: (1224, 1598), seconds: 0.962, step: 60, paceMs: 30))
+        XCTAssertEqual(idle, 0.96, accuracy: 0.03)
+        let busy = try XCTUnwrap(Pointer.paceRatio(units: (-1053, 1315), seconds: 1.227, step: 60, paceMs: 30))
+        XCTAssertEqual(busy, 1.46, accuracy: 0.04)
+        XCTAssertNil(Pointer.paceRatio(units: (120, 60), seconds: 0.2, step: 60, paceMs: 30))
+    }
 }
