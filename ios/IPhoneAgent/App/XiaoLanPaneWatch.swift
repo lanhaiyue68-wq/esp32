@@ -930,13 +930,26 @@ extension AppModel {
     /// it was the drawer and the click went.
     func paneCloseDrawer(_ look: PaneLook) async -> Bool {
         guard XiaoLanPanes.weworkDrawer(look.rows) else { return false }
+        // 221 (220 on the iPad, 12-03 17:42, the pointer 27 % off after its tracking speed changed: the drawer's close
+        // clicked twice beside WeCom, and 备忘录 came up over the whole screen): both windows up first; the click past the
+        // drawer only on the screen's right window; another app up after it — WeChat and WeCom brought back
+        guard await paneWindowCount() == 2, Double(look.rect.minX) > 0.3 || Double(look.rect.width) >= 0.47 else {
+            DebugLog.write("watch: WeCom's side drawer is open, but the two windows are not both up; not clicked beside it")
+            return false
+        }
         let r = look.rect
         // the window whole (half the screen, or what the gap leaves it): the strip inside its picture; cut at the drawer: past it
         let whole = Double(r.width) >= 0.47
         let x = whole ? Double(r.minX) + 0.955 * Double(r.width) : min(Double(r.maxX) + 0.03, 0.985)
         let spot = CGPoint(x: x, y: Double(r.minY) + 0.45 * Double(r.height))  // 218: a window may begin under the screen's top
         DebugLog.write(String(format: "watch: WeCom's side drawer is open; closed by a click beside it at (%.3f, %.3f)", Double(spot.x), Double(spot.y)))
-        return await paneSeenTap(spot, half: (0.012, 0.03))
+        let t = now()
+        let clicked = await paneSeenTap(spot, half: (0.012, 0.03))
+        if clicked, await paneWindowCount(after: t) == 1 {  // 221
+            await paneWindowGoneAfterBack()
+            return false
+        }
+        return clicked
     }
 
     /// 181: how many windows the screen shows (after `since`, and the animation of a window going away); -1 unknown.
@@ -1146,7 +1159,7 @@ extension AppModel {
                 DebugLog.write("watch: Echo's Dock icon not seen in the ten minutes before the sharing went; nothing clicked unseen")
                 return false
             }
-            do { try await pointer.tap(Double(at.x), Double(at.y), aim: false) } catch {
+            do { try await pointer.reckonedTap(Double(at.x), Double(at.y)) } catch {  // 221
                 DebugLog.write("watch: Echo's Dock icon not clicked: \(error.localizedDescription)")
                 return false
             }
@@ -1171,7 +1184,7 @@ extension AppModel {
         guard !feed.watchable else { return true }
         feed.startNativeSharing()
         try? await Task.sleep(nanoseconds: 1_500_000_000)
-        do { try await pointer.tap(Double(Self.shareWholeScreen.x), Double(Self.shareWholeScreen.y), aim: false) } catch {
+        do { try await pointer.reckonedTap(Double(Self.shareWholeScreen.x), Double(Self.shareWholeScreen.y)) } catch {  // 221
             DebugLog.write("watch: 「共享整个屏幕」 not clicked: \(error.localizedDescription)")
             return false
         }

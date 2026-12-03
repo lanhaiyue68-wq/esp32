@@ -1076,6 +1076,26 @@ import Foundation
     /// corner first, ~3 s apiece). aim: find the pointer and correct it first, and never click unseen; an aimed tap
     /// always moves, since it follows a tap that changed nothing.
     func tap(_ x: Double, _ y: Double, aim: Bool = false) async throws { try await oneAtATime { try await tapNow(x, y, aim: aim) } }
+
+    /// 221 (12-03 18:16 on 220: the sharing gone, the click on the system's 「共享整个屏幕」 refused — 「iPad 上 Echo 收不到画面」
+    /// — for a tap with the pointer's place unknown goes home first, which wants the screen; 218's sharing that starts
+    /// again by itself could never have clicked): with no picture, a click only where the pointer is reckoned — one move
+    /// from where it was last seen (`padHop`), then the click; its place not known, nothing (the user's one leave to
+    /// click unseen is the sharing's own re-start: AppModel.paneReshare). Never homes, never pushes an edge.
+    func reckonedTap(_ x: Double, _ y: Double) async throws {
+        try await oneAtATime {
+            guard let units = padHop(to: x, y) else {
+                throw DeviceError(message: "不知道游标在哪里，没有画面时不点")
+            }
+            let s = CommandChannel.padSpan
+            try await device.send("move \(units.0) \(units.1)")
+            CommandChannel.padPos = (Int((x * Double(s.w)).rounded()), Int((y * Double(s.h)).rounded()))
+            pos = (dx(x), dy(y))
+            try await device.send("click")
+            try await Task.sleep(nanoseconds: UInt64(Self.tapGap * 1e9))
+            log(String(format: "reckoned tap (%.3f, %.3f): %ld, %ld units from where the pointer was last seen, clicked with no picture", x, y, units.0, units.1))
+        }
+    }
     private func tapNow(_ x: Double, _ y: Double, aim: Bool) async throws {
         let (x, y) = Self.padAim(x, y)  // 209: on the iPad, where to aim so the click lands on (x, y)
         let seenOnly = self.seenOnly && CommandChannel.onPad()  // 218
