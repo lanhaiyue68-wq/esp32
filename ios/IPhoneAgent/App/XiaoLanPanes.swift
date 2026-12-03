@@ -62,6 +62,24 @@ import UIKit
             // one beside it stands where it stood
             if max(ea, eb) >= 0.9 { best = (last.a, last.b, ea + eb) }
         }
+        // 219 (218 on the iPad, 12-03 08:53: the two windows drawn 38 px down over Echo's pale page — WeChat's white list
+        // by the pale page in the gap, no edge sharp on seven rows in ten, and none kept that one edge held up: one
+        // window, by the edges): the gap by the windows' own controls (controlsAcross) — one at the screen's left, one
+        // more to its right at the same height; the right window begins 49 px left of its middle dot, the gap as wide
+        // as the last one found (13 px never found). On 12-03's 2,939 frames: 2,103 with two controls, the right
+        // window's left at 470 or 471 px each time — where its edge was whenever its edge was found.
+        if best == nil {
+            let k = Double(w) / 960
+            let all = controlsAcross(px)
+            let left = all.filter { $0.x - 49 * k <= 0.2 * Double(w) }
+            let right = all.filter { $0.x - 49 * k >= 0.25 * Double(w) && $0.x - 49 * k <= 0.8 * Double(w) }
+            if left.count == 1, right.count == 1, abs(left[0].y - right[0].y) <= 0.08 * Double(h) {
+                let b = Int((right[0].x - 49 * k).rounded())
+                let kept = lastGap.map { $0.w == w && $0.h == h ? $0.b - $0.a : 0 } ?? 0
+                let wide = kept >= max(6, w * 6 / 1000) && kept <= w / 10 ? kept : Int((13 * k).rounded())
+                best = (b - wide, b, 0)
+            }
+        }
         // 212 (Echo 211 11-30 07:31, WeChat's album opened for a picture: a screen of the same blue test copies, the thin
         // dark lines between its cells sharp all the way down, 0.95 as the windows' own edges; the first of the equal
         // pairs, a cell line at 0.242, taken for the gap — WeChat's window cut to its left half, 原图 and 发送 in the other,
@@ -123,6 +141,79 @@ import UIKit
     private static var keptTops: [KeptTop] = []
     /// 219: for tests — what was measured on one frame is not carried to the next.
     static func forgetTops() { keptTops = [] }
+    static func forgetGap() { lastGap = nil }
+
+    /// 219: every window's control on the frame — its three dots (see controlDots; a grey dot is no darker than 110:
+    /// a chat's own 「•••」 at its top right is black) — wherever the window begins: each one's middle dot, in pixels.
+    static func controlsAcross(_ px: WatchOCR.Pixels) -> [(x: Double, y: Double)] {
+        let w = px.w, h = px.h
+        guard w >= 400, h >= 400 else { return [] }
+        let k = Double(w) / 960
+        typealias RGB = (r: Int, g: Int, b: Int)
+        func rgb(_ x: Int, _ y: Int) -> RGB {
+            let i = (y * w + x) * 4
+            return (Int(px.bytes[i]), Int(px.bytes[i + 1]), Int(px.bytes[i + 2]))
+        }
+        func lum(_ p: RGB) -> Int { (p.r * 3 + p.g * 6 + p.b) / 10 }
+        func sat(_ p: RGB) -> Int { max(p.r, p.g, p.b) - min(p.r, p.g, p.b) }
+        let wide = Int((3 * k).rounded())...Int((10 * k).rounded())
+        func row(_ y: Int) -> [(mid: Double, colour: Bool)] {
+            var out: [(mid: Double, colour: Bool)] = []
+            for colour in [true, false] {
+                var runs: [(a: Int, b: Int)] = []
+                var start: Int?
+                for x in Int(18 * k)..<(w - 1) {
+                    let p = rgb(x, y)
+                    let d = colour ? sat(p) >= 60 : (sat(p) < 45 && lum(p) >= 110 && lum(p) <= 190)
+                    if d, start == nil { start = x }
+                    if !d, let s = start { runs.append((s, x - 1)); start = nil }
+                }
+                if let s = start { runs.append((s, w - 2)) }
+                runs = runs.filter { wide.contains($0.b - $0.a + 1) }
+                guard runs.count >= 3 else { continue }
+                for i in 0..<(runs.count - 2) {
+                    let c = (0...2).map { Double(runs[i + $0].a + runs[i + $0].b) / 2 }
+                    let d1 = c[1] - c[0], d2 = c[2] - c[1]
+                    guard d1 >= 9 * k, d1 <= 15 * k, d2 >= 9 * k, d2 <= 15 * k, abs(d1 - d2) <= 2.5 * k else { continue }
+                    let between = [rgb(Int((c[0] + c[1]) / 2), y), rgb(Int((c[1] + c[2]) / 2), y)]
+                    var ok = false
+                    if colour {
+                        let a = rgb(Int(c[0]), y), b = rgb(Int(c[1]), y), g = rgb(Int(c[2]), y)
+                        ok = a.r > a.g + 40 && a.r > a.b + 40 && b.r > 150 && b.g > 130 && b.b < min(b.r, b.g) - 40
+                            && g.g > g.r + 30 && g.g > g.b + 30 && between.allSatisfy { sat($0) <= 50 }
+                    } else {
+                        let lightest = c.map { lum(rgb(Int($0), y)) }.max() ?? 255
+                        ok = between.allSatisfy { sat($0) < 45 && lum($0) >= lightest + 25 }
+                    }
+                    if ok, !out.contains(where: { abs($0.mid - c[1]) < 3 * k }) { out.append((c[1], colour)) }
+                }
+            }
+            return out
+        }
+        struct Run { var first: Int; var last: Int; var mid: Double; var colour: Bool }
+        var open: [Run] = [], done: [Run] = []
+        for y in 3..<Int(0.12 * Double(h)) {
+            var next: [Run] = []
+            var used = Set<Int>()
+            for f in row(y) {
+                if let i = open.indices.first(where: { i in
+                    !used.contains(i) && open[i].last == y - 1 && abs(open[i].mid - f.mid) <= 1.5 * k && open[i].colour == f.colour
+                }) {
+                    used.insert(i)
+                    var r = open[i]
+                    r.last = y
+                    next.append(r)
+                } else {
+                    next.append(Run(first: y, last: y, mid: f.mid, colour: f.colour))
+                }
+            }
+            done += open.indices.filter { !used.contains($0) }.map { open[$0] }
+            open = next
+        }
+        done += open
+        let high = 3...max(3, Int((10 * Double(h) / 1280).rounded()))
+        return done.filter { high.contains($0.last - $0.first + 1) }.map { (x: $0.mid, y: Double($0.first + $0.last) / 2) }
+    }
 
     /// 219 (218 on the iPad, 12-03 08:52–08:55: the watch started from Echo's page, Echo's pale page behind the two
     /// windows; the owner drew them 38 px down. 「Light on the screen's first rows: the screen's top」 — but the light was

@@ -838,4 +838,37 @@ import UIKit
         XCTAssertFalse(XiaoLanGroups.panelOnFirstPage([[p("文件", 0.1, 0.78), p("个人名片", 0.35, 0.78), p("语音输入", 0.6, 0.78)]]), "its second page")
         XCTAssertFalse(XiaoLanGroups.panelOnFirstPage([[p("蓝海乐", 0.4, 0.05)], [p("你好", 0.2, 0.3)]]), "no panel")
     }
+
+    /// 219: 12-03 08:53, the two windows 38 px down over Echo's pale page: pale on pale between them, no edge to find
+    /// the gap by. By the windows' own controls: WeChat's at the left, WeCom's 49 px into its window.
+    func testTheGapByTheWindowsOwnControls() throws {
+        XiaoLanPanes.forgetTops()
+        XiaoLanPanes.forgetGap()
+        defer { XiaoLanPanes.forgetTops(); XiaoLanPanes.forgetGap() }
+        let lower = try XCTUnwrap(WatchOCR.Pixels(try fixture("echo219-lower-echo-behind")))
+        let controls = XiaoLanPanes.controlsAcross(lower).sorted { $0.x < $1.x }
+        print("ECHO219 controls lower " + controls.map { String(format: "(%.0f, %.0f)", $0.x, $0.y) }.joined(separator: " "))
+        XCTAssertEqual(controls.count, 2)
+        guard controls.count == 2 else { return }
+        XCTAssertEqual(controls[0].x, 49, accuracy: 2)
+        XCTAssertEqual(controls[1].x, 519, accuracy: 2)
+        let wins = XiaoLanPanes.windows(lower)
+        print("ECHO219 windows lower " + wins.map { String(format: "x %.4f-%.4f y %.4f-%.3f", Double($0.minX), Double($0.maxX), Double($0.minY), Double($0.maxY)) }.joined(separator: " | "))
+        XCTAssertEqual(wins.count, 2)
+        guard wins.count == 2 else { return }
+        XCTAssertEqual(Double(wins[1].minX), 470.0 / 960, accuracy: 0.003)
+        XCTAssertEqual(Double(wins[0].maxX), 457.0 / 960, accuracy: 0.004)
+        for win in wins { XCTAssertEqual(Double(win.minY), 38.0 / 1280, accuracy: 0.003) }
+        // the windows at the screen's top the same morning: the edges' gap, and the controls say the same
+        XiaoLanPanes.forgetGap()
+        let level = try XCTUnwrap(WatchOCR.Pixels(try fixture("echo219-level-echo-behind")))
+        let at = XiaoLanPanes.windows(level)
+        XCTAssertEqual(at.count, 2)
+        if at.count == 2, let right = XiaoLanPanes.controlsAcross(level).max(by: { $0.x < $1.x }) {
+            XCTAssertEqual(Double(at[1].minX) * 960, right.x - 49, accuracy: 3)
+        }
+        // a chat's own 「•••」 and a full screen's page are no window's control
+        XCTAssertEqual(XiaoLanPanes.controlsAcross(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo219-wecom-chat-over-tabs")))).count, 2)
+        XCTAssertEqual(XiaoLanPanes.controlsAcross(try XCTUnwrap(WatchOCR.Pixels(try fixture("echo218-full-wechat-chat")))).count, 0)
+    }
 }
