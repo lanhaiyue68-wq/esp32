@@ -177,10 +177,6 @@ enum WatchOCR {
         let bare = t.filter { !$0.isWhitespace }
         if uiPhrases.contains(bare) { return "" }
         if callRecord(bare) { return "" }  // 218
-        // 219 (218 on the iPad, 12-03 07:51: 简体拼音 come up under WeChat's field, its top row's keys read 「9 e t」 and
-        // answered as 蓝海乐's message): three or more lone letters or digits apart from each other are a keyboard's keys
-        let pieces = t.split(whereSeparator: { $0.isWhitespace })
-        if pieces.count >= 3, pieces.allSatisfy({ $0.count == 1 && $0.first!.isASCII && ($0.first!.isLetter || $0.first!.isNumber) }) { return "" }
         // 193 (N75, Echo 193 11-27 21:35: a stray 「し」 read off WeChat's window went to the server as a message and was
         // answered): a line of one or two kana only is no one's words here (the chats are Chinese; an icon read as kana)
         if (1...2).contains(bare.count), bare.unicodeScalars.allSatisfy({ (0x3040...0x30FF).contains($0.value) }) { return "" }
@@ -270,7 +266,16 @@ enum WatchOCR {
         var lines: [WatchReport.Line] = []
         var sender = group ? "" : name
         var open: (kind: Kind, text: String, top: Double, bottom: Double, height: Double)?
+        // 219 (218 on the iPad, 12-03 07:51: 简体拼音 on its way up under WeChat's field, three of its keys read on a row —
+        // 「9 e t」 — a line of 蓝海乐's, reported and answered): a line made of three or more pieces, each one letter or
+        // digit, is a keyboard's keys; a person's 「1 2 3」 is read in one piece
+        var parts = 0, keys = 0
+        func key(_ t: String) -> Bool {
+            let s = t.filter { !$0.isWhitespace }
+            return s.count == 1 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        }
         func close() {
+            if parts >= 3, keys == parts { open = nil }
             if let o = open {
                 var text = XiaoLanMediaFind.dotMisread(withoutUIWords(o.text))  // 211
                 if let card = XiaoLanMediaFind.fileCardLine(text) { text = card }  // 204: a file card the same as it comes in
@@ -304,6 +309,7 @@ enum WatchOCR {
                     // card's size, smaller and lower under its name, is the card's
                     let cardSize = XiaoLanMediaFind.fileSizeLine(p.text) && XiaoLanMediaFind.fileName(o.text) != nil && top - o.bottom < 0.05
                     if sameRow || nextRow || cardSize {
+                        (parts, keys) = (parts + 1, keys + (sameRow && key(p.text) ? 1 : 0))
                         o.text += sameRow ? " " + p.text : p.text
                         o.bottom = max(o.bottom, bottom)
                         open = o
@@ -312,6 +318,7 @@ enum WatchOCR {
                 }
                 close()
                 open = (p.kind, p.text, top, bottom, height)
+                (parts, keys) = (1, key(p.text) ? 1 : 0)
             case .grey:
                 close()
                 // 192 (B30, Echo 185 11-26: 测试群's 「185要撤回」 recalled, the chat's grey 「"主人蓝海乐" 撤回了一条消息」 not

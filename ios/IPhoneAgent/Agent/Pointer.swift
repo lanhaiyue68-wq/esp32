@@ -1843,6 +1843,10 @@ import Foundation
 
     /// Press at the first point, move through the rest, release: one continuous stroke. hold rests at the end
     /// first, so lists and pickers stop exactly there; system gestures (home, back) need the flick.
+    /// 219: seconds a 「press」 may take to go before a drag (a button down half a second with no move is a long press).
+    static let slowPress = 0.3
+    static func pressTooSlow(_ seconds: Double) -> Bool { seconds > slowPress }
+
     func drag(_ points: [CGPoint], hold: Bool = true) async throws { try await oneAtATime { try await dragNow(points, hold: hold) } }
     private func dragNow(_ points: [CGPoint], hold: Bool, quick: Bool = false) async throws {
         guard points.count >= 2, points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else {
@@ -1901,7 +1905,20 @@ import Foundation
         var thumbEnd: CGPoint?  // 174: where an iPad thumb swipe really ended (screen fractions)
         // With the position unknown the next move would go home first: never with the button down.
         if pos == nil { try await moveTo(dx(Double(points[0].x)), dy(Double(points[0].y)), rehome: true) }
+        // 219 (218 on the iPad, 12-03 07:53, an article read down: 「press → ok (764 ms)」 — under 0.2 s every other time
+        // that morning — the button was down that long before the pointer moved, WeChat took it for a long press and
+        // chose the words under it, and the drag that followed drew the chosen words off: the page took no click after,
+        // a finger's neither, till the owner swiped it away from the screen's left edge. The wheel and the keys were
+        // tried in its place and move nothing on this iPad — docs/test-2026-12-03-218.md): a 「press」 that took too
+        // long to go is let up at once and nothing is dragged; the caller reads on from what it has.
+        let pressed = Date().timeIntervalSince1970
         try await device.send("press")
+        let took = Date().timeIntervalSince1970 - pressed
+        if Self.pressTooSlow(took) {
+            _ = try? await device.send("release")
+            log(String(format: "drag: 「press」 took %.2f s to go; let up at once, nothing dragged (no long press made)", took))
+            throw DeviceError(message: String(format: "按住送得太慢（%.2f 秒），已放开，没有拖", took))
+        }
         do {
             if points.count > 2, strokeCommand != false, let start = pos {
                 var (x, y) = start

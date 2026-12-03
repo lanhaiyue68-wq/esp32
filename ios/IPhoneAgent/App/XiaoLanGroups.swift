@@ -1587,6 +1587,13 @@ extension AppModel {
         let app = order.app, f = XiaoLanOrders.Fields(order.raw)
         let url = f.s("fileUrl"), kind = XiaoLanOrders.mediaKind(fileType: f.s("fileType"), url: url)
         guard kind != .none else { return nil }
+        // 219 (218 on the iPad, 12-03 09:09: WeCom over the whole screen — two columns — opens the file picker with a
+        // side bar, which is not the one these steps know; it was left up over WeCom): not sent there yet, and said
+        // before anything is clicked
+        if app == .wework, let frame = feed.frame, let px = WatchOCR.Pixels(frame), XiaoLanPanes.windows(px).count == 1,
+           XiaoLanPanes.columns(px) != nil {
+            return (false, "企业微信全屏时还不能发文件和图片，请把它缩成半屏（和微信并排）再发")
+        }
         let name = XiaoLanOrders.fileName(f), stem = XiaoLanGroups.fileStem(name)
         watchStatus = "发文件到 \(order.chat)…"
         do { try await XiaoLanMedia.fetch([url], kind: kind, names: [name]) } catch {
@@ -1874,9 +1881,7 @@ extension AppModel {
         // 219 (218 on the iPad, 12-03 09:09: WeCom full screen, its picker the one with a side bar — 最近项目, 位置, 我的 iPad,
         // no tabs at its foot — not taken for a picker and left up over WeCom after the send failed): either picker
         guard let shown = await paneLooks(side: l.side).first(where: { $0.side == l.side }), XiaoLanGroups.pickerUp(shown.rows),
-              let x = XiaoLanGroups.find(shown.rows, ["取消", "✕", "X", "×", "x"], exact: true, band: 0...0.09)
-                ?? (XiaoLanGroups.filePicker(shown.rows) ? nil : CGPoint(x: 0.040, y: 0.077))  // 219: the side bar's ✕, not read (measured 12-03 09:10)
-        else { return }
+              let x = XiaoLanGroups.find(shown.rows, ["取消", "✕", "X", "×", "x"], exact: true, band: 0...0.09) else { return }
         DebugLog.write("watch: group: the file picker closed (nothing chosen)")
         _ = await paneSeenTap(XiaoLanPanes.onScreen(x, in: shown.rect), half: (0.012, 0.01))
     }

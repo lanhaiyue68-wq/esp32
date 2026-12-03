@@ -626,7 +626,15 @@ import UIKit
 
     /// The chat list (its tab bar), a chat (its centred title, no tab bar), or neither.
     static func view(_ rows: [[Piece]]) -> View {
-        if app(rows) != nil { return .list }
+        if app(rows) != nil {
+            // 219 (218 on the iPad, 12-03 09:17–09:50: WeCom made full screen and half again kept its tab bar — 消息 邮件
+            // 文档 工作台 通讯录 — under its chats; every chat there was 「list」: a line sent and on the screen was 「企业
+            // 微信里没有发出去」, a chat opened was 「没有打开群」, 29 of the soak's 52 WeCom orders failed till WeCom was
+            // closed and opened again): a title that is no list's, with WeCom's quick bar over the tabs, is that chat
+            let title = titleLine(rows)
+            if !title.isEmpty, !listTitles.contains(WatchOCR.titled(title).name), weworkBar(rows) { return .chat(title) }
+            return .list
+        }
         if cancelButton(rows) != nil { return .unknown }  // searching: the field's words are no chat's title
         let title = titleLine(rows)
         // 180 (Echo 178, 11-25): with 小藍's keyboard up the tab bar is covered, and the WeChat list was read as a chat

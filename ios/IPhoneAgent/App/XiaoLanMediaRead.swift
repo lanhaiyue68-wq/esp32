@@ -364,6 +364,9 @@ extension AppModel {
         if let button = ownButton {
             if await paneTap(button, in: look.rect, wide: 0.03, tall: 0.008) {
                 let words = await paneMediaVoiceWords(job, before: before, most: 3)
+                // 219 (12-03 08:05: 「转文字」 clicked, WeChat's 「未识别到文字」 came and went, then the note's menu was
+                // opened and its 「转文字」 not read — 「语音菜单里没有「转文字」（可能已经转过）」, which was not so)
+                if words == XiaoLanMediaFind.noWordsHeard { return (nil, "微信没听出这段语音里的字（未识别到文字）") }
                 if !words.isEmpty { return ("语音转文字：\(words)", nil) }
                 DebugLog.write("watch: wechat: \(job.chat): 「转文字」 beside the note clicked, no words in 3 s; its menu tried (N47)")
             }
@@ -400,6 +403,7 @@ extension AppModel {
         for _ in 0..<most {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard let l = await paneMediaChat(job, after: now()) else { return "" }
+            if XiaoLanMediaFind.noWordsToast(Array(l.rows.joined())) { return XiaoLanMediaFind.noWordsHeard }  // 219
             let words = XiaoLanMediaFind.added(before: before, after: Array(l.rows.joined()),
                                                seconds: XiaoLanMediaFind.noteSeconds(job.text), rank: job.rank)  // 189 (N27/N28)
             if !words.isEmpty && words == last { break }

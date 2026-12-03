@@ -896,6 +896,15 @@ enum XiaoLanMediaFind {
     /// 218 (user 12-02 22:00: 「轉賬什么的，也不用你點」 — calls, red packets and transfers are left alone): a red packet's or a
     /// transfer's bubble — orange, little of a bubble's plain colour, its words on the orange — takes a picture's place;
     /// its words tell it (any part of them, read on or by the block), and it is never a picture to click.
+    /// 219: WeChat's notice over a chat when a voice note has no words it can write out.
+    static let noWordsHeard = "未识别到文字"
+    static func noWordsToast(_ pieces: [Piece]) -> Bool {
+        pieces.contains { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            return t.contains("未识别到文字") || t.contains("未識別到文字")
+        }
+    }
+
     static let moneyWords = ["红包", "紅包", "恭喜发财", "恭喜發財", "大吉大利", "转账", "轉賬", "转帐", "轉帳", "收款", "已收款", "已领取", "已領取",
                              "已被领完", "已被領完", "专属红包", "拼手气", "拼手氣", "￥", "¥", "企业红包", "企業紅包"]
     static func moneyBlock(_ pieces: [WatchOCR.Piece], in r: CGRect) -> Bool {

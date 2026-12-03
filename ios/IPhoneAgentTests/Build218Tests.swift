@@ -688,10 +688,39 @@ import UIKit
                                                L(sender: "我", text: "不客气呀，有需要随时找我~", mine: true)))
     }
 
-    /// 219: a keyboard's top row read as a line (12-03 07:51, 「9 e t」) is no message; a person's short words are.
-    func testAKeyboardsLoneKeysAreNoMessage() {
-        for keys in ["9 e t", "q w e r", "1 2 3"] { XCTAssertEqual(WatchOCR.withoutUIWords(keys), "", keys) }
-        for said in ["ok", "1", "A B", "2 个", "e t c 好"] { XCTAssertEqual(WatchOCR.withoutUIWords(said), said, said) }
+    /// 219: a keyboard's top row read as a line (12-03 07:51, 「9 e t」: three keys, three pieces) is no message; what a
+    /// person wrote, read in one piece, is.
+    func testAKeyboardsKeysOnARowAreNoMessage() {
+        func p(_ t: String, _ x: Double, _ y: Double) -> WatchOCR.Piece {
+            WatchOCR.Piece(text: t, box: CGRect(x: x, y: y, width: 0.03, height: 0.02), kind: .theirs)
+        }
+        XCTAssertEqual(WatchOCR.lines([p("你好", 0.14, 0.40), p("9", 0.10, 0.62), p("e", 0.30, 0.62), p("t", 0.50, 0.62)], title: "蓝海乐").lines.map(\.text), ["你好"])
+        XCTAssertEqual(WatchOCR.lines([p("1 2 3", 0.14, 0.40)], title: "蓝海乐").lines.map(\.text), ["1 2 3"])
+        XCTAssertEqual(WatchOCR.lines([p("A", 0.14, 0.40), p("B", 0.20, 0.40)], title: "蓝海乐").lines.map(\.text), ["A B"], "two, not three")
+        XCTAssertEqual(WatchOCR.withoutUIWords("1 2 3"), "1 2 3")
+    }
+
+    /// 219: WeCom made full screen and half again keeps its tab bar under its chats (12-03 09:17 and 09:18, the frames
+    /// kept as the sends 「failed」): a chat all the same, by its title and its quick bar.
+    func testWeComsChatOverItsTabBarIsAChat() throws {
+        for (name, title) in [("echo219-wecom-group-chat-over-tabs", "企微测试群"), ("echo219-wecom-chat-over-tabs", "蓝海乐")] {
+            let crop = try XCTUnwrap(XiaoLanPanes.crop(try fixture(name), CGRect(x: 0.491, y: 0, width: 0.509, height: 0.898)))
+            let rows = CandidatePicker.rows(in: crop, top: 0, bottom: 1)
+            print("ECHO219 tabs \(name) title 「\(XiaoLanPanes.titleLine(rows))」 foot 「\(XiaoLanPanes.bottomText(rows))」 bar \(XiaoLanPanes.weworkBar(rows))")
+            XCTAssertEqual(XiaoLanPanes.app(rows), .wework, name)
+            guard case .chat(let t) = XiaoLanPanes.view(rows) else { XCTFail("\(name): \(XiaoLanPanes.view(rows))"); continue }
+            XCTAssertTrue(t.contains(title), "\(name): \(t)")
+        }
+        // WeCom's list, its tabs under it, as ever
+        let list = try XCTUnwrap(XiaoLanPanes.crop(try fixture("echo219-level-echo-behind"), CGRect(x: 0.491, y: 0, width: 0.509, height: 0.898)))
+        XCTAssertEqual(XiaoLanPanes.view(CandidatePicker.rows(in: list, top: 0, bottom: 1)), .list)
+    }
+
+    /// 219: WeChat's 「未识别到文字」 over a chat is told (the note has no words to write out; no menu is opened for it).
+    func testWeChatsNoWordsNoticeIsTold() {
+        func p(_ t: String) -> CandidatePicker.Piece { CandidatePicker.Piece(text: t, box: CGRect(x: 0.2, y: 0.4, width: 0.2, height: 0.02)) }
+        XCTAssertTrue(XiaoLanMediaFind.noWordsToast([p("蓝海乐"), p("！未识别到文字")]))
+        XCTAssertFalse(XiaoLanMediaFind.noWordsToast([p("语音转文字"), p("转文字")]))
     }
 
     /// 219: 12-03 09:02, WeChat's 蓝海乐. Every answer the same sentence, read a character off the second time: the
@@ -771,5 +800,12 @@ import UIKit
         }
         // a chat's own 「•••」 at its top right is no window's control
         XCTAssertFalse(XiaoLanPanes.onWindowControl(CGPoint(x: 0.44, y: 0.054), level))
+    }
+
+    /// 219: 12-03 07:53, 「press → ok (764 ms)」 before an article's drag chose its words. The morning's others took 0.04
+    /// to 0.17 s.
+    func testAPressThatTookTooLongIsNoDragsStart() {
+        for took in [0.04, 0.086, 0.17, 0.29] { XCTAssertFalse(Pointer.pressTooSlow(took), "\(took)") }
+        for took in [0.31, 0.764, 2.0] { XCTAssertTrue(Pointer.pressTooSlow(took), "\(took)") }
     }
 }
