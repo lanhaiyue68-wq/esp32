@@ -626,6 +626,11 @@ extension HIDDevice {
             do {
                 // nudge only a phone that is awake and mirroring: there is nothing to keep awake otherwise
                 if now() - last > idle && screenLive() {
+                    // 219 (219 on the iPad, 12-03 14:02: the owner opened 蓝海乐 by hand eight seconds after this nudge,
+                    // the nudge taken for an action of Echo's, the change of view for its doing — no hand seen, the chat
+                    // looked through under the owner's finger): the nudge leaves no view changed; it is no action
+                    let acted = Self.lastActedAt
+                    defer { Self.lastActedAt = acted }
                     // held a moment: there and back within one display frame changes no pixel, and the watch needs a
                     // frame now and then on a still screen (VideoFeed.watchable)
                     try await send("move 8 0")  // 4 can send nothing: the board keeps a remainder (4 units a count)
