@@ -344,8 +344,10 @@ enum PadPlan {
             if abs(r - 1) > Self.farFrom {
                 calm = 0
                 recent = []
-                let before = lastKnot.map { (knot: $0, ratio: lastRatio) }
-                (lastKnot, lastRatio) = (k, r)
+                var before: (knot: Int, ratio: Double)?
+                if let was = lastKnot { before = (was, lastRatio) }
+                lastKnot = k
+                lastRatio = r
                 if let b = before, b.knot != k, max(b.ratio, r) / min(b.ratio, r) <= Self.agree {
                     let f = (b.ratio + r) / 2
                     let took = take([b.knot, k], f)
