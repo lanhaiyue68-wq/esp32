@@ -2105,6 +2105,12 @@ enum XiaoLanMediaFind {
         return have + next
     }
 
+    /// 224: whether scrollJoin finds one of the last lines read on the next screen (the screens overlap).
+    static func scrollOverlaps(_ have: [String], _ next: [String]) -> Bool {
+        let joined = scrollJoin(have, next)
+        return joined.count < have.count + next.count
+    }
+
     /// 204: how many screens a document or an article is read down at most (user 11-29, 30 proposed and not refused).
     static let scrollMost = 30
 

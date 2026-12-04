@@ -212,6 +212,12 @@ extension HIDDevice {
             return x >= lo.x && x <= hi.x && y >= lo.y && y <= hi.y
         })
     }
+    /// 224 (Echo 223 on the iPad 12-04, an article read in 4 drags and two of its sections never read; measured that
+    /// morning on the article, the tracking speed at its fastest — docs/test-2026-12-04-223.md): a held drag at the
+    /// board's own step (60 a report: 3–4 reports, 0.25 s) moved the pointer 408 px and the page ~1800 px — four times —
+    /// whether it rested 0.25 s or 1 s before the lift; at 30 a report much the same; at 16 a report (1.2 s) the page went
+    /// ~1.4 times the pointer, the screens before and after overlapping. A held stroke goes at this step.
+    static let padHeldStep = 16
     /// A held `stroke` (a drag, a swipe) made as long as the table says it takes to go as far as asked; nil: not one.
     static func padHeldStroke(_ command: String) -> String? {
         let parts = command.split(separator: " ")
@@ -221,7 +227,7 @@ extension HIDDevice {
         let pieces = stride(from: 0, to: v.count, by: 2).map { PadPlan.Piece(x: v[$0], y: v[$0 + 1]) }
         let sum = pieces.reduce((x: 0, y: 0)) { ($0.x + $1.x, $0.y + $1.y) }
         let px = padPx(sum)
-        guard let out = PadPlan.held(pieces, want: (px.x * px.x + px.y * px.y).squareRoot(), table: PadPlan.learner.table, step: padStep) else {
+        guard let out = PadPlan.held(pieces, want: (px.x * px.x + px.y * px.y).squareRoot(), table: PadPlan.learner.table, step: padHeldStep) else {
             return nil
         }
         return "stroke " + out.map { "\($0.x) \($0.y)" }.joined(separator: " ")
@@ -473,10 +479,11 @@ extension HIDDevice {
                 throw error
             }
         }
-        if moves { await padStepBack() }  // 223: any other move goes at the board's own step
         // 223: a drag's or a swipe's stroke as long as the table says it takes (its shape the caller's)
+        // 224: at its own step, padHeldStep (the board told first)
         if padHeld, !Self.padCalibrating, Self.padPlanOn, let held = Self.padHeldStroke(command) {
             do {
+                if padStepNow != Self.padHeldStep { _ = try await sendWatched("step \(Self.padHeldStep)") }
                 let reply = try await sendWatched(held)
                 Self.padPos = Self.padTrack(command, from: Self.padPos, span: Self.padSpan)
                 Self.padReckoned(command)
@@ -486,6 +493,7 @@ extension HIDDevice {
                 throw error
             }
         }
+        if moves { await padStepBack() }  // 223: any other move goes at the board's own step
         let g = Self.padGainNow  // 222: every move by the gain, a drag's and a swipe's too
         let sent = Self.padGained(Self.padCurved(command, from: Self.padPos, span: Self.padSpan, held: padHeld, gain: g)
             ?? (padHeld ? nil : Self.padAnywhere(command)) ?? (padHeld ? nil : Self.padShort(command, gain: g)) ?? command, g)

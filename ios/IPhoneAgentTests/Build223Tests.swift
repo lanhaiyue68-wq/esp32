@@ -198,7 +198,8 @@ import XCTest
         let held = try XCTUnwrap(CommandChannel.padHeldStroke("stroke 0 -572 0 -572 0 -572 0 -572"))
         let v = held.split(separator: " ").dropFirst().compactMap { Int($0) }
         let pieces = stride(from: 0, to: v.count, by: 2).map { PadPlan.Piece(x: v[$0], y: v[$0 + 1]) }
-        XCTAssertEqual(-PadPlan.predict(PadPlan.chop(pieces, step: CommandChannel.padStep), PadPlan.learner.table).y, 2288.0 / 7626 * 1280, accuracy: 12)
+        // 224: at the held step (padHeldStep), not the board's own
+        XCTAssertEqual(-PadPlan.predict(PadPlan.chop(pieces, step: CommandChannel.padHeldStep), PadPlan.learner.table).y, 2288.0 / 7626 * 1280, accuracy: 12)
         XCTAssertNil(CommandChannel.padHeldStroke("move 100 0"))
     }
 }

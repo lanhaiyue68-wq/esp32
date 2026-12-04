@@ -771,7 +771,9 @@ extension AppModel {
         var look = first, screens = 1, end = false, idle = 0
         while screens < most, have.joined().count < chars {
             let before = WatchOCR.Pixels(look.crop).map(XiaoLanMediaFind.signature) ?? []
-            let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.75), CGPoint(x: 0.5, y: 0.3))  // 205: from another spot each time
+            // 224 (Echo 223, 12-04: two sections of an article never read; measured, the page goes ~1.4 times as far as a
+            // held drag's pointer even at its slow step): a third of the window a drag, not half — the screens overlap
+            let ends = XiaoLanPanes.dragEnds(CGPoint(x: 0.5, y: 0.72), CGPoint(x: 0.5, y: 0.38))  // 205: from another spot each time
             let a = XiaoLanPanes.onScreen(ends.a, in: look.rect)
             let b = XiaoLanPanes.onScreen(ends.b, in: look.rect)
             do { try await pointer.swipe(Double(a.x), Double(a.y), Double(b.x), Double(b.y), hold: true) } catch { break }
@@ -781,7 +783,12 @@ extension AppModel {
                 end = true
                 break
             }
-            let joined = XiaoLanMediaFind.scrollJoin(have, lines(next, max(0.08, top)))
+            let nextLines = lines(next, max(0.08, top))
+            // 224: a screen whose lines join none of the last screen's: a part of the page may have gone by unread
+            if !XiaoLanMediaFind.scrollOverlaps(have, nextLines), !nextLines.isEmpty {
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): screen \(screens + 1) joins none of the lines before it (a part gone by unread?)")
+            }
+            let joined = XiaoLanMediaFind.scrollJoin(have, nextLines)
             // a screen that brings nothing new (a picture, an advert moving at the page's foot): two in a row end it
             idle = joined.count == have.count && joined.last == have.last ? idle + 1 : 0
             have = joined
