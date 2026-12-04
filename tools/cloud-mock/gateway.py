@@ -15,12 +15,12 @@ Python standard library only. Events printed and appended to gateway-events.json
     py -3 tools/cloud-mock/gateway.py --add phone_task --param instruction="打开天气，告诉我现在的气温" --target home_iphone_01
     py -3 tools/cloud-mock/gateway.py --devices | --stats | --show <id> | --cancel <id> | --approve <id>
 """
-import argparse, hashlib, json, os, sys, threading, time, uuid, urllib.request
+import argparse, hashlib, json, os, re, sys, threading, time, uuid, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get('MOCK_TOKEN', '')
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOG = os.path.join(HERE, 'gateway-events.jsonl')
+LOG = os.environ.get('GATEWAY_LOG') or os.path.join(HERE, 'gateway-events.jsonl')
 PRIMARY = os.environ.get('GATEWAY_PRIMARY', 'home_iphone_01')
 ONLINE_S = 30
 LOST_S = 20  # a task given out this long ago and not in the device's beat any more
@@ -91,22 +91,90 @@ TRUST_FIRST, PINNED = set(), {}  # --trust-first-key home_iphone_01: its own key
 REPLY = {}  # --reply-to wechat:蓝海乐 → {'app': 'wechat', 'chat': '蓝海乐'}: a query's result back to the owner's WeChat
 
 
+MEMBERS_FILE = os.environ.get('GATEWAY_MEMBERS') or os.path.join(HERE, 'gateway-members.json')  # which chats each device's WeChat is in, as learned
+try:
+    MEMBERS = json.load(open(MEMBERS_FILE, encoding='utf-8'))
+except Exception:
+    MEMBERS = {}
+NOT_THERE = ('找不到', '没有找到', '没找到', '搜索不到', '不存在', '没有这个', '不在这个群', '没有加入')
+
+
+def member(d, app, chat):
+    return MEMBERS.get(f'{d}|{app}|{chat}')  # True / False / None (not known yet)
+
+
+def learn(d, app, chat, yes):
+    MEMBERS[f'{d}|{app}|{chat}'] = yes
+    with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
+        json.dump(MEMBERS, f, ensure_ascii=False, indent=1)
+    log('member', {'device_id': d, 'app': app, 'chat': chat, 'in': yes})
+
+
+def new_task(tid, kind, inp, target, **extra):
+    tasks[tid] = {'task_id': tid, 'type': kind, 'input': inp, 'target_device': target,
+                  'requires_approval_before_external_action': False, 'idempotency_key': tid, 'status': 'queued',
+                  'approval': 'none', 'created_at': stamp(), 'created_t': time.time(), 'events': [], 'declined_by': [], **extra}
+    return tasks[tid]
+
+
+def by_xiaolan(rid, where, text, of):
+    new_task(rid, 'wechat_send', {**where, 'text': text}, 'ipad_xiaolan_01', reply_of=of)
+    queue.append(rid)
+    log('reply_home', {'task_id': rid, 'of': of, 'by': '小蓝', 'chat': where.get('chat'), 'text': text[:80]})
+
+
 def reply_home(t, d):
-    """Duet 发布会 02: 结果回你的微信 — a finished query (not a message, not a reply) is sent by 小藍 to the owner's chat."""
-    if not REPLY or t['type'] not in ('phone_task', 'device_status') or t.get('replied'):
+    """Duet 发布会 02: 结果回你的微信. Where: the task's own reply_to (the chat it came from), else --reply-to.
+    Who (user 12-04: 「大藍如果在對應群里面就大藍來回…不在再由小藍來回」): a result of 大藍's goes back from 大藍's own
+    WeChat when it is in that chat (or not known yet: it tries, and says if the chat is not there), as its next job;
+    else, or when it could not, from 小藍."""
+    where = t.get('reply_to') or REPLY
+    if not where or t['type'] not in ('phone_task', 'device_status') or t.get('replied') or t.get('reply_of'):
         return
     t['replied'] = True
     what = t['input'].get('instruction') or ('设备状态' if t['type'] == 'device_status' else t['type'])
     ans = str((t.get('result') or {}).get('answer') or ('没有结果' if t['status'] != 'succeeded' else '完成'))
-    # one line, no emoji: 小藍 types it, and a new line would be Enter (sent half)
-    text = f"【{NAMES.get(d, d)}】{what} → {ans if t['status'] == 'succeeded' or ans.startswith('失败') else '失败：' + ans}".replace('\n', ' ')[:300]
-    rid = 'reply-' + t['task_id']
-    tasks[rid] = {'task_id': rid, 'type': 'wechat_send', 'input': {**REPLY, 'text': text}, 'target_device': 'ipad_xiaolan_01',
-                  'requires_approval_before_external_action': False, 'idempotency_key': rid, 'status': 'queued',
-                  'approval': 'none', 'created_at': stamp(), 'created_t': time.time(), 'events': [], 'declined_by': [],
-                  'reply_of': t['task_id']}
-    queue.append(rid)
-    log('reply_home', {'task_id': rid, 'of': t['task_id'], 'text': text[:80]})
+    # one line, no emoji: typed on a phone, and a new line would be Enter (sent half)
+    text = f"【{NAMES.get(d, d)}】{what} → {ans if t['status'] == 'succeeded' or ans.startswith('失败') else '失败：' + ans}".replace(chr(10), ' ')[:300]
+    app, chat = where.get('app', 'wechat'), where.get('chat', '')
+    if d == PRIMARY and app == 'wechat' and member(d, app, chat) is not False and online(d):
+        rid = 'reply-' + t['task_id']
+        say = (f'打开微信，进入「{chat}」聊天（在微信首页的聊天列表或搜索里找）。找不到这个聊天就停下，回答“找不到「{chat}」”，不要发给别人。'
+               f'找到后在输入框输入下面这句话并发送，原文照发、不要改：{text}')
+        # the send waits for approval: the server lets it go only into that chat with those words (check_send)
+        new_task(rid, 'phone_task', {'instruction': say}, d, reply_of=t['task_id'], reply_where=where, reply_text=text,
+                 requires_approval_before_external_action=True)
+        queue.insert(0, rid)  # 大藍's next job: the reply to what it just found
+        log('reply_home', {'task_id': rid, 'of': t['task_id'], 'by': '大蓝', 'chat': chat, 'text': text[:80]})
+        return
+    by_xiaolan('reply-' + t['task_id'], where, text, t['task_id'])
+
+
+def check_send(t):
+    """大藍 asks before it sends (CloudBridge.approve: the words, and the chat title on its screen): a reply of ours goes
+    only into the chat it is for, with the words given; anything else is refused (then 小藍 sends it)."""
+    req, where, text = t.get('approval_request') or {}, t.get('reply_where'), t.get('reply_text')
+    if not where or not text:
+        return
+    dest = re.sub(r'\s*[(（]\d+[)）]\s*$', '', (req.get('destination') or '').strip())
+    ok = req.get('action') == 'send_message' and dest == where.get('chat') and (req.get('text') or '').strip() == text.strip()
+    t['approval'] = 'approved' if ok else 'rejected'
+    log('send_approved' if ok else 'send_refused', {'task_id': t['task_id'], 'destination': req.get('destination'),
+                                                    'chat': where.get('chat'), 'same_words': (req.get('text') or '').strip() == text.strip()})
+
+
+def reply_done(t, d):
+    """大藍's own reply ended: learned whether it is in that chat; when it did not send, 小藍 sends the same words."""
+    where, text = t.get('reply_where'), t.get('reply_text')
+    if not where or not text:
+        return
+    ans = str((t.get('result') or {}).get('answer') or '')
+    if t['status'] == 'succeeded' and not any(w in ans for w in NOT_THERE):
+        learn(d, where.get('app', 'wechat'), where.get('chat', ''), True)
+        return
+    if any(w in ans for w in NOT_THERE):
+        learn(d, where.get('app', 'wechat'), where.get('chat', ''), False)
+    by_xiaolan('reply2-' + t['reply_of'], where, text, t['reply_of'])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -172,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
                      'requires_approval_before_external_action': body.get('requires_approval_before_external_action', kind == 'phone_task'),
                      'idempotency_key': body.get('idempotency_key', tid), 'status': 'queued', 'approval': 'none',
                      'created_at': stamp(), 'created_t': time.time(), 'events': [], 'declined_by': []}
+                if body.get('reply_to'):
+                    t['reply_to'] = body['reply_to']  # {'app': 'wechat', 'chat': '测试群'}: the chat the request came from
                 tasks[tid] = t
                 queue.append(tid)
                 log('created', {'task_id': tid, 'type': kind, 'target': t['target_device'], 'input': t['input']})
@@ -224,6 +294,7 @@ class Handler(BaseHTTPRequestHandler):
                     if st in ('succeeded', 'failed', 'cancelled'):
                         t['done_t'] = time.time()
                         reply_home(t, body.get('device_id'))
+                        reply_done(t, body.get('device_id'))
                     if st == 'retry_pending' and t['status'] != 'cancelled':
                         if body.get('error_code') == 'kind_unsupported':
                             t['declined_by'].append(body.get('device_id'))
@@ -234,6 +305,7 @@ class Handler(BaseHTTPRequestHandler):
                     if st == 'waiting_approval':
                         t['approval'] = 'pending'
                         t['approval_request'] = body.get('approval_request')
+                        check_send(t)
                     log('event', {'task_id': tid, 'device_id': body.get('device_id'), 'status': st,
                                   'error_code': body.get('error_code'), 'answer': (body.get('result') or {}).get('answer')})
                     return self.reply(200, {'ok': True})

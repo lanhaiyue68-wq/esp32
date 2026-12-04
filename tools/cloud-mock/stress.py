@@ -46,6 +46,8 @@ class FakeDevice(threading.Thread):
         super().__init__(daemon=True)
         self.port, self.name, self.kinds, self.run_s, self.beat = port, name, kinds, run_s, beat
         self.agent_busy, self.offline, self.stop, self.forget = False, False, False, False
+        self.groups = set()  # the chats its WeChat is in (a reply asked of it elsewhere: 找不到)
+        self.on_screen = None  # a chat title it wrongly sits in when it asks to send
         self.current, self.got = None, []
 
     def event(self, tid, status, **extra):
@@ -70,10 +72,24 @@ class FakeDevice(threading.Thread):
             self.current = t['task_id']
             self.event(t['task_id'], 'accepted')
             self.event(t['task_id'], 'running')
-            threading.Timer(self.run_s, self.finish, [t['task_id']]).start()
+            threading.Timer(self.run_s, self.finish, [t['task_id'], t['input'].get('instruction', ''),
+                                                      t.get('requires_approval_before_external_action', False)]).start()
 
-    def finish(self, tid):
-        self.event(tid, 'succeeded', result={'answer': f'{self.name} did it'})
+    def finish(self, tid, instruction='', ask=False):
+        answer, status = f'{self.name} did it', 'succeeded'
+        if '进入「' in instruction:
+            chat = instruction.split('进入「', 1)[1].split('」', 1)[0]
+            words = instruction.split('不要改：', 1)[-1]
+            if chat not in self.groups:
+                answer = f'找不到「{chat}」'
+            elif ask:  # asks before it sends, as CloudBridge.approve: the words and the chat on its screen
+                self.event(tid, 'waiting_approval', approval_request={'action': 'send_message', 'text': words,
+                                                                      'destination': self.on_screen or f'{chat}(5)'})
+                ok = call(self.port, 'GET', f'/api/v1/tasks/{tid}').get('approval') == 'approved'
+                answer, status = ('已发送', 'succeeded') if ok else ('没有发送：这条消息未获批准', 'cancelled')
+            else:
+                answer = '已发送'
+        self.event(tid, status, result={'answer': answer})
         self.current = None
 
 
@@ -159,6 +175,42 @@ def sim(port):
     dalan.forget = False
     ts = wait_all(port, [f], gateway.LOST_S + 20)
     check('lost task given again and done', ts[f]['status'] == 'succeeded' and [g[0] for g in dalan.got].count(f) == 1)
+
+    # 8. a 大藍 result for a chat its WeChat is in: 大藍 sends it itself, next; none from 小藍
+    dalan.groups = {'测试群'}
+    q = call(port, 'POST', '/api/v1/tasks', {'type': 'phone_task', 'input': {'instruction': '打开天气'}, 'target_device': 'any',
+                                             'reply_to': {'app': 'wechat', 'chat': '测试群'}})['task_id']
+    wait_all(port, [q], 20)
+    time.sleep(4)
+    ts = {t['task_id']: t for t in call(port, 'GET', '/api/v1/tasks')['tasks']}
+    check('大藍 in the chat: 大藍 replies', ts.get('reply-' + q, {}).get('assigned_to') == 'home_iphone_01'
+          and ts['reply-' + q]['status'] == 'succeeded' and 'reply2-' + q not in ts)
+
+    # 9. a chat 大藍 is not in: it says 找不到, 小藍 sends the same words; the next one goes to 小藍 at once
+    q = call(port, 'POST', '/api/v1/tasks', {'type': 'phone_task', 'input': {'instruction': '打开设置'}, 'target_device': 'any',
+                                             'reply_to': {'app': 'wechat', 'chat': 'sim-群9'}})['task_id']
+    wait_all(port, [q], 20)
+    time.sleep(6)
+    ts = {t['task_id']: t for t in call(port, 'GET', '/api/v1/tasks')['tasks']}
+    check('大藍 not in the chat: 小藍 sends it after', ts.get('reply2-' + q, {}).get('assigned_to') == 'ipad_xiaolan_01'
+          and ts['reply2-' + q]['status'] == 'succeeded' and ts['reply2-' + q]['input']['text'] == ts['reply-' + q].get('reply_text'))
+    q = call(port, 'POST', '/api/v1/tasks', {'type': 'phone_task', 'input': {'instruction': '打开相册'}, 'target_device': 'any',
+                                             'reply_to': {'app': 'wechat', 'chat': 'sim-群9'}})['task_id']
+    wait_all(port, [q], 20)
+    time.sleep(4)
+    ts = {t['task_id']: t for t in call(port, 'GET', '/api/v1/tasks')['tasks']}
+    check('… learned: the next reply there goes to 小藍 at once', ts.get('reply-' + q, {}).get('assigned_to') == 'ipad_xiaolan_01')
+
+    # 10. 大藍 asks to send while on another chat: refused, nothing learned, 小藍 sends the words
+    dalan.groups, dalan.on_screen = {'测试群', 'sim-群10'}, '蓝海乐'
+    q = call(port, 'POST', '/api/v1/tasks', {'type': 'phone_task', 'input': {'instruction': '打开日历'}, 'target_device': 'any',
+                                             'reply_to': {'app': 'wechat', 'chat': 'sim-群10'}})['task_id']
+    wait_all(port, [q], 20)
+    time.sleep(6)
+    ts = {t['task_id']: t for t in call(port, 'GET', '/api/v1/tasks')['tasks']}
+    check('大藍 on the wrong chat: its send refused', ts.get('reply-' + q, {}).get('approval') == 'rejected')
+    check('… and 小藍 sends it', ts.get('reply2-' + q, {}).get('assigned_to') == 'ipad_xiaolan_01' and ts['reply2-' + q]['status'] == 'succeeded')
+    dalan.on_screen = None
 
     dalan.stop = xiaolan.stop = True
     for name, ok in checks:
