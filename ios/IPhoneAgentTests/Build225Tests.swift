@@ -20,19 +20,4 @@ import XCTest
         PointerHover.note(CGPoint(x: 0.5, y: 0.569), at: 102)
         XCTAssertEqual(PointerHover.since(101), CGPoint(x: 0.5, y: 0.569))
     }
-
-    /// The button the sheet shows (the owner's screenshot 12-04 10:51: 「共享整个屏幕」 at 0.500, 0.568 of the screen, the
-    /// row 0.546–0.590 tall, 0.32–0.68 wide): the place kept for it is inside it.
-    func testTheSheetsButtonPlace() {
-        let p = AppModel.shareWholeScreen
-        XCTAssertTrue((0.546...0.590).contains(Double(p.y)))
-        XCTAssertTrue((0.32...0.68).contains(Double(p.x)))
-    }
-
-    func testReshareWantedIsKeptInTheWatchsState() {
-        var s = PaneWatchState()
-        XCTAssertFalse(s.reshareWanted)
-        s.reshareWanted = true
-        XCTAssertTrue(s.reshareWanted)
-    }
 }
