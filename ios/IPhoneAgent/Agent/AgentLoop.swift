@@ -148,6 +148,11 @@ extension Pointer: Gestures {}
     private var claimRefused = 0
     /// D114: a short goal that reads one group was refused once for ending where that group's title is not shown.
     private var groupTitleRefused = false
+    /// 12-05 list #7/#18: every number read off a screen this run (on-device text recognition), the part sent back once
+    /// for a number none of them showed, and the answer sent back once for the same.
+    private var seenNumbers = Set<String>()
+    private var ungroundedPartRefused = -1
+    private var ungroundedDoneRefused = false
     /// D134: a name or remark the goal sets was refused once for being typed again after it was saved.
     private var setAgainRefused = false
     /// D141: refusals of text typed ahead of its items' results (typedAheadOfResults), per run.
@@ -3341,6 +3346,7 @@ extension Pointer: Gestures {}
         (notesAtPart, emptyPartRefused, pasteFrame, sameAppRefused, pictureIn, listenedAll) = (0, -1, nil, 0, nil, false)
         sentPlaces = [:]
         rangeRefused = (-1, 0)
+        (seenNumbers, ungroundedPartRefused, ungroundedDoneRefused) = ([], -1, false)
         approvedTexts = []
         checksLeft = 2
         rejectedAnswer = nil
@@ -4085,6 +4091,20 @@ extension Pointer: Gestures {}
                 record(planned.shot, ["action": .str("done rejected"), "reason": .str(Self.scrolledUpReason)])
                 DebugLog.write("done: refused once; the chat may be scrolled up, not at its latest message")
                 return false
+            }
+            // 12-05 list #7/#18: the answer's numbers are ones this run read off a screen (or the goal gave, or worked out
+            // from read ones). Sent back once; told so again, it goes out as a partial failure naming them, not as a result.
+            if name == "done", endsTask, !seenNumbers.isEmpty, presetPlan.isEmpty, let answer = act["answer"]?.str,
+               case let loose = Self.ungroundedNumbers(answer, seen: seenNumbers.union(Self.numberKeys(in: Self.systemNotes(notes))),
+                                                       goal: task), !loose.isEmpty {
+                if !ungroundedDoneRefused {
+                    ungroundedDoneRefused = true
+                    DebugLog.write("done: refused once; \(loose) on no screen read in this run")
+                    record(planned.shot, ["action": .str("done rejected"), "reason": .str(Self.ungroundedReason(loose))])
+                    return false
+                }
+                act["answer"] = .str(Self.ungroundedAnswer(answer, loose))
+                DebugLog.write("done: \(loose) still on no screen read; told as not checked")
             }
             if name == "done", endsTask, verifiesDone, presetPlan.isEmpty, endAfterSend == nil {
                 if checksLeft > 0 {
@@ -6155,6 +6175,17 @@ extension Pointer: Gestures {}
             record(shot, ["action": .str("part not done"), "part": .int(n), "reason": .str(Self.emptyPartReason)])
             return true
         }
+        // 12-05 list #7/#18 (night run 12-04 15:43Z: 「首尔、台北并列第一（均为29°C）」 for Seoul, Tokyo and Taipei in
+        // December — a part closed with no value written down, the answer put together later from memory, Taipei's 29°C
+        // for Seoul; 17:39Z the same goal closed parts 1 and 2 with nothing noted): a part's result carries only numbers
+        // a screen of this run showed. Sent back once, to read it there and write it down.
+        if ungroundedPartRefused != partIndex, !seenNumbers.isEmpty,
+           case let loose = Self.ungroundedNumbers(found, seen: seenNumbers, goal: task + "\n" + parts[partIndex]), !loose.isEmpty {
+            ungroundedPartRefused = partIndex
+            DebugLog.write("part \(n) not done: \(loose) not on any screen read in this run")
+            record(shot, ["action": .str("part not done"), "part": .int(n), "reason": .str(Self.ungroundedReason(loose))])
+            return true
+        }
         // D69, y5 on 137: a stuck replan put items 10–21 into one part; the executor did 10–15, 20, 21 (and 28), said
         // "当前部分（第10–21项）全部完成" with a made-up line for the rest (16 "定位服务关闭", 18 and 19 "已记录"), and 16–19 were
         // never started. A part over a run of items is done when each of them is in a note written on the way (what was
@@ -6496,12 +6527,15 @@ extension Pointer: Gestures {}
                 readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
             }
         }
+        // 12-05 list #7/#18: what this screen shows in numbers, kept for the run (a value told must be one read)
+        seenNumbers.formUnion(Self.numberKeys(in: readRows.joined().map(\.text).joined(separator: " ")))
         // D18: what showed only while the last hold was down (a chart's value under the finger).
         if let held = heldFrame {
             heldFrame = nil
             var after = readRows
             if after.isEmpty, let shown = screen?.frame { after = await CandidatePicker.rowsOffMain(in: shown, top: 0.055, bottom: 1) }
             let heldRows = await CandidatePicker.rowsOffMain(in: held, top: 0.055, bottom: 1)
+            seenNumbers.formUnion(Self.numberKeys(in: heldRows.joined().map(\.text).joined(separator: " ")))
             let words = Self.shownOnlyWhileHeld(heldRows, now: after)
             if !words.isEmpty {
                 prompt += "\n\nShown only while your finger was held down (gone once it let go): " + words
@@ -6693,6 +6727,62 @@ extension Pointer: Gestures {}
             row = next
         }
         return row[b.count] <= max(2, b.count / 8)
+    }
+
+    /// #7/#18: the numbers in `text` as keys (1,486 → 1486; 34.10 → 34.1; full-width digits read as narrow).
+    static func numberKeys(in text: String) -> Set<String> { Set(numberSpans(text).map { $0.key }) }
+
+    private static func numberSpans(_ text: String) -> [(key: String, before: String, after: String, value: Double)] {
+        let narrow = (text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text)
+            .replacingOccurrences(of: #"(?<=\d),(?=\d{3}(?!\d))"#, with: "", options: .regularExpression)
+        guard let re = try? NSRegularExpression(pattern: #"\d+(?:\.\d+)?"#) else { return [] }
+        let ns = narrow as NSString
+        return re.matches(in: narrow, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            let s = ns.substring(with: m.range)
+            guard let v = Double(s), v.isFinite else { return nil }
+            let key = v == v.rounded() && abs(v) < 1e15 ? String(Int(v)) : String(v)
+            let before = m.range.location > 0 ? ns.substring(with: NSRange(location: m.range.location - 1, length: 1)) : ""
+            let end = m.range.location + m.range.length
+            let after = end < ns.length ? ns.substring(with: NSRange(location: end, length: 1)) : ""
+            return (key, before, after, v)
+        }
+    }
+
+    /// #7/#18: numbers in `answer` that no screen of this run showed (`seen`), the goal does not give, and that are not a
+    /// sum or difference of two numbers of the answer that were (京东 ¥1486, 淘宝 ¥1264, 便宜 ¥222). A date's parts, a
+    /// year, an ordinal and a single digit (a count) are let be.
+    static func ungroundedNumbers(_ answer: String, seen: Set<String>, goal: String) -> [String] {
+        let given = seen.union(numberKeys(in: goal))
+        let spans = numberSpans(answer)
+        let known = spans.filter { given.contains($0.key) }.map { $0.value }
+        var out: [String] = []
+        for n in spans where !given.contains(n.key) && !out.contains(n.key) {
+            if n.value == n.value.rounded() && n.value < 10 { continue }
+            if (1900...2100).contains(n.value) && n.value == n.value.rounded() { continue }
+            if (!n.after.isEmpty && "年月日号號周週".contains(n.after)) || (!n.before.isEmpty && "第前周週".contains(n.before)) { continue }
+            if known.contains(where: { a in
+                known.contains { b in abs(abs(a - b) - n.value) < 0.011 || abs(a + b - n.value) < 0.011 }
+            }) { continue }
+            out.append(n.key)
+        }
+        return out
+    }
+
+    static func ungroundedReason(_ loose: [String]) -> String {
+        "Not done: " + loose.joined(separator: ", ") + " is on no screen read in this run (the text on every screen you saw "
+            + "is read on the phone). A value must be read off its own screen: go back to where it shows, read it, and write "
+            + "it down (note …) as it shows there, then answer with what you wrote down. A value worked out from values read "
+            + "(a sum, a difference) is fine."
+    }
+
+    /// Told again with the same numbers: the answer goes out marked, as a partial failure (CloudBridge.said).
+    static func ungroundedAnswer(_ answer: String, _ loose: [String]) -> String {
+        "（未能核实：" + loose.joined(separator: "、") + " 没在屏幕上读到）" + answer
+    }
+
+    /// What the phone itself wrote into the notes (heard, read back up a chat), not the model.
+    static func systemNotes(_ notes: [String]) -> String {
+        notes.filter { $0.hasPrefix("听到和字幕") || $0.hasPrefix("往上读到的聊天记录") }.joined(separator: "\n")
     }
 
     /// #3: a tap that copies or pastes (复制, 复制链接, 粘贴…): a paste prompt after it is this run's own.

@@ -108,6 +108,25 @@ import UIKit
         XCTAssertEqual(RouteBook.detourSteps([tap, back, done], shots: [0: list, 1: other, 2: other]), [], "back went elsewhere")
     }
 
+    // #7, #18 (night run 12-04 15:43Z: Taipei's 29°C told for Seoul, in December)
+    func testANumberToldIsOneAScreenShowed() {
+        XCTAssertEqual(AgentLoop.numberKeys(in: "首尔 13° 京东 ¥1,486 淘宝 ¥34.10 ３２"), ["13", "1486", "34.1", "32"])
+        let goal = "查首尔、东京、台北明天的最高气温，按从高到低排好"
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("（未经核实）首尔、台北并列第一（明天最高气温均为29°C）；东京第三（16°C）",
+                                                   seen: ["13", "16"], goal: goal), ["29"])
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("台北29°C ＞ 东京16°C ＞ 首尔13°C", seen: ["29", "16", "13"], goal: goal), [])
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("京东¥1486，淘宝¥1264，淘宝便宜¥222", seen: ["1486", "1264"], goal: ""), [],
+                       "worked out from two read")
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("2026年12月6日（周日）首尔最高13°C，前3条", seen: ["13"], goal: ""), [],
+                       "a date, a year, an ordinal, a count")
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("电量98%", seen: [], goal: "这台iPhone现在电量多少"), ["98"],
+                       "the status bar is not read: Settings › 电池 shows it")
+        let told = CloudBridge.said(true, AgentLoop.ungroundedAnswer("首尔29°C", ["29"]))
+        XCTAssertTrue(told.hasPrefix("部分失败：（未能核实：29"), told)
+        XCTAssertTrue(AgentLoop.systemNotes(["听到和字幕（30 秒）：明天 29 度", "首尔 13"]).contains("29"))
+        XCTAssertFalse(AgentLoop.systemNotes(["首尔 13"]).contains("13"), "the model's own note is no reading")
+    }
+
     // #15
     func testARelaunchWaitsLongForTheSharing() {
         XCTAssertEqual(AppModel.resumeWatchTries * 10, 12 * 3600)
