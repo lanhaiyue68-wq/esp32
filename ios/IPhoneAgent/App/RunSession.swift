@@ -299,6 +299,7 @@ extension AppModel {
     }
 
     func agentFinished() {
+        if let held = cloud.current, held.instruction == agent.task { keptCloudRun = (held.id, agent.steps) }
         ended()
         if let last = agent.steps.last { say("finished: \(last["action"]?.str ?? "") \(last["reason"]?.str ?? last["answer"]?.str ?? "")") }
         if !watching { Task { try? await feed.stream(false) } }  // WeChat watch reads the live screen next
@@ -308,7 +309,7 @@ extension AppModel {
         if !watching, ["done", "fail"].contains(agent.steps.last?["action"]?.str ?? "") {
             Task { [weak self] in
                 guard let self, !self.agent.running, !self.startingAgent else { return }
-                do { try await self.pointer.goHome(); self.say("run: back on the Home Screen") }
+                do { try await self.pointer.goHome(); self.agent.endedIn = nil; self.say("run: back on the Home Screen") }
                 catch { self.say("run: could not go back to the Home Screen: \(error.localizedDescription)") }
             }
         }

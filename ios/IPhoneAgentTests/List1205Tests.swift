@@ -131,4 +131,30 @@ import UIKit
     func testARelaunchWaitsLongForTheSharing() {
         XCTAssertEqual(AppModel.resumeWatchTries * 10, 12 * 3600)
     }
+
+    // #23 (round 5, 06:03 Taipei: the run began in 测试群 where the last left the phone, read it, and was refused three times)
+    func testTheAppTheLastRunEndedInIsWhereThisOneBegan() {
+        let goal = "看微信「测试群」最近5条消息，各是谁发的、几点发的"
+        let steps: [JObject] = [["action": .str("swipe"), "thought": .str("向上翻看更早的消息")],
+                                ["action": .str("note"), "text": .str("最新5条：…")]]
+        XCTAssertNotNil(AgentLoop.unvisitedReason(task: goal, steps: steps), "nothing says where it was")
+        XCTAssertNil(AgentLoop.unvisitedReason(task: goal, steps: steps, startedIn: "微信"))
+        XCTAssertEqual(AgentLoop.appInFront([["action": .str("open"), "app": .str("微信")], ["action": .str("swipe")]], startedIn: nil), "微信")
+        XCTAssertNil(AgentLoop.appInFront([["action": .str("open"), "app": .str("微信")], ["action": .str("home")]], startedIn: nil))
+    }
+
+    // #22 (round 5: a message of 12-04 saying 首尔明天 (2026年12月5日) was "corrected" to 12月6日 in the answer)
+    func testAQuotedMessageIsNotCorrected() {
+        XCTAssertTrue(AgentLoop.doneCheck.contains("Messages, posts or comments the answer quotes are reported as they were written"))
+    }
+
+    // #27 (round 5, 06:01 Taipei: sent, read back with X as ✕, I as l and the last 的 missing, reported not sent)
+    func testASentLineReadWithAFewSlipsIsShown() {
+        let text = "【问题5-1】X上OpenAI官方账号最新一条推文是什么时候发的？"
+        let read = "【问题5-1】✕上OpenAl官方账号最新一条推文是什么时候发？"
+        XCTAssertTrue(XiaoLanSelf.shows(read, signature: XiaoLanSelf.sendSignature(text), of: text))
+        XCTAssertFalse(XiaoLanSelf.closeWhole("【夜测5-1】压力测试05:59:17", "【夜测5-2】压力测试 05:59:17"), "another number")
+        XCTAssertFalse(XiaoLanSelf.closeWhole("【问题5-1】X上OpenAI官方账号", text), "a part of it")
+        XCTAssertFalse(XiaoLanSelf.closeWhole("好的", "好的"), "too short to tell")
+    }
 }

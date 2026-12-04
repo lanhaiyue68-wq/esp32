@@ -1673,7 +1673,17 @@ import UIKit
     static func shows(_ read: String, signature: String, of text: String) -> Bool {
         guard plain(text).count >= 4 else { return read.filter { !$0.isWhitespace }.contains(signature) }
         return plain(read).contains(signature) || showsInOrder(read, tailRuns(text)) || oneMisread(plain(read), signature)
-            || oneDropped(plain(read), signature)
+            || oneDropped(plain(read), signature) || closeWhole(read, text)
+    }
+
+    /// 12-05 (night run round 5, 测试群: 「【问题5-1】X上OpenAI官方账号最新一条推文是什么时候发的？」 went out and was read
+    /// 「【问题5-1】✕上OpenAl官方账号最新一条推文是什么时候发？」 — X as ✕, I as l, the last 的 not read — so its end matched
+    /// none of the ways above and the send was reported failed): a text of twelve letters and digits or more, read whole
+    /// with all its digits as they are, its length within a tenth, and its beginning and its end each 85 in 100 alike.
+    static func closeWhole(_ read: String, _ text: String) -> Bool {
+        let r = plain(read), t = plain(text)
+        guard t.count >= 12, r.filter(\.isNumber) == t.filter(\.isNumber), abs(r.count - t.count) <= max(2, t.count / 10) else { return false }
+        return XiaoLanMediaFind.likeness(r, t) >= 0.85 && XiaoLanMediaFind.likeness(String(r.suffix(40)), String(t.suffix(40))) >= 0.85
     }
 
     /// 214 (Echo 213 on the iPad, 12-01 00:37, WeCom, twice of two: 「十0136引用第10则的回复」 went out, its quote right,

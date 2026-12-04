@@ -51,6 +51,9 @@ import UIKit
     @Published var departing = false  // the character's take-off before a run
     let runStartGate = RunStartGate()
     @Published var startingAgent = false
+    /// 12-05: the steps of the cloud task's run as it ended, kept by the task's id, so its outcome is told as it was
+    /// even if another run (a watch check) has taken the agent before the bridge asks (CloudRuns, cloud.outcome).
+    var keptCloudRun: (id: String, steps: [JObject])?
     /// A banner on Home: the app could not leave by itself (swipe up), or the run waits while the app is in front.
     @Published var homeHint: String?
     var resumeAsked = 0.0  // when Continue was tapped in the app

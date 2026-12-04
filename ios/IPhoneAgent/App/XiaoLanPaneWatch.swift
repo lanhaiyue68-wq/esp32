@@ -2544,6 +2544,15 @@ extension AppModel {
             found = await paneFind(app, &state)
         }
         state.lastShown = nil
+        // 12-05 (night run round 5, 06:00 Taipei: an order came as the watch had just called WeChat up, its window not
+        // drawn yet, and was given up at once, 「屏幕上没有微信的窗口」): its window looked for again, 15 s at the most.
+        var waited = 0
+        while found == nil, waited < 10, watching, !Task.isCancelled {
+            waited += 1
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            found = await paneFind(app, &state)
+        }
+        if found != nil, waited > 0 { DebugLog.write("watch: \(app.rawValue): its window found for \(chat)'s order after \(waited) more look(s)") }
         guard var look = found else {
             return (false, "屏幕上没有\(appName)的窗口（请把微信和企业微信左右分屏）", nil)
         }
@@ -2614,6 +2623,13 @@ extension AppModel {
             // takes, three at the most — a sheet over the chat closed by its ✕ (as the watch closes one), another chat
             // left by its back arrow.
             var steps = 0, backMissed = 0
+            // 12-05 (night run round 5, 06:00 Taipei: the watch had just begun and WeChat's window still showed its
+            // start-up picture; three orders came at once and were given up within 6 s, 「微信没有回到会话列表」): a window
+            // that is neither a chat nor its list is waited for first, 15 s at the most.
+            if look.view == .unknown, let ready = await paneLook(look.side, after: now(), tries: 30, until: { $0.view != .unknown }) {
+                if ready.view != .unknown { DebugLog.write("watch: \(app.rawValue): its window was not ready for \(chat)'s order; now it is") }
+                look = ready
+            }
             while look.view != .list, steps < 3 {
                 steps += 1
                 if let spx = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(spx) {

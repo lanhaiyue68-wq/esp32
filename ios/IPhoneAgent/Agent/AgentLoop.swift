@@ -475,7 +475,13 @@ extension Pointer: Gestures {}
         }
     }
     /// The app a run is in when it starts without opening one: a task the WeChat watch gives starts in WeChat.
-    private var startApp: String? { task.contains("微信会话") ? "微信" : nil }
+    private var startApp: String? { task.contains("微信会话") ? "微信" : carriedIn }
+    /// 12-05 (night run, round 5): with the watch on, a run that ends stays in its app (no going Home), and the next
+    /// cloud task began in 微信's 测试群 where the last left it; it read the chat there and was refused "never went into
+    /// 微信" three times, then failed. The app the last run ended in, unless the phone went Home since (AppModel clears
+    /// it), is the app this run began in.
+    var endedIn: String?
+    private var carriedIn: String?
     /// User 11-09: "未知的内容由codex先去完整走一遍并学会，然后后面交给豆包干". A task the phone has not done before is driven
     /// by the planner from the start and its way remembered; from then on the executor follows that way, and the planner
     /// comes only when it stalls. Fixed plans (watching WeChat) are not tasks of this kind.
@@ -666,9 +672,11 @@ extension Pointer: Gestures {}
         // search results of y02 for the replies it had to read. Nothing of an earlier task waits for this one.
         (cutPending, claimRefused) = ([:], 0)
         if !traceStarted { trace?.start(task: task) }
+        carriedIn = endedIn
         running = true
         job = Task { [weak self] in
             await self?.run()
+            if let self { self.endedIn = AgentLoop.appInFront(self.steps, startedIn: self.startApp) }
             self?.running = false
             self?.onFinish?()
         }
@@ -5877,6 +5885,7 @@ extension Pointer: Gestures {}
     The screen may have moved on: what was noted or done earlier stands unless the screen contradicts it. Work out dates from today's date. Never judge style or wording, nor the answer's language.
     A page that does not name the city, chat or item it is about (Weather's hourly chart, a detail sheet, a picture) is no contradiction: which one it is comes from the steps (the search typed and the result tapped). Never say NO only because the screen does not show that name.
     What the run itself changed after reading it is no contradiction: it read a chat's latest messages and then sent more there, or counted a cart and then added to it. The answer stands as read at the time.
+    Messages, posts or comments the answer quotes are reported as they were written: their 明天, 今天 or dates count from when each was sent (a message of yesterday saying 明天 means today), never from today. Never say NO to make a quoted message's words or dates different from what the notes or the screen show.
     A note, memo or document has no separate title field: its first line is its title.
     In a list of days (a 10-day forecast), today's row is first and tomorrow is the row right under it; a weekday name further down is a later week. An answer for "tomorrow" read off a lower row is wrong.
     An app counts as opened when a step opened it, or tapped its icon (a tap that says it opens the app).

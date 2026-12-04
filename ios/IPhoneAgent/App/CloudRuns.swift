@@ -38,6 +38,7 @@ extension AppModel {
             }
         }
         cloud.outcome = { [weak self] task in
+            if let kept = self?.keptCloudRun, kept.id == task.id { return CloudBridge.outcome(of: kept.steps) }
             guard let self, self.agent.task == task.instruction else {
                 return CloudBridge.Outcome(status: "failed", answer: CloudBridge.said(false, "任务没有开始"), error: "did_not_start", steps: 0)
             }

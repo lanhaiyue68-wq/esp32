@@ -1588,6 +1588,18 @@ extension AppModel {
 
     private var watchIdleLine: String { String(localized: "Watching WeChat · handled \(watchHandled) times") }
 
+    /// 12-05 (night run, round 5): a cloud task's run had ended but was not told to the server yet when a watch check
+    /// took the phone; the outcome then read was the check's, the task counted as never started and ran again from the
+    /// start (3 times in 70 minutes; one answer lost its first half the second time). The phone stays the cloud task's
+    /// until its outcome is told. 小藍 does its cloud tasks inside the watch, so not there.
+    var cloudHoldsPhone: Bool {
+        #if XIAOLAN
+        false
+        #else
+        cloud.current != nil
+        #endif
+    }
+
     private func watchLoop() async {
         var gate = WatchCheckGate()
         var baseline: Data?, changedAt: Double?, lastCheck = -Double.infinity, quietUntil = 0.0, failures = 0
@@ -1606,7 +1618,7 @@ extension AppModel {
             }
             DeviceLock.parked = false
             if UIApplication.shared.applicationState != .active { frontSince = nil }
-            if agent.running || startingAgent || help != nil {
+            if agent.running || startingAgent || help != nil || cloudHoldsPhone {
                 baseline = nil  // a check (or a question to the user) is under way
             } else if !MockMode.on && !(board.connected && feed.watchable) {
                 watchStatus = String(localized: "Waiting for the board and Screen Mirroring…")
