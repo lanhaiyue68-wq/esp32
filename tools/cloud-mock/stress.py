@@ -252,7 +252,8 @@ def load(port, n, chat, wework_chat, burst, timeout, target, queries=(), query_c
             k += 1
         if queries:
             i = k // max(burst, 1) - 1
-            back = {'app': 'wechat', 'chat': query_chats[i % len(query_chats)]} if query_chats else None
+            q = query_chats[i % len(query_chats)] if query_chats else ''
+            back = ({'app': q.split(':', 1)[0], 'chat': q.split(':', 1)[1]} if ':' in q else {'app': 'wechat', 'chat': q}) if q else None
             ids.append(add(port, 'phone_task', {'instruction': queries[i % len(queries)]}, 'any', back))
         print(f'{k}/{n} added', flush=True)
         if k < n:

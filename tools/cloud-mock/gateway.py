@@ -24,6 +24,12 @@ LOG = os.environ.get('GATEWAY_LOG') or os.path.join(HERE, 'gateway-events.jsonl'
 PRIMARY = os.environ.get('GATEWAY_PRIMARY', 'home_iphone_01')
 ONLINE_S = 30
 LOST_S = 20  # a task given out this long ago and not in the device's beat any more
+# 12-05 night run: 大藍 said 「找不到」 for 测试群／蓝海乐／企微测试群 once each before 23:51 (a Pilot bug: several groups
+# named like 测试群) and was never given a report again all night. A 「not there」 is kept this long, then tried again.
+NOT_THERE_S = float(os.environ.get('GATEWAY_NOT_THERE_S', 3600))
+# 12-05 night run: 小藍 was down from 01:11 (iOS stopped Echo) and 37 reports queued for it, to go out hours late at once.
+# A report not given out this long after it was made is dropped (logged), not sent late.
+REPLY_TTL_S = float(os.environ.get('GATEWAY_REPLY_TTL_S', 1800))
 OPEN = ('assigned', 'accepted', 'running', 'waiting_approval')
 lock = threading.Lock()
 tasks, queue, devices = {}, [], {}
@@ -72,6 +78,12 @@ def pick(d):
         return None
     for tid in list(queue):
         t = tasks[tid]
+        if t.get('reply_of') and t['status'] == 'queued' and time.time() - t['created_t'] > REPLY_TTL_S:
+            t['status'] = 'cancelled'
+            queue.remove(tid)
+            log('reply_expired', {'task_id': tid, 'of': t['reply_of'], 'chat': t['input'].get('chat'),
+                                  'waited_s': round(time.time() - t['created_t'])})
+            continue
         if d in t.get('declined_by', []) or not can_do(d, t['type']):
             continue
         if t['target_device'] == d:
@@ -101,11 +113,16 @@ NOT_THERE = ('找不到', '没有找到', '没找到', '搜索不到', '不存�
 
 
 def member(d, app, chat):
-    return MEMBERS.get(f'{d}|{app}|{chat}')  # True / False / None (not known yet)
+    """True / False / None (not known yet). A 「not there」 is the time it was said; after NOT_THERE_S it is None again
+    (an old plain false, from before 12-05, counts as long ago)."""
+    v = MEMBERS.get(f'{d}|{app}|{chat}')
+    if v is True or v is None:
+        return v
+    return False if time.time() - float(v) < NOT_THERE_S else None
 
 
 def learn(d, app, chat, yes):
-    MEMBERS[f'{d}|{app}|{chat}'] = yes
+    MEMBERS[f'{d}|{app}|{chat}'] = True if yes else round(time.time())
     with open(MEMBERS_FILE, 'w', encoding='utf-8') as f:
         json.dump(MEMBERS, f, ensure_ascii=False, indent=1)
     log('member', {'device_id': d, 'app': app, 'chat': chat, 'in': yes})
@@ -124,11 +141,41 @@ def by_xiaolan(rid, where, text, of):
     log('reply_home', {'task_id': rid, 'of': of, 'by': '小蓝', 'chat': where.get('chat'), 'text': text[:80]})
 
 
+SEND_CHATS = ('测试群', '企微测试群', '蓝海乐')
+FOR_XIAOLAN = re.compile(r'^(?:大[蓝藍][，,\s]*)?(?:你)?(?:去|帮我)?(?:让|叫|请|喊|找|通知|交给)\s*小[蓝藍]\s*(?:去|帮我|帮忙|给我|来)?\s*[，,:：]?\s*')
+SEND_ORDER = re.compile(r'^(?:去|到)?在?\s*(?:(微信|个微|企微|企业微信)(?:的|里|上)?\s*)?[「“"]?([^「」“”"\s]+?)[」”"]?\s*(?:里面|里|上)?\s*'
+                        r'(?:发|说)(?:一下|一句|一条|个)?\s*[:：,，]?\s*(.+)$', re.S)
+
+
+def handoff_job(text):
+    """(type, input) for 小藍 from the owner's 「让小蓝…」 words (as the order lines read them), or None."""
+    m = FOR_XIAOLAN.match(text.strip())
+    if not m:
+        return None
+    rest = text.strip()[m.end():].strip()
+    o = SEND_ORDER.match(rest)
+    if o and o.group(2) in SEND_CHATS:
+        app = 'wework' if o.group(1) in ('企微', '企业微信') or o.group(2) == '企微测试群' else 'wechat'
+        return 'wechat_send', {'app': app, 'chat': o.group(2), 'text': o.group(3).strip()}
+    if re.search(r'状态|电量|在线|还在吗', rest):
+        return 'device_status', {}
+    return None
+
+
 def reply_home(t, d):
     """Duet 发布会 02: 结果回你的微信. Where: the task's own reply_to (the chat it came from), else --reply-to.
     Who (user 12-04: 「大藍如果在對應群里面就大藍來回…不在再由小藍來回」): a result of 大藍's goes back from 大藍's own
     WeChat when it is in that chat (or not known yet: it tries, and says if the chat is not there), as its next job;
     else, or when it could not, from 小藍."""
+    # user 12-04 「我私信發他指令，他也回這個私信回我」: a send someone asked 小藍 for in a chat (mockqiwei's duetHandOff)
+    # is told back in that chat, by 小藍
+    if t['type'] == 'wechat_send' and t.get('reply_to') and not t.get('reply_of') and not t.get('replied'):
+        t['replied'] = True
+        inp, ans = t['input'], str((t.get('result') or {}).get('answer') or '')
+        said = (f"【小蓝】已在「{inp.get('chat')}」发了：{inp.get('text', '')}" if t['status'] == 'succeeded'
+                else f"【小蓝】没在「{inp.get('chat')}」发出去：{ans or '没有结果'}").replace(chr(10), ' ')[:300]
+        by_xiaolan('reply-' + t['task_id'], t['reply_to'], said, t['task_id'])
+        return
     # a status goes back only when its task says where (12-04: every any-status to 蓝海乐 was 7 messages in a round)
     where = t.get('reply_to') or (REPLY if t['type'] == 'phone_task' else None)
     if not where or t['type'] not in ('phone_task', 'device_status') or t.get('replied') or t.get('reply_of'):
@@ -139,15 +186,18 @@ def reply_home(t, d):
     # one line, no emoji: typed on a phone, and a new line would be Enter (sent half)
     text = f"【{NAMES.get(d, d)}】{what} → {ans if t['status'] == 'succeeded' or ans.startswith('失败') else '失败：' + ans}".replace(chr(10), ' ')[:300]
     app, chat = where.get('app', 'wechat'), where.get('chat', '')
-    if d == PRIMARY and app == 'wechat' and member(d, app, chat) is not False and online(d):
+    # user 12-04 21:40 「大藍做完，讓大藍自己匯報，實在不行的情況下小藍再給他匯報」: 大藍 tries every chat first, a 企微 one
+    # too (from its own WeChat, same chat name: a 企微 group with WeChat members shows there); only a chat it said it is
+    # not in goes straight to 小藍.
+    if d == PRIMARY and member(d, 'wechat', chat) is not False and online(d):
         rid = 'reply-' + t['task_id']
-        say = (f'打开微信，进入「{chat}」聊天（在微信首页的聊天列表或搜索里找）。找不到这个聊天就停下，回答“找不到「{chat}」”，不要发给别人。'
-               f'找到后在输入框输入下面这句话并发送，原文照发、不要改：{text}')
+        # the goal only, not how (user 12-04: the server gives jobs and watches; the phone works out the way itself)
+        say = f'在微信「{chat}」里发这句话，原文照发：{text}　没有这个聊天就回答“找不到「{chat}」”，不要发给别人。'
         # the send waits for approval: the server lets it go only into that chat with those words (check_send)
         new_task(rid, 'phone_task', {'instruction': say}, d, reply_of=t['task_id'], reply_where=where, reply_text=text,
                  requires_approval_before_external_action=True)
         queue.insert(0, rid)  # 大藍's next job: the reply to what it just found
-        log('reply_home', {'task_id': rid, 'of': t['task_id'], 'by': '大蓝', 'chat': chat, 'text': text[:80]})
+        log('reply_home', {'task_id': rid, 'of': t['task_id'], 'by': '大蓝', 'chat': chat, 'app': app, 'text': text[:80]})
         return
     by_xiaolan('reply-' + t['task_id'], where, text, t['task_id'])
 
@@ -159,10 +209,22 @@ def check_send(t):
     if not where or not text:
         return
     dest = re.sub(r'\s*[(（]\d+[)）]\s*$', '', (req.get('destination') or '').strip())
-    ok = req.get('action') == 'send_message' and dest == where.get('chat') and (req.get('text') or '').strip() == text.strip()
+    said, want = (req.get('text') or '').strip(), text.strip()
+    # the words given, or the same words with a tail cut off (12-04 22:56: 大藍 dropped its own false 「已在测试群中回复」 from
+    # the end and was refused): nothing added, at least 60% of them kept
+    same = said == want or (len(said) >= 0.6 * len(want) and want.startswith(said))
+    ok = req.get('action') == 'send_message' and dest == where.get('chat') and same
+    # 12-04 22:32: 大藍 typed 「蓝海乐」 into WeChat's search box and its own check took that for a message about to go
+    # (no chat title on a search page); refused, the whole reply ended and 小藍 sent it. The chat's own name typed where
+    # no chat is open is the search for it: let it go, not counted as the reply sent.
+    if not ok and not dest and (req.get('text') or '').strip() == where.get('chat'):
+        t['approval'] = 'approved'
+        log('search_approved', {'task_id': t['task_id'], 'chat': where.get('chat')})
+        return
+    t['sent_ok'] = ok
     t['approval'] = 'approved' if ok else 'rejected'
     log('send_approved' if ok else 'send_refused', {'task_id': t['task_id'], 'destination': req.get('destination'),
-                                                    'chat': where.get('chat'), 'same_words': (req.get('text') or '').strip() == text.strip()})
+                                                    'chat': where.get('chat'), 'same_words': same})
 
 
 def reply_done(t, d):
@@ -174,20 +236,20 @@ def reply_done(t, d):
     # 12-04 10:48: 大藍 sent it (the server had approved that chat and those words), then its own finishing check refused
     # 「done」 three times (the words named 天气, an app this run never opened) and it ended failed; 小藍 sent it again →
     # twice in 测试群. Approved is taken as sent, whatever the run's end.
-    if t.get('approval') == 'approved':
-        MISSES.pop(f"{d}|{where.get('app', 'wechat')}|{where.get('chat', '')}", None)
-        learn(d, where.get('app', 'wechat'), where.get('chat', ''), True)
+    chat = where.get('chat', '')
+    if t.get('sent_ok'):  # its message itself was approved (a search let through is not)
+        MISSES.pop(f'{d}|wechat|{chat}', None)
+        learn(d, 'wechat', chat, True)
         log('reply_sent', {'task_id': t['task_id'], 'by': '大蓝', 'status': t['status']})
         return
     if t['status'] == 'succeeded' and not any(w in ans for w in NOT_THERE):
-        learn(d, where.get('app', 'wechat'), where.get('chat', ''), True)
+        learn(d, 'wechat', chat, True)
         return
-    app, chat = where.get('app', 'wechat'), where.get('chat', '')
-    # 12-04 10:52 and 10:58: 大藍 twice did not get a reply into 蓝海乐 (steps ran out; taps that did nothing), never
-    # asking to send: two such misses in a row for a chat count as not there, so 大藍's time is not spent on it again
-    misses = MISSES[f'{d}|{app}|{chat}'] = MISSES.get(f'{d}|{app}|{chat}', 0) + 1
-    if any(w in ans for w in NOT_THERE) or misses >= 2:
-        learn(d, app, chat, False)
+    # it did not send. Only its own 「找不到」 marks a chat as not its (12-04: 蓝海乐 was marked not-there from two missed
+    # runs on a weak model, and every later result for 蓝海乐 went to 小藍); a miss only hands this one reply to 小藍.
+    MISSES[f'{d}|wechat|{chat}'] = MISSES.get(f'{d}|wechat|{chat}', 0) + 1
+    if any(w in ans for w in NOT_THERE):
+        learn(d, 'wechat', chat, False)
     by_xiaolan('reply2-' + t['reply_of'], where, text, t['reply_of'])
 
 
@@ -260,6 +322,20 @@ class Handler(BaseHTTPRequestHandler):
                 queue.append(tid)
                 log('created', {'task_id': tid, 'type': kind, 'target': t['target_device'], 'input': t['input']})
                 return self.reply(201, t)
+            # 12-05 list #12 (user 12-04: 「私信大藍『讓小藍…』，小藍做完私信回」): 大藍 hands the owner's words over; 小藍
+            # sends into a chat it was told (or tells its status), and says so in the chat the words came from.
+            if parts[:3] == ['api', 'v1', 'devices'] and len(parts) == 5 and parts[4] == 'handoff':
+                where = body.get('reply_to') or {}
+                job = handoff_job(str(body.get('text') or ''))
+                if not job or not where.get('chat'):
+                    log('handoff_refused', {'from': parts[3], 'text': str(body.get('text') or '')[:80]})
+                    return self.reply(422, {'error': '小蓝只能在测试群、企微测试群、蓝海乐里发消息，或报告自己的状态'})
+                kind, inp = job
+                tid = str(uuid.uuid4())
+                t = new_task(tid, kind, inp, 'ipad_xiaolan_01', reply_to=where)
+                queue.append(tid)
+                log('handoff', {'from': parts[3], 'task_id': tid, 'type': kind, 'input': inp, 'reply_to': where})
+                return self.reply(201, t)
             if parts[:3] == ['api', 'v1', 'devices'] and len(parts) == 5 and parts[4] == 'heartbeat':
                 d = parts[3]
                 first = d not in devices or not online(d)
@@ -309,6 +385,12 @@ class Handler(BaseHTTPRequestHandler):
                         t['done_t'] = time.time()
                         reply_home(t, body.get('device_id'))
                         reply_done(t, body.get('device_id'))
+                        # 12-04 21:18: 大藍's result for 测试群 was refused (no chat title), and 小藍's send of it met a
+                        # banner and was held back: the result never got there. A result 小藍 did not send goes once more.
+                        if (st == 'failed' and t['type'] == 'wechat_send' and t.get('reply_of')
+                                and not t['task_id'].startswith('reply3-')):
+                            by_xiaolan('reply3-' + t['reply_of'], {k: v for k, v in t['input'].items() if k != 'text'},
+                                       t['input'].get('text', ''), t['reply_of'])
                     if st == 'retry_pending' and t['status'] != 'cancelled':
                         if body.get('error_code') == 'kind_unsupported':
                             t['declined_by'].append(body.get('device_id'))
