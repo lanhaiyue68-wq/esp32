@@ -146,5 +146,6 @@ App 端：伺服器網址填 `http://<電腦的區網 IP>:8787`，設備金鑰�
   - `watch_settings`：只有 `input.wechat_paused`（true/false）＝暫停／恢復守候個人微信；不需要畫面。
   - `wechat_send`：`input.app`（wechat｜wework）、`input.chat`、`input.text`；走守候自己的訂單佇列（同工具箱訂單），守候沒開就失敗 `not_watching`，5 分鐘沒發完 `timeout`。
 - 心跳多帶 `kinds`（這台收哪幾種）；收到不收的種類回 `retry_pending` + `error_code: kind_unsupported`。
-- 本機總網關 `tools/cloud-mock/gateway.py`（同一套 API）派單規則：指名的只給那台；`any` 先給大藍（在線、閒、能做），否則給能做的小藍，都不行就排隊；大藍舊版只收 `phone_task`，`wechat_send` 給它時翻成一句話；給出 20 秒後設備心跳裡不再有它（回覆遺失、App 重啟）就重派或記為遺失。
+- 本機總網關 `tools/cloud-mock/gateway.py`（同一套 API）派單規則：指名的只給那台；`any` 先給大藍（在線、閒、能做），否則給能做的小藍，都不行就排隊；微信的事只給小藍（Duet 發布會 05：小藍主守微信）；`--reply-to wechat:蓝海乐` 時查詢的結果由小藍發回主人微信；給出 20 秒後設備心跳裡不再有它（回覆遺失、App 重啟）就重派或記為遺失。
+- 接入：大藍在 App「設定 › 云端任务」填網關網址＋密鑰；小藍 228 經自己的兩條指令線（本機 18971 個微、18970 企微）由 `xiaolan_relay.py` 接進網關，不用編譯。
 - 壓測：`tools/cloud-mock/stress.py sim`（假裝置驗派單規則）、`stress.py load --n 20 --chat 测试群 --wework-chat 企微测试群`（真裝置）。訊息只發到給定的群。

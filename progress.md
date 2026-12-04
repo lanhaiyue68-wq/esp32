@@ -1,5 +1,12 @@
 # 当前进度
 
+## 2026-12-04 18:40（韓國）協同第一步：229（本機 b52466f）＋本機總網關（801d344），229 測試 CI 跑中
+- 使用者 18:10：「照你的建議開始做…多做幾個任務…壓力測試」。建議＝①總網關放這台電腦；②小藍只接不離開微信的任務；③先做「大藍忙→小藍接」。
+- 229（未 push）：雲端任務帶 `type`；小藍只接 `device_status`／`watch_settings`（只有 wechat_paused）／`wechat_send`（走守候訂單佇列，id `local#cloud-<task>`，5 分鐘逾時）；心跳帶 `kinds`，不收的種類回 `kind_unsupported`；測試通道 `/cloud`、`lan_usb_ipad.py cloud '{…}'`；Build229Tests 3 個。側分支 CI run `47306034935`：**1368 tests, 0 failures ✅**（18:36）。等使用者說「編譯」。
+- 總網關 `tools/cloud-mock/gateway.py`（同 mock_cloud API）＋壓測 `stress.py`；本機假裝置 `stress.py sim`：**14/14 ✅**（大藍閒→大藍、忙／離線→小藍、只給能做的、指名照指名、30 筆連發不重複、遺失的 20 秒後重派）。協定文件第 8 節。
+- 網關已在本機 8787 跑（背景），密鑰在 `tools/cloud-mock/.gateway_token`（.git/info/exclude，不進 git）。
+- 大藍（iPhone）USB 仍是 `usbmuxd closed the connection`（多半鎖屏太久），要使用者解鎖。大藍 158 沒有 `/cloud`，要在 App「設定 › 云端任务」填網址＋密鑰（可用板子 `type` 打字）。大藍發微信前要先問使用者能發哪些群。
+
 ## 2026-12-04 18:02（韓國）228 已編譯
 - 側分支 CI：第一次 run 47295770924 有 2 個失敗——是我寫錯的測試數字（100 秒前當成在 90 秒內），程式沒錯；改正後 run `47297917330`：`Executed 1365 tests, with 0 failures`。使用者 17:45「CI 過了就編譯」→ 版號 228、commit `b167144`（`build 228 [tests]`）、push main（d740d20 → b167144）；ipa run `47301244518`，artifact 15824562940。
 - 桌面 `XiaoLan-build228-unsigned.ipa`（4,560,797 bytes），sha256 `182e4d8f8ab4cf6d0cac1f865268e74331ec3f0e19361c7511cd4d0195e3dd98`，CFBundleVersion 228。桌面 227 兩個 ipa 與 .sha256 已刪；Pilot 158 保留。
