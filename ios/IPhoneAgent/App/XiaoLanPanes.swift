@@ -508,6 +508,16 @@ import UIKit
     /// sharing by hand takes ~10 s).
     static func shareGoneSay(_ seconds: Double) -> Bool { seconds > 20 }
 
+    /// 224: a hand's pause is judged by the screen's picture keeping still; with no picture (the sharing gone) it cannot
+    /// be, and waits for nothing: the sharing's own steps (the owner told, Echo sharing again) go on meanwhile.
+    static func handPauseJudged(picture: Bool) -> Bool { picture }
+
+    /// 224 (user 12-04: 「同意，點橫幅」): where Echo clicks its own banner to come to the front. The iPad 9's banners come
+    /// down across the top middle (12-02 21:46, another app's: x 0.156–0.844, y 0.009–0.082; a two-line one ends near
+    /// 0.066), so (0.35, 0.04) is on any of them; with none there it is the left window's title bar, empty between its
+    /// name (~0.24) and its ⊕ (~0.44), the window's own ••• (x < 0.08) far off.
+    static let reshareBanner = CGPoint(x: 0.35, y: 0.04)
+
     /// 195 (N70b): two looks show the same chat (its title's name), as a click left it; a page told nothing of is none.
     static func sameChat(_ a: View, _ b: View) -> Bool {
         guard case .chat(let x) = a, case .chat(let y) = b else { return false }

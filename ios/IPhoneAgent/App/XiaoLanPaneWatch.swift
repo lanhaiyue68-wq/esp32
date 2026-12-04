@@ -165,7 +165,12 @@ extension AppModel {
             DeviceLock.parked = false
             // 218 (user 12-02 22:10): a hand on the iPad — nothing read, clicked or sent — till the screen has been still for
             // the seconds set (守候設定)
-            if state.handSince != nil {
+            // 224 (Echo 223 on the iPad, 12-04 00:32Z: a hand seen as the owner went back to Echo, then the sharing stopped;
+            // with no picture the stillness was never judged, the pause never ended, and the sharing's own steps further
+            // down — the owner told at 20 s, Echo sharing again at 75 s — never ran: 3 minutes, not a line in the log): with
+            // no picture the pause waits for nothing here — no order, no reply, no click: the sharing's steps below run
+            let handNoPicture = state.handSince != nil && !XiaoLanPanes.handPauseJudged(picture: feed.watchable)
+            if state.handSince != nil, !handNoPicture {
                 if paneHandStillLong(&state) {
                     DebugLog.write("watch: the screen still for \(WatchSettings.handPause) s; the watch goes on")
                     state.handSince = nil
@@ -176,14 +181,14 @@ extension AppModel {
                     continue
                 }
             }
-            if let order = paneNextOrder() {  // 188: in the order the messages came, both apps together
+            if !handNoPicture, let order = paneNextOrder() {  // 188: in the order the messages came, both apps together
                 await paneOrder(order, &state)
                 continue
             }
             // 187 (user 11-27: "各位先收到一個消息…點進去了，正在要回呢，然後啟微又收到了一個消息。那這個時候呢先把各位的
             // 回了，然後再去點啟微的…反過來也是一樣的"): while a line just read waits for its QA reply (15 s at most), nothing
             // else is looked at; its chat stays open and the reply, an order, goes in first.
-            if repliesComing {
+            if !handNoPicture, repliesComing {
                 // 189 (speed; user 11-27 「還有辦法壓縮時間嗎」): while the server thinks, the pointer goes to the field the
                 // reply is typed in (no click): the send's own move is then a few units, ~1 s off each reply
                 if let f = state.replyField {
@@ -1161,6 +1166,10 @@ extension AppModel {
     static let shareWholeScreen = CGPoint(x: 0.5, y: 0.569)
     func paneReshare(attempt n: Int, dockSeen: Bool) async -> Bool {
         DebugLog.write("watch: the system stopped the sharing; Echo shares again by itself (try \(n) of 3)")
+        // 224 (Echo 223, 12-04: the watch's windows cover the screen and the Dock stays down — never seen, so Echo in the
+        // background was never clicked to the front; user 12-04: 「同意，點橫幅」): Echo's own notice posted, its banner
+        // clicked where it comes down; the Dock's icon only if that did not bring Echo to the front
+        if UIApplication.shared.applicationState != .active, await paneBannerToFront() { DebugLog.write("watch: Echo in front by its banner") }
         if UIApplication.shared.applicationState != .active {
             guard dockSeen, let at = XiaoLanRecall.echoDockAt else {
                 DebugLog.write("watch: Echo's Dock icon not seen in the ten minutes before the sharing went; nothing clicked unseen")
@@ -1198,6 +1207,27 @@ extension AppModel {
         let ok = await back(5)
         DebugLog.write("watch: the system's sheet opened and 「共享整个屏幕」 clicked where it was measured: \(ok ? "shared again" : "still not shared")")
         return ok
+    }
+
+    /// 224: Echo's own notice posted afresh (the one before taken off first, so this one comes down as a banner) and the
+    /// banner clicked where the iPad brings banners down (XiaoLanPanes.reshareBanner), with no picture: the pointer is
+    /// where it was reckoned to be. No banner there (notices off, a focus on): the click falls on the left window's empty
+    /// title bar. True: Echo came to the front.
+    func paneBannerToFront() async -> Bool {
+        notifier.clearLinkAsks()
+        notifier.post(.mirroring, title: "小蓝的屏幕共享停了",
+                      body: "小蓝正在自己重新共享；没有恢复的话，请回到 Echo 重新共享整个屏幕。", run: "xiaolan-watch")
+        try? await Task.sleep(nanoseconds: 1_000_000_000)  // the banner coming down
+        let at = XiaoLanPanes.reshareBanner
+        do { try await pointer.reckonedTap(Double(at.x), Double(at.y)) } catch {
+            DebugLog.write("watch: Echo's banner not clicked: \(error.localizedDescription)")
+            return false
+        }
+        for _ in 0..<15 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 200_000_000) }
+        let front = UIApplication.shared.applicationState == .active
+        DebugLog.write(String(format: "watch: Echo's banner clicked at (%.3f, %.3f): %@", Double(at.x), Double(at.y),
+                              front ? "Echo in front" : "Echo not in front (no banner there?)"))
+        return front
     }
 
     /// 218: a call coming in on `side` is waited out (75 s at the most — a call rings for a minute); true: none shows.

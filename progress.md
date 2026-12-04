@@ -1,5 +1,21 @@
 # 当前进度
 
+## 2026-12-04 09:40（韓國）223 裝機實測（一）：共享斷了自己重開——沒走到，查出兩個擋路的問題（未修）
+- 裝好後 App 沒開過→測試通道拒連；使用者打開 Echo。剛啟動的 Echo 沒看過畫面、不知游標位置（`padHop` 要 `pos`），所以第一次共享只能人按「開始直播」：設計如此。
+- 重裝後語音辨識權限被清，開守候第一次回 409「先回答语音识别的问题」，log `listen: speech recognition 3` 後第二次開成功；照片、通知權限守候自己問並允許。
+- 測試：守候開著（左個微、右企微、Echo 在後），使用者停共享。實際是在 Echo 自己頁按「停止屏幕共享」（`stopNativeSharing`，刻意停止、不算 resumable，不重開是對的），所以系統停止那條路沒測到。
+- **問題 1（bug）**：00:32:18 先記到「a hand on the iPad」（使用者切回 Echo），之後共享沒了。`paneHandStillLong` 在沒有畫面時（`feed.frame` 被清、簽名空）每圈把 `handStillSince` 歸零→手動暫停永遠不結束；而這個判斷在 `guard board.connected, feed.watchable` 之前，所以「20 秒通知主人」「75 秒自己重開」整段都不會跑。3 分多鐘 log 一行都沒有。來電畫面若也被當成「有人操作」，正好就是 218 想救的那個情況。
+- **問題 2（設計）**：Echo 在背景時要點 Dock 上自己的圖示，條件是斷線前 10 分鐘內在畫面上看過 Dock（`echoIcon`）。守候版面下 Dock 一直收著（畫面上沒有），`dockSeen` 會是 false→不點、只通知。等於在背景時永遠不會自己重開。
+- 守候已關（`watch off`），共享關著；模擬伺服器 18970／18971 開著。
+
+## 2026-12-04 08:35（韓國）223 編譯完成：測試 CI 第 27 次終於拿到 xcode-27 並全過（1351／0），已推 main 並出 unsigned ipa
+- 測試側分支 CI `47136500770`（diag212 5a0f253）：前 26 次全 `failure, 0 step(s)`（xcode-27 沒機器），第 27 次 22:39Z 拿到機器、6 個步驟、`conclusion=success`，`Executed 1351 tests, with 0 failures (0 unexpected)`。
+- 編譯：`Shared.xcconfig` 版號 221→223（222 沒出過，直接跳），commit `12bd9cb`（訊息 `build 223 [tests]`），`git push build68 build123:main`（577b4ca → 12bd9cb）。
+- ipa run `47226135806`（workflow ipa.yml）：排隊約 9 分鐘即取得機器並產出 `IPhoneAgent-unsigned-ipa`（artifact 15784043568），一次就過，不需重排。整支 run 於 23:49Z `completed / success`，內建測試同為 `Executed 1351 tests, with 0 failures`。
+- 產物：`E:\桌面\XiaoLan-build223-unsigned.ipa`（4,537,741 bytes），`CFBundleVersion = 223`、`CFBundleShortVersionString = 1.0`、`CFBundleIdentifier = com.example.esp32agent.xiaolan`；sha256 `cbf7fa1b443013246429216f821aee7055e6eff64bc9a61147fa09b75dfbf3d5`（與 artifact 內 `ipa.sha256` 一致），旁置同名 `.sha256`。
+- 桌面清理：`XiaoLan-build221-unsigned.ipa`、`XiaoLan-build221-unsigned(1).ipa` 已送資源回收筒（刪前備份在 `%TEMP%\ipa221_backup`，4.5MB＋4.5MB）；`Pilot-build158-unsigned.ipa` 保留。舊的 `XiaoLan-build221-unsigned.ipa.sha256` 因不在授權清單內，暫留桌面（指向已刪的檔，可自行刪）。
+- 未做／待驗：CI 只驗編得過＋純計算測試；iPad 端的 `send` 新分支、企微側欄、自己學仍需裝機驗（`docs/pointer-self-learning.md` 最後一節的六件事）。222 從未出過，221 直接被 223 取代。
+
 ## 2026-12-04 01:30（韓國）223：新走法＋自己學寫進 App（本機 166bad4），CI 在跑；**沒推、沒編**，等使用者說「編譯」
 - 使用者同意把新走法和自己學都寫進去，並要求：不靠電腦、邊跑邊學、有人拖速度滑桿也要最快學回來、今晚量的數據當起點。
 - 寫了什麼、規則、怎麼關掉、裝機後要驗的六件事：`docs/pointer-self-learning.md` 最後一節。新檔 `ios/IPhoneAgent/Board/PadPlan.swift`、`ios/IPhoneAgentTests/Build223Tests.swift`；接在 `BoardCommands.swift` 的 `send` 和 `Pointer.swift` 的 `look`。
