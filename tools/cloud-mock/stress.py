@@ -50,6 +50,7 @@ class FakeDevice(threading.Thread):
         self.agent_busy, self.offline, self.stop, self.forget = False, False, False, False
         self.groups = set()  # the chats its WeChat is in (a reply asked of it elsewhere: 找不到)
         self.on_screen = None  # a chat title it wrongly sits in when it asks to send
+        self.fail_after_send = False  # sends once approved, then its run ends failed (its finishing check)
         self.current, self.got = None, []
 
     def event(self, tid, status, **extra):
@@ -89,6 +90,8 @@ class FakeDevice(threading.Thread):
                                                                       'destination': self.on_screen or f'{chat}(5)'})
                 ok = call(self.port, 'GET', f'/api/v1/tasks/{tid}').get('approval') == 'approved'
                 answer, status = ('已发送', 'succeeded') if ok else ('没有发送：这条消息未获批准', 'cancelled')
+                if ok and self.fail_after_send:
+                    answer, status = '失败：说了 3 次做完但没做到', 'failed'
             else:
                 answer = '已发送'
         self.event(tid, status, result={'answer': answer})
@@ -120,7 +123,7 @@ def sim(port):
     # 2. 大藍 busy: the next any-status goes to 小藍; messages one at a time, in order
     dalan.agent_busy = True
     time.sleep(0.8)
-    st = add(port, 'device_status', {})
+    st = add(port, 'device_status', {}, 'any', {'app': 'wechat', 'chat': '蓝海乐'})
     ids = [add(port, 'wechat_send', {'app': 'wechat', 'chat': '测试群', 'text': f'sim2-{i}'}) for i in range(3)]
     ts = wait_all(port, [st] + ids, 30)
     check('busy 大藍: an any-status to 小藍', ts[st].get('assigned_to') == 'ipad_xiaolan_01')
@@ -213,6 +216,16 @@ def sim(port):
     check('大藍 on the wrong chat: its send refused', ts.get('reply-' + q, {}).get('approval') == 'rejected')
     check('… and 小藍 sends it', ts.get('reply2-' + q, {}).get('assigned_to') == 'ipad_xiaolan_01' and ts['reply2-' + q]['status'] == 'succeeded')
     dalan.on_screen = None
+
+    # 11. 大藍 sent it (approved) but its run ends failed: taken as sent, 小藍 does not send it again
+    dalan.fail_after_send = True
+    q = call(port, 'POST', '/api/v1/tasks', {'type': 'phone_task', 'input': {'instruction': '打开地图'}, 'target_device': 'any',
+                                             'reply_to': {'app': 'wechat', 'chat': '测试群'}})['task_id']
+    wait_all(port, [q], 20)
+    time.sleep(5)
+    ts = {t['task_id']: t for t in call(port, 'GET', '/api/v1/tasks')['tasks']}
+    check('approved then failed: no second send by 小藍', ts.get('reply-' + q, {}).get('approval') == 'approved' and 'reply2-' + q not in ts)
+    dalan.fail_after_send = False
 
     dalan.stop = xiaolan.stop = True
     for name, ok in checks:

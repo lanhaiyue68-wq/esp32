@@ -96,6 +96,7 @@ try:
     MEMBERS = json.load(open(MEMBERS_FILE, encoding='utf-8'))
 except Exception:
     MEMBERS = {}
+MISSES = {}  # replies 大藍 did not get into a chat in a row, by device|app|chat
 NOT_THERE = ('找不到', '没有找到', '没找到', '搜索不到', '不存在', '没有这个', '不在这个群', '没有加入')
 
 
@@ -128,7 +129,8 @@ def reply_home(t, d):
     Who (user 12-04: 「大藍如果在對應群里面就大藍來回…不在再由小藍來回」): a result of 大藍's goes back from 大藍's own
     WeChat when it is in that chat (or not known yet: it tries, and says if the chat is not there), as its next job;
     else, or when it could not, from 小藍."""
-    where = t.get('reply_to') or REPLY
+    # a status goes back only when its task says where (12-04: every any-status to 蓝海乐 was 7 messages in a round)
+    where = t.get('reply_to') or (REPLY if t['type'] == 'phone_task' else None)
     if not where or t['type'] not in ('phone_task', 'device_status') or t.get('replied') or t.get('reply_of'):
         return
     t['replied'] = True
@@ -169,11 +171,23 @@ def reply_done(t, d):
     if not where or not text:
         return
     ans = str((t.get('result') or {}).get('answer') or '')
+    # 12-04 10:48: 大藍 sent it (the server had approved that chat and those words), then its own finishing check refused
+    # 「done」 three times (the words named 天气, an app this run never opened) and it ended failed; 小藍 sent it again →
+    # twice in 测试群. Approved is taken as sent, whatever the run's end.
+    if t.get('approval') == 'approved':
+        MISSES.pop(f"{d}|{where.get('app', 'wechat')}|{where.get('chat', '')}", None)
+        learn(d, where.get('app', 'wechat'), where.get('chat', ''), True)
+        log('reply_sent', {'task_id': t['task_id'], 'by': '大蓝', 'status': t['status']})
+        return
     if t['status'] == 'succeeded' and not any(w in ans for w in NOT_THERE):
         learn(d, where.get('app', 'wechat'), where.get('chat', ''), True)
         return
-    if any(w in ans for w in NOT_THERE):
-        learn(d, where.get('app', 'wechat'), where.get('chat', ''), False)
+    app, chat = where.get('app', 'wechat'), where.get('chat', '')
+    # 12-04 10:52 and 10:58: 大藍 twice did not get a reply into 蓝海乐 (steps ran out; taps that did nothing), never
+    # asking to send: two such misses in a row for a chat count as not there, so 大藍's time is not spent on it again
+    misses = MISSES[f'{d}|{app}|{chat}'] = MISSES.get(f'{d}|{app}|{chat}', 0) + 1
+    if any(w in ans for w in NOT_THERE) or misses >= 2:
+        learn(d, app, chat, False)
     by_xiaolan('reply2-' + t['reply_of'], where, text, t['reply_of'])
 
 
