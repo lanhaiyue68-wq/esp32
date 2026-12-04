@@ -24,9 +24,11 @@ def call(port, method, path, body=None):
         return json.loads(r.read() or b'{}')
 
 
-def add(port, kind, inp, target='any'):
-    return call(port, 'POST', '/api/v1/tasks', {'type': kind, 'input': inp, 'target_device': target,
-                                                'requires_approval_before_external_action': False})['task_id']
+def add(port, kind, inp, target='any', reply_to=None):
+    body = {'type': kind, 'input': inp, 'target_device': target, 'requires_approval_before_external_action': False}
+    if reply_to:
+        body['reply_to'] = reply_to  # the chat the result goes back to (大藍 there itself when it is in it, else 小藍)
+    return call(port, 'POST', '/api/v1/tasks', body)['task_id']
 
 
 def wait_all(port, ids, timeout):
@@ -219,7 +221,7 @@ def sim(port):
     return 1 if bad else 0
 
 
-def load(port, n, chat, wework_chat, burst, timeout, target, queries=()):
+def load(port, n, chat, wework_chat, burst, timeout, target, queries=(), query_chats=()):
     """Real devices: n tasks, in bursts of `burst` every 20 s; messages only to the given chats. Each burst also gives
     the next of `queries` (大藍's read-only cross-app jobs, Duet 05) for "any": 大藍 when free, else it waits for 大藍."""
     mix = [('device_status', {})]
@@ -236,7 +238,9 @@ def load(port, n, chat, wework_chat, burst, timeout, target, queries=()):
             ids.append(add(port, kind, inp, target))
             k += 1
         if queries:
-            ids.append(add(port, 'phone_task', {'instruction': queries[(k // max(burst, 1) - 1) % len(queries)]}, 'any'))
+            i = k // max(burst, 1) - 1
+            back = {'app': 'wechat', 'chat': query_chats[i % len(query_chats)]} if query_chats else None
+            ids.append(add(port, 'phone_task', {'instruction': queries[i % len(queries)]}, 'any', back))
         print(f'{k}/{n} added', flush=True)
         if k < n:
             time.sleep(20)
@@ -273,13 +277,15 @@ def main():
     p.add_argument('--target', default='any')
     p.add_argument('--timeout', type=int, default=900)
     p.add_argument('--queries', default='', help='大藍 queries separated by ;')
+    p.add_argument('--query-chats', default='', help='chats the results of queries go back to, in turn (测试群,蓝海乐)')
     a = p.parse_args()
     if not TOKEN:
         sys.exit('set MOCK_TOKEN first')
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     if a.mode == 'sim':
         return sim(a.port)
-    return load(a.port, a.n, a.chat, a.wework_chat, a.burst, a.timeout, a.target, [q for q in a.queries.split(';') if q.strip()])
+    return load(a.port, a.n, a.chat, a.wework_chat, a.burst, a.timeout, a.target, [q for q in a.queries.split(';') if q.strip()],
+                [c.strip() for c in a.query_chats.split(',') if c.strip()])
 
 
 if __name__ == '__main__':
