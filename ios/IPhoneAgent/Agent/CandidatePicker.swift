@@ -245,6 +245,16 @@ enum CandidatePicker {
         return CGPoint(x: p.box.midX, y: p.box.midY)
     }
 
+    /// 12-05 list #3: the "不允许粘贴" button of the same prompt (zh-Hans, zh-Hant, English), if it is up.
+    static func denyPaste(rows: [[Piece]]) -> CGPoint? {
+        let words = ["不允许粘贴", "不允許貼上", "不允許粘貼", "dontallowpaste", "don'tallowpaste", "don’tallowpaste"]
+        guard let p = rows.flatMap({ $0 }).first(where: { piece in
+            let t = piece.text.filter { !$0.isWhitespace }.lowercased()
+            return words.contains(t)
+        }) else { return nil }
+        return CGPoint(x: p.box.midX, y: p.box.midY)
+    }
+
     /// How often the whole `text` shows above the keyboard. A paste must add the whole text, not just its prefix.
     static func count(_ text: String, in jpeg: Data) -> Int {
         shows(text, in: jpeg)

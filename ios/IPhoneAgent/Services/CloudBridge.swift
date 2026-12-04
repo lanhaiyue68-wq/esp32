@@ -72,6 +72,15 @@ import Foundation
 
     var configured: Bool { !server.isEmpty && !device.isEmpty && !token.isEmpty }
 
+    /// 12-05 list #12 (user 12-04: 「私信大藍『讓小藍…』，小藍做完私信回」): the owner's words from a private chat handed
+    /// to the server, which gives them to 小藍; 小藍 says how it went in the same chat. True when the server took them.
+    func handOff(_ text: String, chat: String, app: String = "wechat") async -> Bool {
+        guard enabled, configured, !text.isEmpty, !chat.isEmpty else { return false }
+        let body: [String: Any] = ["device_id": device, "text": text, "reply_to": ["app": app, "chat": chat]]
+        guard let (code, _) = try? await send("POST", "/api/v1/devices/\(Self.escaped(device))/handoff", body) else { return false }
+        return (200..<300).contains(code)
+    }
+
     /// For as long as the app lives.
     func loop() async {
         while !Task.isCancelled {

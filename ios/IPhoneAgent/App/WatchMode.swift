@@ -236,6 +236,18 @@ enum WatchSettings {
     /// (logs 11-06); "收到" is typed in place in a few seconds, like "你好".
     static let taskAcknowledgement = "收到"
 
+    /// 12-05 list #12: the owner's words in a private chat asking for 小藍 (让/叫/请…小蓝…), without the passcode, for the
+    /// server to hand over; nil when they do not name 小藍 first.
+    static func handOffToXiaolan(_ request: String, pin: String) -> String? {
+        var text = request
+        if pin.count >= 4 { text = text.replacingOccurrences(of: pinPattern(pin), with: "", options: .regularExpression) }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let asks = #"^(?:大[蓝藍][，,\s]*)?(?:你)?(?:去|帮我)?(?:让|讓|叫|请|請|喊|找|通知|交给|交給)\s*小[蓝藍]"#
+        return text.range(of: asks, options: .regularExpression) == nil ? nil : text
+    }
+
+    static let handedToXiaolanReply = "好的，已经交给小蓝去办了，办完小蓝会在这里回您"
+
     /// An acknowledgement is a courtesy, not permission to execute an independently authenticated request.
     static func canStartTask(replySent: Bool, sources: [ReadMessage], rules: Rules) -> Bool {
         replySent || phoneRequest(sources, rules) != nil
@@ -1439,16 +1451,33 @@ extension AppModel {
     /// user: "真正到工作的时候，不能工作着它突然间就断了"): a watch that was on when the app went away (not stopped on purpose)
     /// starts again by itself once the board and the screen sharing are back, tried every 10 s for 20 minutes.
     static let resumeWatchKey = "watchResumeV1"
+    static let resumeWatchTries = 4320  // every 10 s: 12 hours (was 120: 20 minutes)
     func resumeWatchAfterRelaunch() {
         guard UserDefaults.standard.bool(forKey: Self.resumeWatchKey) else { return }
         DebugLog.write("watch: was on when the app went away; it comes back once the board and the screen sharing are")
+        // 12-05 list #15 (Echo 228 on the iPad 12-05 01:11: iOS stopped Echo for its CPU; relaunched, the board came back
+        // but not the sharing, and this waited 20 minutes unseen, then gave up — five hours of nothing, nobody told): it
+        // waits up to 12 hours, and with no sharing the owner is told once (the notice lived only in the watch loop,
+        // which a relaunch has not started). No click is made unseen here: the pointer's place is not known after one.
         Task { @MainActor [weak self] in
-            for _ in 0..<120 {
+            var told = false
+            for k in 0..<Self.resumeWatchTries {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
                 guard let self, !self.watching else { return }
                 if self.startWatch() == nil {
                     DebugLog.write("watch: resumed after a relaunch")
                     return
+                }
+                if !told, k >= 2, !self.feed.watchable {
+                    told = true
+                    DebugLog.write("watch: relaunched with no screen sharing; the owner told")
+                    #if XIAOLAN
+                    let title = "小蓝被系统重启了，屏幕共享断了"
+                    #else
+                    let title = "Pilot 被系统重启了，屏幕共享断了"
+                    #endif
+                    self.notifier.post(.mirroring, title: title, body: "请回到 App 重新共享整个屏幕，守候会自己接着做。",
+                                       run: "xiaolan-watch")
                 }
             }
         }
@@ -2058,7 +2087,13 @@ extension AppModel {
                 let look = !owner && original == nil && due.allSatisfy { WatchSettings.lookOwner($0, rules) }
                 DebugLog.write("watch: \(chat): owner \(owner), passcode missing \(needsPasscode), phone task \(request != nil), look \(look)")
                 let decided: (reply: String, task: String)
-                if let request {
+                if let request, let forXiaolan = WatchSettings.handOffToXiaolan(request, pin: WatchSettings.ownerPIN),
+                   await cloud.handOff(forXiaolan, chat: chat) {
+                    // 12-05 list #12: 「让小蓝…」 goes to 小藍 through the server; 小藍 answers in this chat. Refused by the
+                    // server (not something 小藍 does) or no server: the phone does it itself, as before.
+                    DebugLog.write("watch: \(chat): handed to 小蓝 through the server")
+                    decided = (WatchSettings.handedToXiaolanReply, "")
+                } else if let request {
                     decided = (WatchSettings.taskAcknowledgement, request)
                 } else if original != nil {
                     decided = (WatchSettings.missingRetryTaskReply, "")

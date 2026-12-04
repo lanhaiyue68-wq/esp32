@@ -133,6 +133,9 @@ extension Pointer: Gestures {}
     private(set) var notes: [String] = []
     /// The text read on the screen the last reply was made on (with where it is): what a tap lands on, and how big it is.
     private var readRows: [[CandidatePicker.Piece]] = []
+    /// When this run last pasted (its own paste prompt is answered with allow; any other is refused, list #3).
+    private var lastPasteAt = 0.0
+    static let ownPasteSeconds = 90.0  // a copy in WeChat, then 抖音 opened and its prompt up, took ~30-60 s on the phone
     /// D86: the Calculator result a note was last refused for (a second note on the same result is kept).
     private var calcNoteRefused: String?
     /// D100: the goal's items a note on a sum in brackets was refused for (once each).
@@ -994,6 +997,10 @@ extension Pointer: Gestures {}
 
     static func unvisitedApps(task: String, steps: [JObject]) -> [String] {
         if steps.contains(where: { $0["action"]?.str == "takeover" }) { return [] }  // the user did part of it by hand
+        // 12-05 list #4 (12-04 10:48Z and 22:5x over the Duet server: a reply whose words named 天气 and 抖音 was refused
+        // "never went into 天气" three times after it was sent): apps named in the words to send are no apps to go into.
+        var task = task
+        for words in messageParts(task) where !words.isEmpty { task = task.replacingOccurrences(of: words, with: " ") }
         var goal = Self.withoutSettingUp(AppNames.hans(task).lowercased().replacingOccurrences(
             of: #"(不要|不用|不必|别|勿|禁止)[^，,。；;！!？?\n]*"#, with: " ", options: .regularExpression))
         // D140, 145's CI: 用Safari搜索“深圳天气” asked for 天气 to be opened, and App Store 搜索“高德地图” for 高德. Words
@@ -2557,6 +2564,10 @@ extension Pointer: Gestures {}
     /// "先發「k02第一句」，再發「k02第二句」" asked approval for the first only; the second, read as words the goal names
     /// that are not its message (like a chat's name), went out unasked.
     static func messageParts(_ task: String) -> [String] {
+        // 12-05 list #5/#11: the server's 「原文照发：…」 words are the message; the quotes inside them are not looked at
+        if let given = verbatimText(task) {
+            return [given] + messageParts(task.replacingOccurrences(of: given, with: " "))
+        }
         guard let re = try? NSRegularExpression(pattern: #"[「“"]([^」”"]+)[」”"]"#) else { return [] }
         let ns = task as NSString
         let matches = re.matches(in: task, range: NSRange(location: 0, length: ns.length))
@@ -2620,6 +2631,10 @@ extension Pointer: Gestures {}
         // one stray letter and went out unasked, like a search; typed as 北京明天最高13度 (two strays) it was held as some other
         // message, and the owner's runner turned it down. The goal's message with its placeholder filled is that message.
         if fillsPlaceholder(typed, task: task) { return publishes(task) }
+        // 12-05 list #11 (12-04 22:4x over the Duet server: 「蓝海乐」 typed in WeChat's search to find the chat went out for
+        // approval as a message, with no chat open (no destination), was refused, and the whole reply ended): the chat a
+        // goal names, typed alone, is that chat searched for, unless it is the message itself.
+        if goalChatNames(task).map(key).contains(typed), !messageParts(task).map(key).contains(typed) { return false }
         guard !typed.isEmpty, goal.contains(typed) || takenFrom(typed, goal) else { return chatApp || publishes(task) }
         guard publishes(task) else { return false }
         let messages = messageParts(task).map(key).filter { !$0.isEmpty }
@@ -3611,6 +3626,7 @@ extension Pointer: Gestures {}
                 }
                 act["x"] = .num(x.rounded())
                 act["y"] = .num(y.rounded())
+                if Self.refusesStatusPill, Self.onStatusPill(act) { stop = "a learned tap on the top-left status pill"; break walk }
                 // D122, q143n on 144 (n08): a remembered way opened 高德 by its icon; no thought named it, and "this run
                 // never went into 高德" refused a right answer three times. The label tapped goes with the step.
                 if let anchor = step.anchor { act["text"] = .str(anchor) }
@@ -3863,6 +3879,13 @@ extension Pointer: Gestures {}
                 act = ["action": .str("fail"), "reason": .str(Self.verifyFailReason(app, asked: done != nil))]
             }
             let name = act["action"]?.str ?? ""
+            // 12-05 list #5 (12-04 10:27Z over the Duet server: 「原文照发」 words went out with two 的 and the spaces around
+            // → dropped, and 22:56 with the tail cut): the goal's verbatim words, typed nearly so, are typed as given.
+            if name == "type", let given = Self.verbatimText(task), let typed = act["text"]?.str, typed != given,
+               Self.nearlyVerbatim(typed, given) {
+                act["text"] = .str(given)
+                DebugLog.write("type: the goal's verbatim words put back (the model typed “\(typed.prefix(40))”)")
+            }
             var justSent: String?
             if endAfterSend != nil, !sentTexts.isEmpty, unsent == nil, !["wait", "done", "fail"].contains(name) {
                 record(planned.shot, ["action": .str("send verification"), "reason": .str(Self.sendVerificationReason)])
@@ -4231,7 +4254,12 @@ extension Pointer: Gestures {}
                     // 133 over the cloud 11-14 (y3): “iPhone 17” searched in 微信's 搜一搜 counted as sent; typed again
                     // over the box's old words it was refused 16 times. What the goal says to search is a search.
                     ?? (Self.inChatApp(steps, task: task) && sentTexts.contains(typedNow)
-                        && !Self.goalSearches(task).contains(typedNow) ? typedNow : nil)
+                        && !Self.goalSearches(task).contains(typedNow)
+                        // 12-05 list #11 (12-04 19:2x: 「App Store」 typed again in Search after the box was cleared was
+                        // refused as sent; the run swiped about until it ran out): Search, and a goal's chat looked
+                        // for by its name, are searches.
+                        && !AppPlaces.inSearch(readRows)
+                        && !Self.goalChatNames(task).map(Self.typedKey).contains(typedNow) ? typedNow : nil)
                 let titleNow = screen?.frame.flatMap { WatchReport.navigationTitle(in: $0) }
                 // D111, z6 on 142 (item 46): told the goal's "Z6全部做完" had not gone out in this run, Codex typed
                 // "Z6全部做完12:42" (item 12's "Z6验证" takes the time; 46's does not), and it went out on an approval.
@@ -4302,7 +4330,12 @@ extension Pointer: Gestures {}
                 }
                 // Build 121 over the cloud 11-11: a 抖音 share link was pasted into 测试群 (cmd+v) and sent with Return with
                 // no approval asked: only typed text was held. What is pasted counts as typed.
-                if Self.pastes(act) { unsent = Self.pastedText(pasteboard()); quietSinceSend = 0; pasteFrame = screen?.frame ?? planned.shot }
+                if Self.pastes(act) {
+                    unsent = Self.pastedText(pasteboard()); quietSinceSend = 0; pasteFrame = screen?.frame ?? planned.shot
+                    lastPasteAt = now()
+                }
+                // A copy (抖音's share text copied in WeChat, then 抖音 opened) makes the next paste prompt this run's own.
+                if name == "tap", Self.touchesPasteboard(act) { lastPasteAt = now() }
                 // The tap after one that changed nothing goes through the eye (missed: aimed), so it lands on the spot.
                 // Moving it around the spot moved it off the button (淘寶's 加入購物車, 10 clicks above it, over USB 11-09).
                 if name == "swipe", Self.swipedToTheEnd(act, after: steps) {
@@ -4312,6 +4345,13 @@ extension Pointer: Gestures {}
                         return try await changeOfPlan(planned.shot, "kept swiping a way that moves nothing")
                     }
                     record(planned.shot, ["action": .str("refused"), "reason": .str(Self.endReachedReason)])
+                    return false
+                }
+                // 12-05 list #2 (user 12-04: 「不准點大藍左上角」): on the iPhone the red pill at the top left is the screen
+                // recording's; a tap there stops the sharing and the run goes blind. Never tapped; back is the swipe.
+                if Self.refusesStatusPill, Self.onStatusPill(act) {
+                    record(planned.shot, ["action": .str("refused"), "reason": .str(Self.statusPillReason)])
+                    DebugLog.write("tap: refused at the top-left status pill (\(act["x"]?.double ?? 0), \(act["y"]?.double ?? 0))")
                     return false
                 }
                 if name == "tap", Self.deadTwiceHere(deadTaps, act, scene: screenScene) {
@@ -4974,6 +5014,7 @@ extension Pointer: Gestures {}
     /// twice: the first frame may come from before the paste).
     private func pasteChecked(_ text: String, phone: Gestures) async throws -> Bool {
         let before = await freshFrame().map { CandidatePicker.count(text, in: $0) } ?? 0
+        lastPasteAt = now()
         try await phone.key("cmd+v")
         var after = await freshFrame()
         if let shown = after, let allow = CandidatePicker.allowPaste(in: shown) {  // iOS asks: allow, once
@@ -6443,6 +6484,18 @@ extension Pointer: Gestures {}
         } else {
             readRows = []
         }
+        // 12-05 list #3 (user 12-04: JD／淘宝／拼多多 set to refuse): an app asking to paste what this run did not paste
+        // (a shopping app reading the pasteboard as it opens) is refused at once, not left to the model to answer.
+        if let deny = CandidatePicker.denyPaste(rows: readRows), now() - lastPasteAt > Self.ownPasteSeconds, let phone {
+            try? await phone.tap(Double(deny.x), Double(deny.y), aim: true)
+            DebugLog.write("look: an app asked to paste what this run did not paste; refused")
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            try? await screen?.requireFrame(after: nil)
+            if let again = screen?.frame {
+                readFrame = again  // the picture the model gets is this one too
+                readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
+            }
+        }
         // D18: what showed only while the last hold was down (a chart's value under the finger).
         if let held = heldFrame {
             heldFrame = nil
@@ -6582,6 +6635,86 @@ extension Pointer: Gestures {}
     /// Half the size of the text a tap lands on (a little smaller than its box): the tap is surely on it inside that.
     /// 122.1 on the phone: only 10 of 60 taps used it; the model aims at a button's middle, its label's box is smaller,
     /// so a tap up to 1.2% outside the text counts as on it (122.2).
+    // MARK: 12-05 list (Duet night run and the 12-04 rounds over the server)
+
+    /// #2: on the iPhone (Pilot) the top-left corner of the status bar is the screen recording's red pill.
+    #if XIAOLAN
+    static let refusesStatusPill = false
+    #else
+    static let refusesStatusPill = true
+    #endif
+    static let statusPillReason = "Refused: the top-left corner of the status bar (the red time pill) stops the screen "
+        + "sharing and the run goes blind. Never tap there. To go back use back (the swipe from the left edge), or tap a "
+        + "back arrow below the status bar."
+
+    /// A tap, hold or double tap in the status bar's top-left (0-1000: x < 250, y < 60).
+    static func onStatusPill(_ act: JObject) -> Bool {
+        guard ["tap", "hold", "double_tap", "doubletap"].contains(act["action"]?.str ?? ""),
+              let x = act["x"]?.double, let y = act["y"]?.double else { return false }
+        return x < 250 && y < 60
+    }
+
+    /// #1: a tap on an app's name on the Home Screen goes to its icon (the name is under it; between two rows of icons
+    /// the spot opens nothing). nil: not the Home Screen, or not on a name in the icon columns.
+    static func iconOverLabel(at p: CGPoint, rows: [[CandidatePicker.Piece]]) -> CGPoint? {
+        guard AppPlaces.looksLikeHome(rows) else { return nil }
+        let columns: [CGFloat] = [0.15, 0.38, 0.62, 0.85]
+        guard let label = rows.joined().first(where: { piece in
+            let text = piece.text.filter { !$0.isWhitespace }
+            return (1...8).contains(text.count) && !text.allSatisfy(\.isNumber)
+                && (0.1...0.9).contains(piece.box.midY) && columns.contains { abs($0 - piece.box.midX) < 0.05 }
+                && piece.box.insetBy(dx: -0.01, dy: -0.008).contains(p)
+        }) else { return nil }
+        return AppPlaces.icon(above: CGPoint(x: label.box.midX, y: label.box.midY))
+    }
+
+    /// #5: the words a goal says to send as they are (the server's 「原文照发：…」), up to the sentence after them.
+    static func verbatimText(_ task: String) -> String? {
+        guard let mark = task.range(of: #"原文照[发發]\s*[:：]\s*"#, options: .regularExpression) else { return nil }
+        var rest = String(task[mark.upperBound...])
+        if let end = ["　", "\n"].compactMap({ rest.range(of: $0)?.lowerBound }).min() { rest = String(rest[..<end]) }
+        let words = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? nil : words
+    }
+
+    /// #5: typed nearly as given: the same but for spaces, a few characters, or a tail cut off (kept ≥ 60%).
+    static func nearlyVerbatim(_ typed: String, _ given: String) -> Bool {
+        let a = Array(typed.filter { !$0.isWhitespace }), b = Array(given.filter { !$0.isWhitespace })
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        if b.starts(with: a), a.count * 10 >= b.count * 6 { return true }
+        guard abs(a.count - b.count) <= max(2, b.count / 8) else { return false }
+        var row = Array(0...b.count)
+        for i in 1...a.count {
+            var next = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                next[j] = min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            row = next
+        }
+        return row[b.count] <= max(2, b.count / 8)
+    }
+
+    /// #3: a tap that copies or pastes (复制, 复制链接, 粘贴…): a paste prompt after it is this run's own.
+    static func touchesPasteboard(_ act: JObject) -> Bool {
+        let said = ["thought", "thought_zh", "text"].compactMap { act[$0]?.str }.joined(separator: " ").lowercased()
+        return ["复制", "複製", "拷贝", "粘贴", "貼上", "粘貼", "copy", "paste"].contains { said.contains($0) }
+    }
+
+    /// #11, #14: the chats a goal names to go into (在微信「蓝海乐」里…, 到「测试群」…), as written.
+    static func goalChatNames(_ task: String) -> [String] {
+        let pattern = #"(?:在|到|去|进|進|往)\s*(?:微信|企业微信|企業微信|企微|个微|個微)?\s*(?:的|里的|裡的)?\s*[「“"]([^」”"]{1,20})[」”"]"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let goal = verbatimText(task).map { task.replacingOccurrences(of: $0, with: " ") } ?? task  // not in the words to send
+        let ns = goal as NSString
+        var names: [String] = []
+        for m in re.matches(in: goal, range: NSRange(location: 0, length: ns.length)) {
+            let name = ns.substring(with: m.range(at: 1))
+            if !names.contains(name) { names.append(name) }
+        }
+        return names
+    }
+
     static func textHalf(at p: CGPoint, in rows: [[CandidatePicker.Piece]]) -> (x: Double, y: Double)? {
         for piece in rows.joined() where piece.box.insetBy(dx: -0.012, dy: -0.012).contains(p) {
             let hx = Double(piece.box.width) / 2 * 0.8, hy = Double(piece.box.height) / 2 * 0.8
@@ -6598,9 +6731,20 @@ extension Pointer: Gestures {}
             // D118: the same spot again after the model said the last tap there did nothing: aimed.
             let again = lastTap.map { abs(Double($0.x) - p("x")) <= 0.03 && abs(Double($0.y) - p("y")) <= 0.03 } ?? false
                 && Self.saysTapDidNothing((a["thought"]?.str ?? "") + " " + (a["thought_zh"]?.str ?? ""))
-            lastTap = CGPoint(x: p("x"), y: p("y"))
-            if let half = Self.textHalf(at: CGPoint(x: p("x"), y: p("y")), in: readRows) { phone.aimLoosely(half.x, half.y) }
-            try await phone.tap(p("x"), p("y"), aim: (a["precise"]?.bool ?? false) || missed || aimNext || again)
+            if Self.refusesStatusPill, Self.onStatusPill(a) {  // 12-05 list #2: the last guard (a plan, a route, a takeover)
+                DebugLog.write("tap: not done at the top-left status pill")
+                return
+            }
+            // 12-05 list #1 (12-04 19:2x over the Duet server: on the Home Screen the model aimed at an app's name under
+            // its icon, y≈0.178, between two rows, and nothing opened; the icon itself, 0.04 higher, opens it).
+            var spot = CGPoint(x: p("x"), y: p("y"))
+            if let icon = Self.iconOverLabel(at: spot, rows: readRows) {
+                DebugLog.write(String(format: "tap: an app's name on the Home Screen; its icon above it (%.3f, %.3f)", icon.x, icon.y))
+                spot = icon
+            }
+            lastTap = spot
+            if let half = Self.textHalf(at: spot, in: readRows) { phone.aimLoosely(half.x, half.y) }
+            try await phone.tap(Double(spot.x), Double(spot.y), aim: (a["precise"]?.bool ?? false) || missed || aimNext || again)
             aimNext = false
         case "swipe":
             // D109: up or down a feed of one video a screen (抖音, 快手): one quick stroke, as a finger does.

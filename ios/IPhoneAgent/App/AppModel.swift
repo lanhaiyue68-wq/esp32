@@ -112,7 +112,13 @@ import UIKit
     var cloudSink: AnyCancellable?
     /// WeChat watch (WatchMode.swift): waiting on WeChat, a short run whenever new messages show up.
     @Published var watching = false
-    @Published var watchStatus = ""
+    /// 12-05 list #15: published only when it changes (the waiting loop set the same words every second, and every set
+    /// redrew the pages, in the background too).
+    var watchStatus: String {
+        get { watchStatusShown }
+        set { if newValue != watchStatusShown { watchStatusShown = newValue } }
+    }
+    @Published private(set) var watchStatusShown = ""
     @Published var watchHandled = 0
     @Published var watchRead = 0  // messages read since the watch started (ReadLog keeps them)
     var watchJob: Task<Void, Never>?
@@ -287,7 +293,10 @@ import UIKit
         }
         agent.pasteboard = { UIPasteboard.general.string }
         agent.readsScreenText = !MockMode.on
-        agent.plannerLeadsUnknown = !MockMode.on
+        // 12-05 list #8 (user 12-04: 「大藍以自己跑為主，訓練很久了，實在跑不通才讓 Codex 上」): a task not done before is
+        // the executor's too; the planner comes when it stalls (the part budget), as for any other task. Was !MockMode.on
+        // (user 11-09: unknown tasks Codex first).
+        agent.plannerLeadsUnknown = false
         AgentControl.handle = { [weak self] command in await self?.control(command) }
         AgentRequests.handle = { [weak self] request in await self?.handle(request) ?? AgentRequests.unavailable }
         notifier.onAction = { [weak self] action, run in self?.notificationAction(action, run: run) }
@@ -316,7 +325,7 @@ import UIKit
             }
         }
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.metrics.enteredForeground(); DebugLog.write("app: foreground") }
+            MainActor.assumeIsolated { self?.metrics.enteredForeground(); self?.showUnshownLog(); DebugLog.write("app: foreground") }
         }
         if MockMode.on { startMock() }
         runs.reload()
@@ -419,8 +428,24 @@ import UIKit
     func clearLog() { log.removeAll() }
 
     func say(_ text: String) {
-        log = Array((log + [LogLine(text: text)]).suffix(200))
         DebugLog.write(text)
+        // 12-05 list #15 (Echo 228 on the iPad 12-05 01:11: iOS stopped Echo for 48 s of CPU in 60 s in the background,
+        // about half of it SwiftUI redrawing pages nobody saw: every board command, pointer move and signal reading said
+        // here was published): in the background the lines wait, and show when the app is in front again.
+        if UIApplication.shared.applicationState == .background {
+            unshownLog = Array((unshownLog + [LogLine(text: text)]).suffix(200))
+            return
+        }
+        log = Array((log + unshownLog + [LogLine(text: text)]).suffix(200))
+        unshownLog = []
+    }
+    private var unshownLog: [LogLine] = []
+
+    /// The lines said in the background, shown once the app is in front.
+    func showUnshownLog() {
+        guard !unshownLog.isEmpty else { return }
+        log = Array((log + unshownLog).suffix(200))
+        unshownLog = []
     }
 
     // MARK: - setup and diagnostics

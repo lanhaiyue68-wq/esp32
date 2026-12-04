@@ -139,6 +139,24 @@ import Foundation
         return " (" + thought.prefix(70).replacingOccurrences(of: "\n", with: " ") + ")"
     }
 
+    /// 12-05 list #9 (12-04 over the Duet server: ways remembered with their wrong turns, then followed again): a tap that
+    /// went somewhere and straight back — the next thing done is back, with nothing read, noted or typed there, and the
+    /// screen after it the one before the tap — is a wrong turn; both steps are left out of the way. Indices of `steps`.
+    nonisolated static func detourSteps(_ steps: [JObject], shots: [Int: Data]) -> Set<Int> {
+        let work: Set<String> = ["note", "readup", "listen", "hold", "type", "compose", "key", "press", "path", "circle", "swipe"]
+        var out = Set<Int>()
+        for (i, s) in steps.enumerated() where s["action"]?.str == "tap" && s["changed"] != .bool(false) {
+            guard let k = steps.indices.first(where: { $0 > i && !["stale plan", "refused", "blocked"].contains(steps[$0]["action"]?.str ?? "") }),
+                  steps[k]["action"]?.str == "back", steps[k]["changed"] != .bool(false),
+                  !steps[(i + 1)..<k].contains(where: { work.contains($0["action"]?.str ?? "") }),
+                  let before = shots[i].flatMap(Vision.experienceScene),
+                  let after = steps.indices.first(where: { $0 > k && shots[$0] != nil }).flatMap({ shots[$0] }).flatMap(Vision.experienceScene),
+                  sceneDistance(before, after) <= 0.5 else { continue }
+            out.formUnion([i, k])
+        }
+        return out
+    }
+
     /// The whole way of a finished run: every action that did something, in order (what changed nothing is left out).
     nonisolated static func recipe(steps: [JObject], shots: [Int: Data],
                                    label: (Data, CGPoint) -> (text: String, centre: CGPoint)?) -> [String]? {
@@ -148,8 +166,9 @@ import Foundation
         // s3 (a new WeChat group) followed "open WeChat; tap the group" from a run that had found the group made, and went
         // back and forth through the old group for 20 steps. Only a clean run, whole, of a few steps or more is a way.
         guard !steps.contains(where: { stuckMarks.contains($0["action"]?.str ?? "") }) else { return nil }
+        let detour = detourSteps(steps, shots: shots)
         var lines: [String] = []
-        for (i, s) in steps.enumerated() where s["changed"] != .bool(false) && s["performed"] != .bool(false) {
+        for (i, s) in steps.enumerated() where s["changed"] != .bool(false) && s["performed"] != .bool(false) && !detour.contains(i) {
             func n(_ k: String) -> Int { Int((s[k]?.double ?? 0).rounded()) }
             switch s["action"]?.str ?? "" {
             case "open": lines.append("open " + (s["app"]?.str ?? ""))

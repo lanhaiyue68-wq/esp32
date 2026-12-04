@@ -2731,9 +2731,17 @@ extension AppModel {
             return (false, "\(appName)的「\(chat)」上有删除／撤回的确认框（已点取消），这次没有发", nil)
         }
         if let spx = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(spx) {
-            DebugLog.write("watch: \(app.rawValue): another chat open over \(chat) as a sheet; closed by its ✕, not sent")
+            DebugLog.write("watch: \(app.rawValue): another chat open over \(chat) as a sheet; closed by its ✕")
             _ = await paneSeenTap(XiaoLanPanes.onScreen(close, in: look.rect), half: (0.015, 0.012))
-            return (false, "\(appName)里另一个聊天浮在「\(chat)」上面（点到了横幅），已关掉，这次没有发", nil)
+            // 12-05 list #10 (12-04 rounds over the Duet server: three sends lost this way, each answered 「已关掉，这次没有
+            // 发」): the chat under the sheet is this one (its title stays); looked at again, it alone and no sheet left,
+            // the send goes on. Still a sheet, or another chat: not sent, as before.
+            guard let again = await paneLook(look.side, after: now(), until: isChat), isChat(again),
+                  let apx = WatchOCR.Pixels(again.crop), XiaoLanPanes.sheetClose(apx) == nil else {
+                return (false, "\(appName)里另一个聊天浮在「\(chat)」上面（点到了横幅），已关掉，这次没有发", nil)
+            }
+            DebugLog.write("watch: \(app.rawValue): the sheet gone, \(chat) under it; sending on")
+            (look, low, focused) = (again, again.rows, false)
         }
         // 183 (Echo 182 overnight, 11-26: 小藍's keyboard came up with the chat, and its field was tapped anyway, ~2.3 s,
         // often at an estimate): the keyboard down before the row's tap and up after it opened its chat here belongs to
