@@ -409,6 +409,21 @@ enum PadPlan {
         if learner.table != before { UserDefaults.standard.set(learner.table, forKey: tableKey) }
         return said
     }
+    /// 224 (Echo 223 12-04 01:53Z, the tracking speed put back to its fastest under a table learned at the middle: a move
+    /// went 2.83 times what was reckoned and the correction after it, reckoned by the same table, sent the pointer to the
+    /// screen's edges and corners — (0.991, 0.980), (0.002, 0.675) — unseen there): how far a move went against how far
+    /// it was reckoned, along its way; nil for a move too short to say (under 40 px).
+    static func along(predicted p: (x: Double, y: Double), observed o: (x: Double, y: Double)) -> Double? {
+        let pp = p.x * p.x + p.y * p.y
+        guard pp >= 40 * 40 else { return nil }
+        return (o.x * p.x + o.y * p.y) / pp
+    }
+    /// 224: what this arrival's corrections are multiplied by after its move went `ratio` of what was reckoned — the iPad
+    /// that moved so a second ago moves so now: far (outside 0.8…1.25), by its inverse (kept within 0.3…3); else 1.
+    static func correctionScale(_ ratio: Double?) -> Double {
+        guard let r = ratio, r > 0, r < 0.8 || r > 1.25 else { return 1 }
+        return min(max(1 / r, 0.3), 3)
+    }
     /// The table back to where learning starts from (the test channel's /padplan).
     @MainActor static func reset() {
         learner = Learner(table: fastest)

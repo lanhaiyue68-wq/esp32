@@ -43,6 +43,21 @@ import XCTest
         XCTAssertGreaterThanOrEqual(chop.reports.count, 20, "a slow drag: many small reports, not 3 or 4 big ones")
     }
 
+    /// A move that went 2.83 times what was reckoned (the speed put back to its fastest, 12-04): its corrections go at its
+    /// inverse, not as the table says; one within a quarter of what was reckoned changes nothing; a short one says nothing.
+    func testCorrectionsGoAsTheMoveWent() throws {
+        let r = try XCTUnwrap(PadPlan.along(predicted: (x: 0, y: 200), observed: (x: 10, y: 566)))
+        XCTAssertEqual(r, 2.83, accuracy: 0.01)
+        XCTAssertEqual(PadPlan.correctionScale(r), 1 / 2.83, accuracy: 0.01)
+        XCTAssertEqual(PadPlan.correctionScale(0.43), 1 / 0.43, accuracy: 0.01, "the speed put to the middle")
+        XCTAssertEqual(PadPlan.correctionScale(1.1), 1)
+        XCTAssertEqual(PadPlan.correctionScale(0.1), 3, "kept within 0.3…3")
+        XCTAssertEqual(PadPlan.correctionScale(nil), 1)
+        XCTAssertNil(PadPlan.along(predicted: (x: 20, y: 10), observed: (x: 60, y: 30)))
+        XCTAssertTrue(Pointer.clicksUnseen(.onTarget, seenOnly: true, pad: true, unseenUnits: 5000))
+        XCTAssertFalse(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: true, unseenUnits: 5000), "the test channel's taps since 224")
+    }
+
     /// The article's screens: one that shares a line with the one before joins; one that shares none is told.
     func testScreensOverlap() {
         let a = ["看到一个好软件或者好功能", "想搬进自己的项目", "这三个开源工具，一个管看懂"]

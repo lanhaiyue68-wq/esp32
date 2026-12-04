@@ -193,7 +193,12 @@ extension AppModel {
                 var reply: JObject = [:]
                 pointer.lastArrival = nil
                 switch text("do") {
-                case "tap": try await pointer.tap(number("x"), number("y"), aim: body["aim"] as? Bool ?? false)
+                case "tap":
+                    // 224 (12-04 01:53Z: the tracking speed changed under the table, the test channel's taps clicked unseen
+                    // thirteen times in 设置 and opened 通用 › 隔空投送): a click only where the pointer is seen, as the
+                    // watch's own; "blind": true for the old way
+                    pointer.seenOnly = !(body["blind"] as? Bool ?? false)
+                    try await pointer.tap(number("x"), number("y"), aim: body["aim"] as? Bool ?? false)
                 case "longpress": try await pointer.longPress(number("x"), number("y"), seconds: body["seconds"] == nil ? 0.8 : number("seconds"))
                 case "swipe": try await pointer.swipe(number("x1"), number("y1"), number("x2"), number("y2"), hold: false)
                 case "home": try await pointer.goHome()

@@ -1533,6 +1533,7 @@ import Foundation
             return .unseen
         }
         firstSeen = seen
+        var correctionScale = 1.0  // 224: PadPlan.correctionScale
         if let hop, let planned, CommandChannel.onPad() {
             // 223: a planned move seen where it stopped (not against an edge, where it may have been held; in a frame
             // captured after the move ended) teaches PadPlan's table — every move, with no computer by
@@ -1544,6 +1545,10 @@ import Foundation
                 let h = PadPlan.width / CommandChannel.padAspect
                 let went = (x: (Double(seen.x) - Double(hop.from.x)) * PadPlan.width, y: (Double(seen.y) - Double(hop.from.y)) * h)
                 if let said = PadPlan.learn(step: planned.step, predicted: planned.predicted, observed: went) { log("ipad plan: " + said) }
+                correctionScale = PadPlan.correctionScale(PadPlan.along(predicted: planned.predicted, observed: went))
+                if correctionScale != 1 {
+                    log(String(format: "ipad plan: this move went %.2f of what was reckoned; its corrections ×%.2f", 1 / correctionScale, correctionScale))
+                }
             }
         } else if let hop, CommandChannel.onPad(), !CommandChannel.padPlanOn {  // 187
             let s = CommandChannel.padSpan, g = padGain(for: s)
@@ -1622,8 +1627,15 @@ import Foundation
             }
             // 222: the least a correction asks is one count as it leaves the board — more units when the gain is under 1
             let gained = CommandChannel.onPad() ? CommandChannel.padGainNow : (x: 1.0, y: 1.0)
-            let ux = offX ? Self.fineUnits(ex, perUnit: fineX ?? 1 / Double(span.w), least: Self.leastUnits(gained.x)) : 0
-            let uy = offY ? Self.fineUnits(ey, perUnit: fineY ?? 1 / Double(span.h), least: Self.leastUnits(gained.y)) : 0
+            var ux = offX ? Self.fineUnits(ex, perUnit: fineX ?? 1 / Double(span.w), least: Self.leastUnits(gained.x)) : 0
+            var uy = offY ? Self.fineUnits(ey, perUnit: fineY ?? 1 / Double(span.h), least: Self.leastUnits(gained.y)) : 0
+            if correctionScale != 1 {  // 224: as far as the move before it went, not as the table says
+                func scaled(_ u: Int, _ least: Int) -> Int {
+                    guard u != 0 else { return 0 }
+                    return max(abs(Int((Double(u) * correctionScale).rounded())), least) * (u < 0 ? -1 : 1)
+                }
+                (ux, uy) = (scaled(ux, Self.leastUnits(gained.x)), scaled(uy, Self.leastUnits(gained.y)))
+            }
             log(String(format: "arrive (%.3f, %.3f): seen at (%.3f, %.3f); correcting by %ld, %ld units", x, y, seen.x, seen.y, ux, uy))
             corrections += 1
             let moved = now()
