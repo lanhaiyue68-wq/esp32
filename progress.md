@@ -1,5 +1,11 @@
 # 当前进度
 
+## 2026-12-04 12:50（韓國）225 已編譯
+- 側分支 CI run `47258490971`：`Executed 1360 tests, with 0 failures`（Build225Tests 3 個全過）。使用者 12:25「CI 過就編譯」→ 版號 225、commit `005a816`（`build 225 [tests]`）、push main（effbcfa → 005a816）；ipa run `47260917123`，artifact 15806672040。
+- 桌面 `E:\桌面\XiaoLan-build225-unsigned.ipa`（4,554,807 bytes），sha256 `abc3878e2effd35d1f886b5daa989ccd72927721716d14f6e622daf9dd0f2145`，CFBundleVersion 225。桌面 224 兩個 ipa（含愛思簽的 (1)）與 .sha256 已刪；Pilot 158 保留。
+- 225＝224＋共享重開時用 Echo 自己收到的滑鼠位置對準「共享整个屏幕」（`PointerHover`／`hoverAlign`，測試通道 `hoveralign x y`）＋三次都試（`reshareWanted`）＋紅框圖示不當游標（`staticReds`／`trustedRed`，找起點時紅點要跟著輕推動）。
+- 裝上後驗：①測試通道 `hoveralign 0.5 0.569`（有畫面時核對 Echo 收到的位置和畫面上的游標）；②控制中心停共享，看三步都自己完成；③WeChat 停在「WorkBuddy技能的天花板」文章頁（紅框圖示），點幾下看 log 有 `is the screen's own`、游標不推邊；④另一篇長文章讀到底、無 `joins none`。
+
 ## 2026-12-04 12:05（韓國）224 裝機實測
 - **共享斷了自己重開**（使用者從控制中心停，02:46:17Z）：20 秒通知 ✅（手動暫停不再卡）；75 秒後點橫幅 (0.35, 0.04) **Echo 回到前面 ✅**；接原本的共享被 iOS 拒（无法开始流播放）；叫出系統視窗、照推算位置點 (0.5, 0.569) → 「已取消屏幕共享」❌；之後 3 分多鐘**沒有第 2、3 次**❌。
   - 使用者截圖（IMG_0087）：視窗「屏幕共享／Echo ✓／共享整个屏幕」，按鈕在 (0.500, 0.568)、y 0.546–0.590——位置沒錯。
