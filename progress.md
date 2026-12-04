@@ -1,5 +1,10 @@
 # 当前进度
 
+## 2026-12-04 18:02（韓國）228 已編譯
+- 側分支 CI：第一次 run 47295770924 有 2 個失敗——是我寫錯的測試數字（100 秒前當成在 90 秒內），程式沒錯；改正後 run `47297917330`：`Executed 1365 tests, with 0 failures`。使用者 17:45「CI 過了就編譯」→ 版號 228、commit `b167144`（`build 228 [tests]`）、push main（d740d20 → b167144）；ipa run `47301244518`，artifact 15824562940。
+- 桌面 `XiaoLan-build228-unsigned.ipa`（4,560,797 bytes），sha256 `182e4d8f8ab4cf6d0cac1f865268e74331ec3f0e19361c7511cd4d0195e3dd98`，CFBundleVersion 228。桌面 227 兩個 ipa 與 .sha256 已刪；Pilot 158 保留。
+- 下一步：使用者要測大藍（Pilot）＋小藍（iPad）協同；方案與待決定的三件事 `docs/collab-ipad-pilot-2026-12-03.md`。
+
 ## 2026-12-04 17:30（韓國）228 本機寫完（4936118），CI 跑中；一項要使用者決定
 - 使用者：「你看看哪裡還需要改，你就改吧…一次給我改好…改好了我們下面測協同（大藍小藍）」。
 - 228＝227＋：①發文字／引用的返回一輪沒點到再退一輪（1185669）；②發檔案失敗時先按＋關掉面板（`paneClosePlusPanel`；真機量過：微信＋面板第 2 頁＝个人名片 文件 音乐，認得出是面板，按＋關得掉、小藍鍵盤會上來）；③重連後補送最近 90 秒內的結果（`ChatToolLink.recentResults`／`recent`、`sendKept`）；⑤重開共享每次都先點橫幅把 Echo 視窗叫到最前（hover 要 Echo 視窗在上面）。測試 Build228Tests 2 個。
