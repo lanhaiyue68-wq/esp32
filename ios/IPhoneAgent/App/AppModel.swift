@@ -108,6 +108,7 @@ import UIKit
     let keyboardBridge = KeyboardBridge()  // Lan Agent's keyboard asks it for text over 127.0.0.1 (specs/004)
     let testChannel = TestChannel()        // tasks and gestures from the USB computer, with the token on the phone
     let cloud = CloudBridge()              // tasks from the customer's cloud (CloudBridge.swift), off until turned on
+    let xiaolanCloud = XiaoLanCloudState() // 229: 小藍's own cloud task under way (CloudRuns.swift)
     var cloudSink: AnyCancellable?
     /// WeChat watch (WatchMode.swift): waiting on WeChat, a short run whenever new messages show up.
     @Published var watching = false

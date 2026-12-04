@@ -553,6 +553,8 @@ import Foundation
              + (t.reasons.isEmpty ? "" : "：" + t.reasons.joined(separator: "；")), now: now)
         // 189 (N16): a failure is in the debug log too (a QA reply's was only on 小藍's page)
         if !t.failed.isEmpty { DebugLog.write("chattool: \(label) to \(t.failed.joined(separator: "、")) failed: \(t.reasons.joined(separator: "；"))") }
+        // 229: a local order's end told to whoever queued it (a cloud task of 小藍's, CloudRuns)
+        if Self.isLocal(t.messageId) { localFinished?(t.messageId, t.failed.isEmpty, t.reasons.joined(separator: "；")) }
         if Self.isLocal(t.messageId) { return nil }  // a tool-box order or a QA reply: its result stays on the iPad
         if let packet {  // 199: an order heard again gets this again
             resultsSent[t.messageId] = packet
@@ -580,6 +582,8 @@ import Foundation
     /// What was done, newest last (server orders and the tool box's), shown on 小藍's 守候 page.
     @Published private(set) var history: [String] = []
     static let localPrefix = "local#"
+    /// 229: told when a local order is over: (its messageId, all done, the reasons)
+    var localFinished: ((String, Bool, String) -> Void)?
 
     private func note(_ line: String, now: Date = Date()) {
         let stamp = DateFormatter.localizedString(from: now, dateStyle: .none, timeStyle: .short)
@@ -596,8 +600,8 @@ import Foundation
 
     /// An order typed in 小藍's tool box: checked and queued like a server's (watch does it), its result and any data
     /// kept in `history` instead of going to a server. Returns why it cannot run, or nil when queued.
-    @discardableResult func enqueueLocal(_ item: [String: Any], now: Date = Date()) -> String? {
-        let id = Self.localPrefix + UUID().uuidString
+    @discardableResult func enqueueLocal(_ item: [String: Any], id given: String? = nil, now: Date = Date()) -> String? {
+        let id = Self.localPrefix + (given ?? UUID().uuidString)  // 229: a cloud task's own id, to hear when it is done
         guard let text = Self.json(["socketType": Self.listSocket, "messageId": id, "list": [item]]) else { return "指令内容无法读取" }
         let got = Self.incoming(text, app: app)
         var queued: [Command] = []

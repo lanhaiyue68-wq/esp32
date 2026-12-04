@@ -52,6 +52,16 @@ extension AppModel {
             await stopAgent()
             return .json(["stopped": .bool(true)])
 
+        case ("POST", "/cloud"):
+            // 229 (user 12-04, 大藍＋小藍 together through a gateway on the computer): the cloud bridge set from the
+            // computer — server, device id, token, on or off; only the keys given change. The token is never echoed.
+            if let v = body["server"] as? String { cloud.server = v }
+            if let v = body["device"] as? String, !v.isEmpty { cloud.device = v }
+            if let v = body["token"] as? String, !v.isEmpty { cloud.token = v }
+            if let v = body["enabled"] as? Bool { cloud.enabled = v }
+            return .json(["enabled": .bool(cloud.enabled), "server": .str(cloud.server), "device": .str(cloud.device),
+                          "configured": .bool(cloud.configured), "state": .str(cloud.state)])
+
         case ("POST", "/hoveralign"):
             // 225: the pointer brought onto (x, y) by Echo's own window (PointerHover), no click — checked against the
             // screen's frames from the computer while the sharing is on

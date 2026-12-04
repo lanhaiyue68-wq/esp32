@@ -10,7 +10,14 @@ import Foundation
         let instruction: String
         let approval: Bool     // a message waits for approval before it is sent (§0.6, §13.3)
         let screenshot: Bool   // the last screen goes with the result (§6.2: only when asked)
+        /// 229 (user 12-04, 大藍＋小藍 together): what kind of task — 「phone_task」 the agent's (大藍's), or one of 小藍's fixed
+        /// kinds (device_status, watch_settings, wechat_send) — and its input's plain fields
+        var kind: String = "phone_task"  // CloudBridge.phoneTask (a literal: the struct's default is not on the main actor)
+        var params: [String: String] = [:]
     }
+    static let phoneTask = "phone_task"
+    /// 229: the kinds that need no screen, board or pointer (小藍's status and settings)
+    static let screenless: Set<String> = ["device_status", "watch_settings"]
     struct Outcome: Equatable {
         var status: String     // succeeded | failed | cancelled
         var answer: String
@@ -27,6 +34,8 @@ import Foundation
 
     /// The app: what the phone can do now, starting, watching and stopping a run, its last screen.
     var capabilities: () -> [String: String] = { [:] }
+    /// 229: the kinds of task this device takes (in each heartbeat); the agent's by default
+    var kinds: () -> [String] = { ["phone_task"] }
     var start: (CloudTask, @escaping (String) async -> Bool) -> Void = { _, _ in }
     var running: () -> Bool = { false }
     var outcome: (CloudTask) -> Outcome = { _ in Outcome(status: "failed", answer: "", error: "no run", steps: 0) }
@@ -78,7 +87,7 @@ import Foundation
             return
         }
         guard configured else { state = "请填写服务器、设备编号和密钥"; return }
-        var beat: [String: Any] = ["device_id": device, "capabilities": capabilities(), "timestamp": Self.stamp(),
+        var beat: [String: Any] = ["device_id": device, "capabilities": capabilities(), "timestamp": Self.stamp(), "kinds": kinds(),
                                    "app_build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"]
         if let current { beat["running_task_id"] = current.id }
         let reply: [String: Any]
@@ -132,7 +141,13 @@ import Foundation
             DebugLog.write("cloud: still hot after \(Int(Self.coolingLimit)) s; task \(task.id) runs all the same")
         }
         hotSince[task.id] = nil
-        let missing = capabilities().filter { ["screen_capture", "hid_board", "pointer"].contains($0.key) && $0.value != "available" }
+        // 229: a kind this device does not take goes back to the cloud for another
+        guard kinds().contains(task.kind) else {
+            await report(task.id, ["status": "retry_pending", "error_code": "kind_unsupported", "detail": "this device does not take \(task.kind)"])
+            return
+        }
+        let needed = Self.screenless.contains(task.kind) ? [] : ["screen_capture", "hid_board", "pointer"]
+        let missing = capabilities().filter { needed.contains($0.key) && $0.value != "available" }
         if running() || !missing.isEmpty {
             let why = running() ? "busy" : "unavailable: " + missing.keys.sorted().joined(separator: ", ")
             await report(task.id, ["status": "retry_pending", "error_code": running() ? "device_busy" : "capability_unavailable", "detail": why])
@@ -255,11 +270,18 @@ import Foundation
     static func task(from value: Any?) -> CloudTask? {
         guard let t = value as? [String: Any], let id = t["task_id"] as? String, !id.isEmpty else { return nil }
         let input = t["input"] as? [String: Any] ?? [:]
-        guard let text = (input["instruction"] as? String ?? t["instruction"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty else { return nil }
+        // 229: a typed kind (小藍's) needs no instruction: its input's fields say it all
+        let kind = (t["type"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? phoneTask
+        var params: [String: String] = [:]
+        for (k, v) in input {
+            if let s = v as? String { params[k] = s } else if let n = v as? NSNumber { params[k] = n.stringValue }
+        }
+        let said = (input["instruction"] as? String ?? t["instruction"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text = said.isEmpty && kind != phoneTask ? kind : said
+        guard !text.isEmpty else { return nil }
         return CloudTask(id: id, instruction: text,
                          approval: t["requires_approval_before_external_action"] as? Bool ?? true,
-                         screenshot: input["want_screenshot"] as? Bool ?? false)
+                         screenshot: input["want_screenshot"] as? Bool ?? false, kind: kind, params: params)
     }
 
     /// The run's end, for the cloud: the agent's last record.
