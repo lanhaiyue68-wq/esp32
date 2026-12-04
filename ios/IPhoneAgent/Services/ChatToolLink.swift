@@ -558,8 +558,21 @@ import Foundation
             resultsSent[t.messageId] = packet
             if resultsSent.count > 300 { resultsSent.removeAll() }
         }
-        if sending, let packet { send(packet) }
+        if sending, let packet {
+            recentResults = Self.recent(recentResults + [(packet, now.timeIntervalSince1970)], now: now.timeIntervalSince1970)  // 228
+            send(packet)
+        }
         return packet
+    }
+
+    /// 228 (227 on the iPad 12-04 06:48Z, WeCom: the link dropped at 06:48:45 — the mock saw it closed, 1006 — Echo
+    /// sent a PDF's result into it at 06:48:58 and only found it dead at 06:49:38; back at 06:49:42, the result was
+    /// never sent again and the order waited out its 240 s): the results sent in the last 90 s, sent once more when the
+    /// link is back (the same messageId: the server's answer to one it already has is none)
+    private var recentResults: [(packet: String, at: Double)] = []
+    static let resultResendWindow = 90.0
+    static func recent(_ results: [(packet: String, at: Double)], now: Double) -> [(packet: String, at: Double)] {
+        Array(results.filter { now - $0.at <= resultResendWindow }.suffix(50))
     }
 
     // MARK: 小藍's own orders and record (162)
@@ -651,6 +664,12 @@ import Foundation
         DebugLog.write("chattool: a read message kept to send when the link is back (\(unsent.count) kept)")
     }
     private func sendKept() {
+        // 228: the results of the last 90 s again first (one sent into a link already dead is lost otherwise)
+        let results = Self.recent(recentResults, now: Date().timeIntervalSince1970)
+        if !results.isEmpty {
+            DebugLog.write("chattool: link back; \(results.count) result(s) of the last \(Int(Self.resultResendWindow)) s sent again")
+            for r in results { send(r.packet) }
+        }
         let packets = unsent, asks = unasked
         (unsent, unasked) = ([], [])
         guard !packets.isEmpty || !asks.isEmpty else { return }

@@ -1183,7 +1183,11 @@ extension AppModel {
             feed.stopNativeSharing()
             for _ in 0..<10 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 200_000_000) }
         }
-        if UIApplication.shared.applicationState != .active, await paneBannerToFront() { DebugLog.write("watch: Echo in front by its banner") }
+        // 228 (227 on the iPad 12-04 06:05Z: Echo 「active」 after the owner's control center, so no banner — its window
+        // still under WeChat's and WeCom's, the hover told nothing, the click made where the pointer was reckoned): the
+        // banner clicked every try, active or not — it brings Echo's window over the others (clicked with Echo in front
+        // already, it changes nothing)
+        if await paneBannerToFront() { DebugLog.write("watch: Echo in front by its banner") }
         if UIApplication.shared.applicationState != .active {
             guard dockSeen, let at = XiaoLanRecall.echoDockAt else {
                 DebugLog.write("watch: Echo's Dock icon not seen in the ten minutes before the sharing went; nothing clicked unseen")
@@ -1242,6 +1246,19 @@ extension AppModel {
         }
         return ok
     }
+    /// 228 (227 on the iPad 12-04 07:46Z: a file's ＋ panel turned to its page 2, 文件 not found, the order given up with
+    /// the panel left open — the next message, 「微信的＋面板开着（输入框下面是面板的图标），没有点」, not sent either): after
+    /// a file order that failed, the panel still open in that app's window is closed by its ＋ — on page 2 as well
+    /// (measured 12-04 16:10 KST: page 2 is 个人名片 文件 音乐, told as the panel; its ＋ closed it, 小藍's keyboard came up).
+    func paneClosePlusPanel(_ app: XiaoLanOrders.App, _ state: inout PaneWatchState) async {
+        guard let look = await paneFind(app, &state), XiaoLanGroups.plusPanel(look.rows),
+              let top = XiaoLanGroups.plusPanelTop(look.rows), let px = WatchOCR.Pixels(look.crop),
+              let bar = XiaoLanGroups.barOverPanel(px, top: top) else { return }
+        DebugLog.write("watch: \(app.rawValue): a file's order failed with the ＋ panel open; its ＋ clicked to close it")
+        _ = await paneTap(CGPoint(x: app == .wework ? 0.935 : 0.925, y: bar.y), in: look.rect, wide: 0.012, tall: 0.008)
+        await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
+    }
+
     /// 227: where a click takes the system's sharing panel away: Echo's empty top, right of its title.
     static let sharePanelAway = CGPoint(x: 0.6, y: 0.10)
 
@@ -2446,6 +2463,7 @@ extension AppModel {
                 let sent = await paneSend(note, to: order.chat, app: order.app, &state)
                 if !sent.ok { done.why = "文件已发，附言没发出：\(sent.why)" }
             }
+            if !done.ok { await paneClosePlusPanel(order.app, &state) }  // 228
             link.finish(order, ok: done.ok, reason: done.why)
             return
         }
