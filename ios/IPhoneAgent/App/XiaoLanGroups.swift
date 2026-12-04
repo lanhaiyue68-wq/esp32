@@ -892,6 +892,7 @@ extension AppModel {
     /// The app's window back on its chat list (from a chat, a group's page, a picker), at most four backs.
     @discardableResult
     private func groupList(_ app: XiaoLanOrders.App, _ state: inout PaneWatchState) async -> PaneLook? {
+        var backMissed = 0
         for _ in 0..<5 {
             guard let l = await paneFind(app, &state) else { return nil }
             if XiaoLanPanes.plusMenu(l.rows) { await paneCloseMenu(l); continue }  // the ＋ menu: closed, none of its rows
@@ -906,7 +907,15 @@ extension AppModel {
             }
             if l.view == .list { return l }
             // a chat, a group's page, a picker: its back, 取消 or ✕ at the top left
-            guard await paneBackClick(l, app.rawValue) else { return nil }
+            // 224 (Echo 223 12-04 01:16Z: the short hop rested by WeChat's arrow, out of its box, nothing clicked — as it
+            // should be — and a picture's order was given up at once, 「微信没有回到会话列表」; user 12-04 「一下給我修好」):
+            // a round that clicked nothing is the next round's to do, as the other backs do; two such rounds, given up
+            guard await paneBackClick(l, app.rawValue) else {
+                backMissed += 1
+                if backMissed >= 2 { return nil }
+                DebugLog.write("watch: \(app.rawValue): back clicked nothing this round; once more")
+                continue
+            }
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
         return nil
