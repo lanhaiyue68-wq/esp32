@@ -162,6 +162,20 @@ def handoff_job(text):
     return None
 
 
+def clip(s, n=500):
+    """One line for a chat, at most n characters. 12-05 round 6: a 300-character cut ended 「…未计入正」 in the middle of
+    正品; 大藍 sent it, saw its end cut and typed 「品」 alone, which the approval refused, and a reply that had gone out was
+    told as not sent. Cut at a sentence's end (else a comma's), and said to be cut."""
+    s = s.replace(chr(10), ' ')
+    if len(s) <= n:
+        return s
+    head = s[:n - 4]
+    k = max(head.rfind(c) for c in '。；;！？!?')
+    if k < n // 2:
+        k = max(head.rfind(c) for c in '，,、')
+    return (head[:k + 1] if k >= n // 2 else head) + '（后略）'
+
+
 def reply_home(t, d):
     """Duet 发布会 02: 结果回你的微信. Where: the task's own reply_to (the chat it came from), else --reply-to.
     Who (user 12-04: 「大藍如果在對應群里面就大藍來回…不在再由小藍來回」): a result of 大藍's goes back from 大藍's own
@@ -173,8 +187,8 @@ def reply_home(t, d):
         t['replied'] = True
         inp, ans = t['input'], str((t.get('result') or {}).get('answer') or '')
         said = (f"【小蓝】已在「{inp.get('chat')}」发了：{inp.get('text', '')}" if t['status'] == 'succeeded'
-                else f"【小蓝】没在「{inp.get('chat')}」发出去：{ans or '没有结果'}").replace(chr(10), ' ')[:300]
-        by_xiaolan('reply-' + t['task_id'], t['reply_to'], said, t['task_id'])
+                else f"【小蓝】没在「{inp.get('chat')}」发出去：{ans or '没有结果'}")
+        by_xiaolan('reply-' + t['task_id'], t['reply_to'], clip(said), t['task_id'])
         return
     # a status goes back only when its task says where (12-04: every any-status to 蓝海乐 was 7 messages in a round)
     where = t.get('reply_to') or (REPLY if t['type'] == 'phone_task' else None)
@@ -184,7 +198,8 @@ def reply_home(t, d):
     what = t['input'].get('instruction') or ('设备状态' if t['type'] == 'device_status' else t['type'])
     ans = str((t.get('result') or {}).get('answer') or ('没有结果' if t['status'] != 'succeeded' else '完成'))
     # one line, no emoji: typed on a phone, and a new line would be Enter (sent half)
-    text = f"【{NAMES.get(d, d)}】{what} → {ans if t['status'] == 'succeeded' or ans.startswith('失败') else '失败：' + ans}".replace(chr(10), ' ')[:300]
+    text = f"【{NAMES.get(d, d)}】{what} → {ans if t['status'] == 'succeeded' or ans.startswith('失败') else '失败：' + ans}"
+    text = clip(text)
     app, chat = where.get('app', 'wechat'), where.get('chat', '')
     # user 12-04 21:40 「大藍做完，讓大藍自己匯報，實在不行的情況下小藍再給他匯報」: 大藍 tries every chat first, a 企微 one
     # too (from its own WeChat, same chat name: a 企微 group with WeChat members shows there); only a chat it said it is
