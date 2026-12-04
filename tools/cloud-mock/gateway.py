@@ -15,7 +15,7 @@ Python standard library only. Events printed and appended to gateway-events.json
     py -3 tools/cloud-mock/gateway.py --add phone_task --param instruction="打开天气，告诉我现在的气温" --target home_iphone_01
     py -3 tools/cloud-mock/gateway.py --devices | --stats | --show <id> | --cancel <id> | --approve <id>
 """
-import argparse, json, os, sys, threading, time, uuid, urllib.request
+import argparse, hashlib, json, os, sys, threading, time, uuid, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get('MOCK_TOKEN', '')
@@ -45,8 +45,7 @@ def kinds_of(d):
 
 
 def can_do(d, kind):
-    k = kinds_of(d)
-    return kind in k or (kind == 'wechat_send' and 'phone_task' in k)
+    return kind in kinds_of(d)  # Duet 发布会 05: WeChat is 小藍's; 大藍 takes what it declares
 
 
 def online(d):
@@ -61,12 +60,8 @@ def busy(d):
 
 
 def for_device(task, d):
-    """The task as the device gets it: a wechat_send to a device without that kind, as a sentence for its agent."""
-    kind, inp = task['type'], task['input']
-    if kind == 'wechat_send' and 'wechat_send' not in kinds_of(d):
-        where = '企业微信' if inp.get('app') == 'wework' else '微信'
-        kind, inp = 'phone_task', {'instruction': f"在{where}里打开「{inp.get('chat', '')}」聊天，发送一句：{inp.get('text', '')}"}
-    return {'task_id': task['task_id'], 'type': kind, 'input': inp,
+    """The task as the device gets it."""
+    return {'task_id': task['task_id'], 'type': task['type'], 'input': task['input'],
             'requires_approval_before_external_action': task['requires_approval_before_external_action'],
             'idempotency_key': task['idempotency_key']}
 
@@ -91,6 +86,29 @@ def pick(d):
     return None
 
 
+NAMES = {'home_iphone_01': '大蓝', 'ipad_xiaolan_01': '小蓝'}
+TRUST_FIRST, PINNED = set(), {}  # --trust-first-key home_iphone_01: its own key, pinned on its first beat
+REPLY = {}  # --reply-to wechat:蓝海乐 → {'app': 'wechat', 'chat': '蓝海乐'}: a query's result back to the owner's WeChat
+
+
+def reply_home(t, d):
+    """Duet 发布会 02: 结果回你的微信 — a finished query (not a message, not a reply) is sent by 小藍 to the owner's chat."""
+    if not REPLY or t['type'] not in ('phone_task', 'device_status') or t.get('replied'):
+        return
+    t['replied'] = True
+    what = t['input'].get('instruction') or ('设备状态' if t['type'] == 'device_status' else t['type'])
+    ans = str((t.get('result') or {}).get('answer') or ('没有结果' if t['status'] != 'succeeded' else '完成'))
+    # one line, no emoji: 小藍 types it, and a new line would be Enter (sent half)
+    text = f"【{NAMES.get(d, d)}】{what} → {ans if t['status'] == 'succeeded' or ans.startswith('失败') else '失败：' + ans}".replace('\n', ' ')[:300]
+    rid = 'reply-' + t['task_id']
+    tasks[rid] = {'task_id': rid, 'type': 'wechat_send', 'input': {**REPLY, 'text': text}, 'target_device': 'ipad_xiaolan_01',
+                  'requires_approval_before_external_action': False, 'idempotency_key': rid, 'status': 'queued',
+                  'approval': 'none', 'created_at': stamp(), 'created_t': time.time(), 'events': [], 'declined_by': [],
+                  'reply_of': t['task_id']}
+    queue.append(rid)
+    log('reply_home', {'task_id': rid, 'of': t['task_id'], 'text': text[:80]})
+
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body):
         data = json.dumps(body, ensure_ascii=False).encode('utf-8')
@@ -105,7 +123,18 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b'{}') if n else {}
 
     def authorized(self):
-        if TOKEN and self.headers.get('Authorization') == f'Bearer {TOKEN}':
+        auth = self.headers.get('Authorization') or ''
+        if TOKEN and auth == f'Bearer {TOKEN}':
+            return True
+        h = hashlib.sha256(auth.encode()).hexdigest()
+        if h in PINNED.values():
+            return True
+        # a device moved over from another server keeps its own key: the first beat pins it (hashed, in memory only)
+        parts = self.path.strip('/').split('/')
+        if (self.command == 'POST' and len(parts) == 5 and parts[:3] == ['api', 'v1', 'devices'] and parts[4] == 'heartbeat'
+                and parts[3] in TRUST_FIRST and parts[3] not in PINNED and auth.startswith('Bearer ') and len(auth) > 12):
+            PINNED[parts[3]] = h
+            log('pinned', {'device_id': parts[3]})
             return True
         self.reply(401, {'error': 'unauthorized'})
         return False
@@ -194,6 +223,7 @@ class Handler(BaseHTTPRequestHandler):
                         t['result'] = body['result']
                     if st in ('succeeded', 'failed', 'cancelled'):
                         t['done_t'] = time.time()
+                        reply_home(t, body.get('device_id'))
                     if st == 'retry_pending' and t['status'] != 'cancelled':
                         if body.get('error_code') == 'kind_unsupported':
                             t['declined_by'].append(body.get('device_id'))
@@ -260,6 +290,8 @@ def main():
         p.add_argument('--' + v)
     p.add_argument('--devices', action='store_true')
     p.add_argument('--stats', action='store_true')
+    p.add_argument('--trust-first-key', action='append', default=[], help='a device id whose own key is pinned on its first beat')
+    p.add_argument('--reply-to', help='wechat:蓝海乐 or wework:蓝海乐 (where 小藍 sends the results of queries)')
     a = p.parse_args()
     if not TOKEN:
         sys.exit('set MOCK_TOKEN first (the same value goes into the apps)')
@@ -282,6 +314,10 @@ def main():
     if a.stats:
         stats(a.port)
         return
+    TRUST_FIRST.update(a.trust_first_key)
+    if a.reply_to:
+        app, chat = a.reply_to.split(':', 1)
+        REPLY.update(app=app, chat=chat)
     server = ThreadingHTTPServer(('0.0.0.0', a.port), Handler)
     print(f'gateway on port {a.port}; primary {PRIMARY}; events in {LOG}', flush=True)
     server.serve_forever()

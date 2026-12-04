@@ -77,8 +77,11 @@ class FakeDevice(threading.Thread):
         self.current = None
 
 
+REPLY_ON = True  # the sim's gateway runs with --reply-to
+
+
 def sim(port):
-    dalan = FakeDevice(port, 'home_iphone_01', ['phone_task'], run_s=1.0)
+    dalan = FakeDevice(port, 'home_iphone_01', ['phone_task', 'device_status'], run_s=1.0)
     xiaolan = FakeDevice(port, 'ipad_xiaolan_01', ['device_status', 'watch_settings', 'wechat_send'], run_s=0.5)
     dalan.start(); xiaolan.start()
     time.sleep(1)
@@ -89,19 +92,22 @@ def sim(port):
         if not ok:
             bad.append(name)
 
-    # 1. 大藍 idle: an "any" message goes to 大藍 as a sentence
-    a = add(port, 'wechat_send', {'app': 'wechat', 'chat': '测试群', 'text': 'sim1'})
-    ts = wait_all(port, [a], 20)
-    check('idle 大藍 takes an any-message', ts[a].get('assigned_to') == 'home_iphone_01')
-    check('… as a phone_task sentence', any(g[0] == a and g[1] == 'phone_task' and '测试群' in g[2]['instruction'] for g in dalan.got))
+    # 1. 大藍 idle: an "any" query goes to 大藍; an "any" message always to 小藍 (Duet 05: WeChat is 小藍's)
+    a = add(port, 'phone_task', {'instruction': '打开天气'})
+    m = add(port, 'wechat_send', {'app': 'wechat', 'chat': '测试群', 'text': 'sim1'})
+    ts = wait_all(port, [a, m], 20)
+    check('idle 大藍 takes an any-query', ts[a].get('assigned_to') == 'home_iphone_01')
+    check('an any-message goes to 小藍', ts[m].get('assigned_to') == 'ipad_xiaolan_01')
 
-    # 2. 大藍 busy: the next any-messages go to 小藍
+    # 2. 大藍 busy: the next any-status goes to 小藍; messages one at a time, in order
     dalan.agent_busy = True
     time.sleep(0.8)
+    st = add(port, 'device_status', {})
     ids = [add(port, 'wechat_send', {'app': 'wechat', 'chat': '测试群', 'text': f'sim2-{i}'}) for i in range(3)]
-    ts = wait_all(port, ids, 30)
-    check('busy 大藍: 3 any-messages to 小藍', all(ts[i].get('assigned_to') == 'ipad_xiaolan_01' for i in ids))
-    check('… one at a time, in order', [g[0] for g in xiaolan.got[-3:]] == ids)
+    ts = wait_all(port, [st] + ids, 30)
+    check('busy 大藍: an any-status to 小藍', ts[st].get('assigned_to') == 'ipad_xiaolan_01')
+    check('… messages one at a time, in order', [g[0] for g in xiaolan.got if g[0] in ids] == ids)
+    check('… the status reported home through 小藍', any(g[0] == 'reply-' + st for g in xiaolan.got) or not REPLY_ON)
 
     # 3. a phone_task for any while 大藍 busy waits (小藍 can't), then 大藍 takes it when free
     p = add(port, 'phone_task', {'instruction': '打开天气'})
@@ -144,7 +150,7 @@ def sim(port):
     check('burst: none taken twice', len(taken) == len(set(taken)))
     per = {d: sum(ts[i].get('assigned_to') == d for i in ids) for d in ('home_iphone_01', 'ipad_xiaolan_01')}
     print('burst split', per)
-    check('burst: 小藍 got only its kinds', all(ts[i]['type'] != 'phone_task' for i in ids if ts[i].get('assigned_to') == 'ipad_xiaolan_01'))
+    check('burst: 小藍 got no queries, 大藍 no messages', all((ts[i]['type'] != 'phone_task') if ts[i].get('assigned_to') == 'ipad_xiaolan_01' else (ts[i]['type'] != 'wechat_send') for i in ids))
 
     # 7. a task given and lost (reply lost / app restarted): given again after LOST_S, done once
     dalan.forget = True
@@ -161,8 +167,9 @@ def sim(port):
     return 1 if bad else 0
 
 
-def load(port, n, chat, wework_chat, burst, timeout, target):
-    """Real devices: n tasks, in bursts of `burst` every 20 s; messages only to the given chats."""
+def load(port, n, chat, wework_chat, burst, timeout, target, queries=()):
+    """Real devices: n tasks, in bursts of `burst` every 20 s; messages only to the given chats. Each burst also gives
+    the next of `queries` (大藍's read-only cross-app jobs, Duet 05) for "any": 大藍 when free, else it waits for 大藍."""
     mix = [('device_status', {})]
     if chat:
         mix.append(('wechat_send', {'app': 'wechat', 'chat': chat}))
@@ -176,6 +183,8 @@ def load(port, n, chat, wework_chat, burst, timeout, target):
                 inp = {**inp, 'text': f'压测 {time.strftime("%H:%M:%S")} #{k + 1}'}
             ids.append(add(port, kind, inp, target))
             k += 1
+        if queries:
+            ids.append(add(port, 'phone_task', {'instruction': queries[(k // max(burst, 1) - 1) % len(queries)]}, 'any'))
         print(f'{k}/{n} added', flush=True)
         if k < n:
             time.sleep(20)
@@ -183,7 +192,7 @@ def load(port, n, chat, wework_chat, burst, timeout, target):
     per = {}
     for i in ids:
         t = ts[i]
-        d = per.setdefault(t.get('assigned_to', '(none)'), {'n': 0, 'ok': 0, 'run': [], 'bad': []})
+        d = per.setdefault((t.get('assigned_to', '(none)'), t['type']), {'n': 0, 'ok': 0, 'run': [], 'bad': []})
         d['n'] += 1
         if t['status'] == 'succeeded':
             d['ok'] += 1
@@ -211,13 +220,14 @@ def main():
     p.add_argument('--wework-chat', default='')
     p.add_argument('--target', default='any')
     p.add_argument('--timeout', type=int, default=900)
+    p.add_argument('--queries', default='', help='大藍 queries separated by ;')
     a = p.parse_args()
     if not TOKEN:
         sys.exit('set MOCK_TOKEN first')
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     if a.mode == 'sim':
         return sim(a.port)
-    return load(a.port, a.n, a.chat, a.wework_chat, a.burst, a.timeout, a.target)
+    return load(a.port, a.n, a.chat, a.wework_chat, a.burst, a.timeout, a.target, [q for q in a.queries.split(';') if q.strip()])
 
 
 if __name__ == '__main__':
