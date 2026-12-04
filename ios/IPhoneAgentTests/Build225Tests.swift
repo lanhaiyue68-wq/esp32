@@ -13,6 +13,20 @@ import XCTest
         XCTAssertNil(PointerHover.fraction(CGPoint(x: 1, y: 1), screen: .zero))
     }
 
+    /// A red spot seen at the same place though the pointer was moved 0.02 or more is the screen's own (224, 12-04
+    /// 03:11Z: an article's red-ringed icon at (0.277, 0.194) seen there after corrections of 0.26 and 0.18 of the
+    /// screen); a small move, or a spot that moved, says nothing. (The article's frame: Fixtures/echo224-article-red-icons.)
+    func testARedThatStaysPutIsNotThePointer() {
+        let span = (w: 5854, h: 7626)
+        let icon = CGPoint(x: 0.277, y: 0.194)
+        XCTAssertTrue(Pointer.stayedPut(icon, CGPoint(x: 0.2785, y: 0.1950), from: (1772, 1754), to: (113, 373), span: span))
+        XCTAssertFalse(Pointer.stayedPut(icon, icon, from: (1772, 1754), to: (1800, 1760), span: span), "moved under 0.02")
+        XCTAssertFalse(Pointer.stayedPut(icon, CGPoint(x: 0.10, y: 0.06), from: (1772, 1754), to: (113, 373), span: span))
+        XCTAssertFalse(Pointer.stayedPut(icon, icon, from: (0, 0), to: (500, 500), span: (w: 0, h: 0)))
+        XCTAssertTrue(Pointer.samePlace(icon, CGPoint(x: 0.279, y: 0.196)))
+        XCTAssertFalse(Pointer.samePlace(icon, CGPoint(x: 0.285, y: 0.194)))
+    }
+
     /// Only what the window told since a move counts: an older hover is no answer about where the move ended.
     func testHoverSinceAMove() {
         PointerHover.note(CGPoint(x: 0.35, y: 0.04), at: 100)

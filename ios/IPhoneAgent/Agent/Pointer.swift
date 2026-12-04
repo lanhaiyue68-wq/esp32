@@ -149,7 +149,11 @@ import Foundation
     private func padSpot(nudge: Int) async -> CGPoint? {
         guard let screen, screen.live else { return nil }
         await screen.settled(quiet: 0.2, least: 0.3, most: 1.5)
-        if let frame = screen.frame, let red = Vision.seenPointer(frame) { return red }  // 184: the red pointer, no nudge
+        // 184: the red pointer seen in the frame at rest. 225 (Echo 224 12-04 03:11Z, an article's cover of red-ringed
+        // icons: one at (0.277, 0.194) taken for the pointer here, every correction after went from it and the real
+        // pointer was pushed into the screen's left edge — the two windows shrank, then it went up and down along the
+        // edge): a red spot is the pointer only when it goes with the nudge; one that stays put is the screen's own
+        let red = screen.frame.flatMap { Vision.seenPointer($0) }.flatMap { isStaticRed($0) ? nil : $0 }
         let before = screen.frame, sent = now()
         guard (try? await device.send("move \(nudge) 0")) != nil else { return nil }
         var after = await screen.fresh(since: sent, timeout: 1.0)
@@ -159,7 +163,44 @@ import Foundation
         }
         _ = try? await device.send("move \(-nudge) 0")
         guard let before, let after else { return nil }
+        if let red {
+            if let went = Vision.seenPointer(after, near: red, window: 0.06), !Self.samePlace(went, red) { return red }
+            noteStaticRed(red, "it stayed put through a nudge")
+        }
         return Self.arrowBefore(before, after, near: CGPoint(x: 0.5, y: 0.5), nudge: nudge, window: 0.5)
+    }
+
+    /// 225: red spots that stayed put while the pointer moved — the screen's own, not looked at as the pointer for two
+    /// minutes; and the last red spot taken for the pointer, with where the pointer was reckoned then.
+    private var staticReds: [(at: CGPoint, until: Double)] = []
+    private var lastRed: (at: CGPoint, pos: (Int, Int))?
+    static func samePlace(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(Double(a.x - b.x), Double(a.y - b.y)) < 0.004 }
+    /// 225: a red spot seen at the same place after the pointer was reckoned to have moved 0.02 of the screen or more.
+    static func stayedPut(_ a: CGPoint, _ b: CGPoint, from p0: (Int, Int), to p1: (Int, Int), span: (w: Int, h: Int)) -> Bool {
+        guard span.w > 0, span.h > 0 else { return false }
+        let moved = hypot(Double(p1.0 - p0.0) / Double(span.w), Double(p1.1 - p0.1) / Double(span.h))
+        return moved >= 0.02 && samePlace(a, b)
+    }
+    private func isStaticRed(_ p: CGPoint) -> Bool {
+        let t = now()
+        staticReds.removeAll { $0.until < t }
+        return staticReds.contains { hypot(Double($0.at.x - p.x), Double($0.at.y - p.y)) < 0.006 }
+    }
+    private func noteStaticRed(_ p: CGPoint, _ why: String) {
+        staticReds.append((p, now() + 120))
+        lastRed = nil
+        log(String(format: "pointer: the red spot at (%.3f, %.3f) is the screen's own (%@); looked for by what moves", Double(p.x), Double(p.y), why))
+    }
+    /// 225: a red spot seen at rest, taken for the pointer unless it is the screen's own (known so, or seen where the
+    /// last one was though the pointer has been moved since).
+    private func trustedRed(_ red: CGPoint) -> CGPoint? {
+        if isStaticRed(red) { return nil }
+        if let last = lastRed, let p = pos, Self.stayedPut(last.at, red, from: last.pos, to: p, span: CommandChannel.padSpan) {
+            noteStaticRed(red, "the pointer was moved, it was not")
+            return nil
+        }
+        lastRed = pos.map { (red, $0) }
+        return red
     }
 
     /// 202 (CommandChannel.padAfterNudge): after an idle nudge, the red pointer looked for near where it is reckoned and,
@@ -173,7 +214,7 @@ import Foundation
         // 203: only near where it is reckoned (a nudge drifts it a few px; a red thing farther off is not it)
         // 203: a screen much in red (a red wallpaper) is not looked at for it — a patch of it near would be taken
         guard let frame = screen.frame, Vision.redCover(frame) < 0.03, let seen = Vision.seenPointer(frame, near: near, window: 0.08),
-              CommandChannel.padSends == sends else { return }
+              !isStaticRed(seen), CommandChannel.padSends == sends else { return }  // 225: not the screen's own red
         if hypot(Double(seen.x - near.x), Double(seen.y - near.y)) > 0.004 {
             log(String(format: "idle nudge: pointer seen at (%.3f, %.3f), reckoned at (%.3f, %.3f); taken as seen",
                        seen.x, seen.y, near.x, near.y))
@@ -900,7 +941,8 @@ import Foundation
     private func padMeasure(_ x: Double, _ y: Double, nudge: Int, on screen: ScreenSource) async throws -> CGPoint? {
         await screen.settled(quiet: 0.2, least: 0.2, most: 1.0)
         // 184 (user 11-26: the pointer made big and red): seen in the frame at rest, no nudge at all.
-        if let frame = screen.frame, let red = Vision.seenPointer(frame, near: CGPoint(x: x, y: y), window: 0.5) { return red }
+        if let frame = screen.frame, let seen = Vision.seenPointer(frame, near: CGPoint(x: x, y: y), window: 0.5),
+           let red = trustedRed(seen) { return red }  // 225: not the screen's own red
         let before = screen.frame, sent = now()
         try await nudgeSlowly(nudge)
         var after = await screen.fresh(since: sent, timeout: 1.0)
