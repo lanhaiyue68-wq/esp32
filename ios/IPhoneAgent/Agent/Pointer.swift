@@ -150,6 +150,11 @@ import Foundation
     /// red; measured that hour, a move of a place unknown went 60: nothing (the hidden pointer not even shown), 120:
     /// 0.004, 200: 0.0125–0.0135, 300: 0.026 of the screen): the nudge that shows what moves.
     static let padSpotNudge = 200
+    /// 227: a hop the pointer is seen to go with: 0.02 of the screen or more on either axis.
+    static func hoverMoveIsOne(_ units: (Int, Int), span: (w: Int, h: Int)) -> Bool {
+        guard span.w > 0, span.h > 0 else { return false }
+        return max(abs(Double(units.0)) / Double(span.w), abs(Double(units.1)) / Double(span.h)) >= 0.02
+    }
     /// The arrow's spot: nudge it sideways and back, and compare the frames.
     private func padSpot(nudge: Int) async -> CGPoint? {
         guard let screen, screen.live else { return nil }
@@ -950,16 +955,21 @@ import Foundation
         // 184 (user 11-26: the pointer made big and red): seen in the frame at rest, no nudge at all.
         if let frame = screen.frame, let seen = Vision.seenPointer(frame, near: CGPoint(x: x, y: y), window: 0.5),
            let red = trustedRed(seen) { return red }  // 225: not the screen's own red
+        // 227 (226 on the iPad 12-04 05:04Z, WeChat's 腾讯新闻 under its red header: the red pointer on red was not seen,
+        // and the 60-unit slow nudge moved it nothing at the fastest speed — 「pointer not seen there」 at the back arrow,
+        // and a short unseen tap opened a news story): the nudge the home's (Pointer.padSpotNudge, measured to move it),
+        // away from the target's nearer side
+        let n = x > 0.5 ? -Self.padSpotNudge : Self.padSpotNudge
         let before = screen.frame, sent = now()
-        try await nudgeSlowly(nudge)
+        try await device.send("move \(n) 0")
         var after = await screen.fresh(since: sent, timeout: 1.0)
         if after != nil {
             await screen.settled(quiet: 0.15, least: 0.1, most: 0.6)
             after = screen.frame
         }
-        try await nudgeSlowly(-nudge)
+        try await device.send("move \(-n) 0")
         guard let before, let after else { return nil }
-        return Self.arrowBefore(before, after, near: CGPoint(x: x, y: y), nudge: nudge, window: 0.5)
+        return Self.arrowBefore(before, after, near: CGPoint(x: x, y: y), nudge: n, window: 0.5)
     }
 
     /// 184: a sideways nudge at the board's slow pace (a test's device: as a move).
@@ -1238,16 +1248,30 @@ import Foundation
                 let s = CommandChannel.padSpan
                 guard s.w > 0, s.h > 0 else { return false }
                 var moved = Date().timeIntervalSince1970
-                if let units = padHop(to: x, y) {
+                // 227 (226 on the iPad 12-04 04:50Z and after: the pointer reckoned on the target already, 「move 0 0」
+                // was sent, nothing moved and the window told nothing — measured 05:02Z, a real move and it told at
+                // once): the move there only when it is one (0.02 of the screen or more); else, or the place not known,
+                // a nudge the pointer goes with (Pointer.padSpotNudge), away from the target's nearer side
+                let nudge = x > 0.5 ? -Self.padSpotNudge : Self.padSpotNudge
+                if let units = padHop(to: x, y), Self.hoverMoveIsOne(units, span: s) {
                     try await device.send("move \(units.0) \(units.1)")
                 } else {
-                    // place unknown: a move that shows the pointer (226: 40 units moved nothing at the fastest speed,
-                    // 225's window told nothing), so the window tells where it is
-                    try await device.send("move \(Self.padSpotNudge) 0")
+                    try await device.send("move \(nudge) 0")
                 }
-                for round in 0..<5 {
+                var nudgedAgain = false
+                for round in 0..<6 {
                     try await Task.sleep(nanoseconds: 450_000_000)
                     guard let h = PointerHover.since(moved) else {
+                        // 227 (226, 04:49:24Z: brought to the front by its banner, the window told nothing 0.5 s on): once
+                        // more, a nudge and a longer wait
+                        if !nudgedAgain {
+                            nudgedAgain = true
+                            log(String(format: "hover align (%.3f, %.3f): Echo's window told nothing yet; a nudge, and looked again", x, y))
+                            try await Task.sleep(nanoseconds: 400_000_000)
+                            moved = Date().timeIntervalSince1970
+                            try await device.send("move \(nudge) 0")
+                            continue
+                        }
                         log(String(format: "hover align (%.3f, %.3f): Echo's window told nothing of the pointer (not over it?); ", x, y)
                             + PointerHover.describe())  // 227
                         return false
@@ -1259,7 +1283,7 @@ import Foundation
                         log(String(format: "hover align (%.3f, %.3f): the pointer at (%.3f, %.3f) by Echo's window after %ld correction(s)", x, y, Double(h.x), Double(h.y), round))
                         return true
                     }
-                    guard round < 4 else { break }
+                    guard round < 5 else { break }
                     let ux = abs(ex) > within ? Self.fineUnits(ex, perUnit: 1 / Double(s.w)) : 0
                     let uy = abs(ey) > within ? Self.fineUnits(ey, perUnit: 1 / Double(s.h)) : 0
                     log(String(format: "hover align (%.3f, %.3f): the pointer at (%.3f, %.3f) by Echo's window; correcting by %ld, %ld units", x, y, Double(h.x), Double(h.y), ux, uy))
@@ -1277,7 +1301,10 @@ import Foundation
     private func tapNow(_ x: Double, _ y: Double, aim: Bool) async throws {
         let (x, y) = Self.padAim(x, y)  // 209: on the iPad, where to aim so the click lands on (x, y)
         let seenOnly = self.seenOnly && CommandChannel.onPad()  // 218
-        defer { targetHalf = nil; tightHalf = nil; self.seenOnly = false }  // for one tap only
+        // 227 (226, 12-04 05:05Z: a test channel tap not seen after a short move clicked anyway — 218's withhold is for
+        // long unseen moves only — and opened a news story in 腾讯新闻): strict, no unseen click at any distance
+        let unseenUnits = self.seenStrict ? Int.max : CommandChannel.padUnseenUnits
+        defer { targetHalf = nil; tightHalf = nil; self.seenOnly = false; self.seenStrict = false }  // for one tap only
         if aim { targetHalf = nil }  // an aimed tap (after one that changed nothing) lands on the spot
         drawChain = false  // a tap ends a drawing run: its drift must not carry into the next stroke
         if y < Self.bannerBand { try await swipeAwayStuckBanner() }  // D116
@@ -1337,7 +1364,7 @@ import Foundation
                 log(String(format: "tap (%.3f, %.3f): hop %ld not seen on the target near the top or a border; from the corner after all", x, y, hops))
                 (before, began) = (screen?.frame, now())
             } else {
-                if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: CommandChannel.padUnseenUnits) { try withholdUnseen(x, y) }  // 218
+                if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: unseenUnits) { try withholdUnseen(x, y) }  // 218, 227
                 if arrival == .offTarget {
                     try await self.aim(x, y)
                     if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
@@ -1375,7 +1402,7 @@ import Foundation
             // trust", and clicked there six times: on 加入购物车, five more in the cart. Seen off target, the wiggle
             // search finds the pointer and corrects it before the click (2-4 s, only then).
             let arrival = try await arrive(x, y, before: before, began: began)
-            if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: CommandChannel.padUnseenUnits) { try withholdUnseen(x, y) }  // 218
+            if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: unseenUnits) { try withholdUnseen(x, y) }  // 218, 227
             if arrival == .offTarget {
                 try await self.aim(x, y)
                 if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
@@ -1826,6 +1853,8 @@ import Foundation
     /// A move of a few units (300 or fewer since the pointer was last seen, ~0.05 of the screen: the two places overlap
     /// and the eye may tell no move) is clicked as before — it cannot have gone far; that day's was 5,660.
     var seenOnly = false
+    /// 227: with seenOnly, no unseen click at any distance (the test channel's taps).
+    var seenStrict = false
     static let seenOnlyOver = 300
     static func clicksUnseen(_ arrival: Arrival, seenOnly: Bool, pad: Bool, unseenUnits: Int) -> Bool {
         !(pad && seenOnly && arrival == .unseen && unseenUnits > seenOnlyOver)

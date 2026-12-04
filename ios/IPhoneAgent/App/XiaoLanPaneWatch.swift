@@ -1229,8 +1229,21 @@ extension AppModel {
         }
         let ok = await back(5)
         DebugLog.write("watch: the system's sheet opened and 「共享整个屏幕」 clicked \(aligned ? "where Echo's window put the pointer" : "where it was measured, the pointer reckoned"): \(ok ? "shared again" : "still not shared")")
+        if ok {
+            // 227 (226 on the iPad 12-04, twice: once the sharing began, the system's 「屏幕共享 / 停止共享」 panel stayed
+            // over Echo, its 停止共享 right under the pointer; a click at Echo's empty top, right of its title, took it
+            // away both times): that click, seen (no click unseen)
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            pointer.seenOnly = true
+            pointer.seenStrict = true
+            do { try await pointer.tap(Double(Self.sharePanelAway.x), Double(Self.sharePanelAway.y), aim: true) } catch {
+                DebugLog.write("watch: the sharing's panel not clicked away: \(error.localizedDescription)")
+            }
+        }
         return ok
     }
+    /// 227: where a click takes the system's sharing panel away: Echo's empty top, right of its title.
+    static let sharePanelAway = CGPoint(x: 0.6, y: 0.10)
 
     /// 224: Echo's own notice posted afresh (the one before taken off first, so this one comes down as a banner) and the
     /// banner clicked where the iPad brings banners down (XiaoLanPanes.reshareBanner), with no picture: the pointer is

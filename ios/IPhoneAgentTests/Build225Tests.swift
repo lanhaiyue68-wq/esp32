@@ -41,4 +41,21 @@ import XCTest
         PointerHover.note(CGPoint(x: 0.5, y: 0.569), at: 102)
         XCTAssertEqual(PointerHover.since(101), CGPoint(x: 0.5, y: 0.569))
     }
+
+    /// 227: the hover's first move is one the pointer goes with (0.02 of the screen or more); a move of nothing, or a
+    /// few units, gets the nudge instead (226 sent 「move 0 0」 with the pointer reckoned on the target: nothing told).
+    func testTheHoversFirstMoveIsAMove() {
+        let span = (w: 5854, h: 7626)
+        XCTAssertFalse(Pointer.hoverMoveIsOne((0, 0), span: span))
+        XCTAssertFalse(Pointer.hoverMoveIsOne((60, 60), span: span))
+        XCTAssertTrue(Pointer.hoverMoveIsOne((878, 4034), span: span))
+        XCTAssertTrue(Pointer.hoverMoveIsOne((0, 160), span: span))
+        XCTAssertFalse(Pointer.hoverMoveIsOne((500, 500), span: (w: 0, h: 0)))
+    }
+
+    /// 227: a test channel tap is strict — no unseen click at any distance (218's withhold is for long moves only).
+    func testStrictWithholdsShortUnseenClicks() {
+        XCTAssertTrue(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: true, unseenUnits: 40), "218: a short unseen move clicks")
+        XCTAssertFalse(Pointer.clicksUnseen(.unseen, seenOnly: true, pad: true, unseenUnits: Int.max), "227: strict, as the test channel")
+    }
 }
