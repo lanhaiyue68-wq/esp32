@@ -1175,6 +1175,14 @@ extension AppModel {
         // 224 (Echo 223, 12-04: the watch's windows cover the screen and the Dock stays down — never seen, so Echo in the
         // background was never clicked to the front; user 12-04: 「同意，點橫幅」): Echo's own notice posted, its banner
         // clicked where it comes down; the Dock's icon only if that did not bring Echo to the front
+        // 227 (226 on the iPad 12-04 04:49Z: the last try's sheet still up over Echo made it 「inactive」, the banner was
+        // posted and its click fell on the sheet's shade, cancelling it): the sheet of a try before still up is let go
+        // first (its click came to nothing); then Echo, under it, is in front again
+        if feed.requestingSharing {
+            DebugLog.write("watch: the last try's sheet is still up over Echo; let go before this try")
+            feed.stopNativeSharing()
+            for _ in 0..<10 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 200_000_000) }
+        }
         if UIApplication.shared.applicationState != .active, await paneBannerToFront() { DebugLog.write("watch: Echo in front by its banner") }
         if UIApplication.shared.applicationState != .active {
             guard dockSeen, let at = XiaoLanRecall.echoDockAt else {

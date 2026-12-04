@@ -1232,6 +1232,7 @@ import Foundation
     /// rests there (its place kept as seen); false: not over Echo's window, or not brought within — nothing clicked here.
     func hoverAlign(_ x: Double, _ y: Double, within: Double = 0.006) async -> Bool {
         guard CommandChannel.onPad(), PointerHover.install() else { return false }
+        log("hover align: " + PointerHover.describe())  // 227
         do {
             return try await oneAtATime {
                 let s = CommandChannel.padSpan
@@ -1247,7 +1248,8 @@ import Foundation
                 for round in 0..<5 {
                     try await Task.sleep(nanoseconds: 450_000_000)
                     guard let h = PointerHover.since(moved) else {
-                        log(String(format: "hover align (%.3f, %.3f): Echo's window told nothing of the pointer (not over it?)", x, y))
+                        log(String(format: "hover align (%.3f, %.3f): Echo's window told nothing of the pointer (not over it?); ", x, y)
+                            + PointerHover.describe())  // 227
                         return false
                     }
                     let ex = x - Double(h.x), ey = y - Double(h.y)
