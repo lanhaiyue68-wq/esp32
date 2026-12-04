@@ -1,5 +1,10 @@
 # 当前进度
 
+## 2026-12-04 13:00（韓國）225 裝機：找游標的新檢查出錯（我改出來的）→ 226 本機修好（4db8cc0），CI 跑中
+- `hoveralign`：Echo 剛啟動、位置不明時先推 40 單位——拉滿速度下游標不動，視窗沒回報（aligned false）；改大移動後有回報，**Echo 收到的位置 (0.1787, 0.4036) 對畫面上的游標 (0.1781, 0.4031) 差 0.0006**。
+- **225 回歸**：`g tap` 回「画面里找不到游标箭头」而游標就在畫面上。225 的 padSpot 要紅點「跟著 60 單位的輕推動」才算——拉滿時 60 單位游標不動（實測：60 不動、隱藏的游標不出現；120→0.004；200→0.0125–0.0135；300→0.026），真游標被當成頁面的紅點排除。**225 不可交付。**
+- 226：找起點輕推與 hover 第一步改 200 單位（`Pointer.padSpotNudge`），看得到紅點時往離邊遠的那側推；測試 `testTheNudgeMovesThePointer`。
+
 ## 2026-12-04 12:50（韓國）225 已編譯
 - 側分支 CI run `47258490971`：`Executed 1360 tests, with 0 failures`（Build225Tests 3 個全過）。使用者 12:25「CI 過就編譯」→ 版號 225、commit `005a816`（`build 225 [tests]`）、push main（effbcfa → 005a816）；ipa run `47260917123`，artifact 15806672040。
 - 桌面 `E:\桌面\XiaoLan-build225-unsigned.ipa`（4,554,807 bytes），sha256 `abc3878e2effd35d1f886b5daa989ccd72927721716d14f6e622daf9dd0f2145`，CFBundleVersion 225。桌面 224 兩個 ipa（含愛思簽的 (1)）與 .sha256 已刪；Pilot 158 保留。
