@@ -2595,7 +2595,7 @@ extension AppModel {
             // one back the order was given up, 「没有回到会话列表」, six times): back to the list by as many steps as it
             // takes, three at the most — a sheet over the chat closed by its ✕ (as the watch closes one), another chat
             // left by its back arrow.
-            var steps = 0
+            var steps = 0, backMissed = 0
             while look.view != .list, steps < 3 {
                 steps += 1
                 if let spx = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(spx) {
@@ -2607,7 +2607,19 @@ extension AppModel {
                         _ = await paneSeenTap(XiaoLanPanes.onScreen(close, in: look.rect), half: (0.015, 0.012))
                     }
                 } else if case .chat = look.view {  // another chat: back to the list first
-                    guard await paneBack(look, app.rawValue) else { return (false, "\(appName)没有回到会话列表（返回键旁看不到鼠标，没有点）", nil) }
+                    // 228 (227 on the iPad 12-04 07:35Z and 07:40Z, twenty orders a round: the short hop rested 0.015 and
+                    // 0.023 under the arrow, nothing clicked — as it should be — and a quote's order was given up at once;
+                    // that day's hops: 33 of 35 on the arrow, the middle error ~0): as 227's groupList, a round that
+                    // clicked nothing is the next round's to do, looked at afresh; two such rounds, given up
+                    if !(await paneBack(look, app.rawValue)) {
+                        backMissed += 1
+                        guard backMissed < 2, let again = await paneLook(look.side, after: now(), tries: 3, until: { _ in true }) else {
+                            return (false, "\(appName)没有回到会话列表（返回键旁看不到鼠标，没有点）", nil)
+                        }
+                        DebugLog.write("watch: \(app.rawValue): back clicked nothing this round; once more")
+                        look = again
+                        continue
+                    }
                 } else {
                     break
                 }
