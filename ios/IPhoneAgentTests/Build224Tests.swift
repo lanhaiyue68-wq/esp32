@@ -51,6 +51,8 @@ import XCTest
         XCTAssertEqual(PadPlan.correctionScale(r), 1 / 2.83, accuracy: 0.01)
         XCTAssertEqual(PadPlan.correctionScale(0.43), 1 / 0.43, accuracy: 0.01, "the speed put to the middle")
         XCTAssertEqual(PadPlan.correctionScale(1.1), 1)
+        XCTAssertEqual(PadPlan.correctionScale(0.79), 1, "a move's own noise")
+        XCTAssertEqual(PadPlan.correctionScale(1.21), 1, "a move's own noise")
         XCTAssertEqual(PadPlan.correctionScale(0.1), 3, "kept within 0.3…3")
         XCTAssertEqual(PadPlan.correctionScale(nil), 1)
         XCTAssertNil(PadPlan.along(predicted: (x: 20, y: 10), observed: (x: 60, y: 30)))

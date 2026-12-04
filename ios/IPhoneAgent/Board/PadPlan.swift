@@ -419,9 +419,10 @@ enum PadPlan {
         return (o.x * p.x + o.y * p.y) / pp
     }
     /// 224: what this arrival's corrections are multiplied by after its move went `ratio` of what was reckoned — the iPad
-    /// that moved so a second ago moves so now: far (outside 0.8…1.25), by its inverse (kept within 0.3…3); else 1.
+    /// that moved so a second ago moves so now: a speed changed (under 0.6 or over 1.6: 12-04 saw 0.43–0.50 put to the
+    /// middle, 2.04–2.83 put back; a move's own noise is within ±0.2), by its inverse (kept within 0.3…3); else 1.
     static func correctionScale(_ ratio: Double?) -> Double {
-        guard let r = ratio, r > 0, r < 0.8 || r > 1.25 else { return 1 }
+        guard let r = ratio, r > 0, r < 0.6 || r > 1.6 else { return 1 }
         return min(max(1 / r, 0.3), 3)
     }
     /// The table back to where learning starts from (the test channel's /padplan).
