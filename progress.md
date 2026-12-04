@@ -1,5 +1,13 @@
 # 当前进度
 
+## 2026-12-04 15:16（韓國）227 裝機實測：三項都過 ✅
+- **冷啟動全自動開共享**（第 3 次）：hoveralign 0.5 0.569 → aligned (0.5017, 0.5722)、share、原地點 → 共享開始；點 (0.6, 0.10) 關掉「停止共享」面板。重裝後語音權限再允許；通知、區域網路照舊；守候在重裝後自動接上（resumed after a relaunch）。
+- **守候中控制中心停共享 → 全自動重開 ✅**（06:04:10Z 停）：20 秒通知；75 秒 try 1：接原共享被拒 → `hover align` 寫 `app active, 1 scene(s): UIWindow key r1; OverlayWindow r1; UITextEffectsWindow r1`，推一下再看仍沒收到 → 推算位置點 (0.5, 0.569) → **shared again**（06:05:34Z）→ 看到游標、點 (0.589, 0.092) 關面板 → 守候接著、用網址叫回兩個微信。全程沒人碰。
+  - 這次靠推算位置點中，hover 沒收到：Echo 作用中但視窗多半被兩個微信蓋著（hover 給了上面的 App）。之後可考慮「先把 Echo 視窗叫到最前面再對準」；先多跑幾次看成功率再決定。
+- 連發 10＋10：**20／20 ✅**。
+- 微信「腾讯新闻」頁：返回鍵 2／2 一次到位（含游標先停在紅色橫幅上那次）✅。
+- iPad 現在：227、守候關、共享開、微信在列表頁。模擬伺服器 18970／18971 開著。
+
 ## 2026-12-04 14:53（韓國）227 已編譯
 - 側分支 CI run `47273926635`：`Executed 1363 tests, with 0 failures`。使用者 14:40「CI 過就編譯」→ 版號 227、commit `d740d20`（`build 227 [tests]`）、push main（ab35e20 → d740d20）；ipa run `47276300688`，artifact 15813608233。
 - 桌面 `XiaoLan-build227-unsigned.ipa`（4,558,170 bytes），sha256 `367a0c9e9b5d0007b509fcc9dfacaa6fe8f6bdb5eff23e348c3632c7350ca76f`，CFBundleVersion 227。桌面 226 兩個 ipa 與 .sha256 已刪；Pilot 158 保留。
