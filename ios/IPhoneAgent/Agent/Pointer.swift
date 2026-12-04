@@ -63,8 +63,8 @@ import Foundation
     func padHome(toMiddle: Bool = false) async -> String? {
         guard CommandChannel.onPad(), let screen, screen.live else { return "iPad 上 Echo 收不到画面：请确认「共享整个屏幕」开着" }
         CommandChannel.padPos = nil
-        var spot = await padSpot(nudge: 60)
-        if spot == nil { spot = await padSpot(nudge: -60) }
+        var spot = await padSpot(nudge: Self.padSpotNudge)
+        if spot == nil { spot = await padSpot(nudge: -Self.padSpotNudge) }
         // 177 (user 11-25: "右上角、右下角都不要有"): 176 pushed right when the arrow was not seen; it sat in the status
         // bar (not looked at: the clock changes there), and the push took it along the top into the top-right corner.
         // Unseen, it now goes down a little (a status-bar arrow comes out under it), at most three times, no edge pushed.
@@ -74,8 +74,8 @@ import Foundation
             let units = CommandChannel.padSpan.h * 8 / 100 * (step == 2 ? -2 : 1)
             log("ipad home: arrow not seen; \(step == 2 ? "up" : "down") a little (\(step))")
             _ = try? await device.send("move 0 \(units)")  // place unknown: slow (padPush)
-            spot = await padSpot(nudge: 60)
-            if spot == nil { spot = await padSpot(nudge: -60) }
+            spot = await padSpot(nudge: Self.padSpotNudge)
+            if spot == nil { spot = await padSpot(nudge: -Self.padSpotNudge) }
         }
         guard var p = spot else {
             log("ipad home: arrow not seen")
@@ -145,6 +145,11 @@ import Foundation
         return (dx(Double(p.x)), dy(Double(p.y)))
     }
 
+    /// 226 (225 on the iPad 12-04 03:55Z, the tracking speed at its fastest: 「画面里找不到游标箭头」 with the pointer in
+    /// view — the 60-unit nudge moved it under 0.004, or not at all, so the real pointer was taken for the screen's own
+    /// red; measured that hour, a move of a place unknown went 60: nothing (the hidden pointer not even shown), 120:
+    /// 0.004, 200: 0.0125–0.0135, 300: 0.026 of the screen): the nudge that shows what moves.
+    static let padSpotNudge = 200
     /// The arrow's spot: nudge it sideways and back, and compare the frames.
     private func padSpot(nudge: Int) async -> CGPoint? {
         guard let screen, screen.live else { return nil }
@@ -154,20 +159,22 @@ import Foundation
         // pointer was pushed into the screen's left edge — the two windows shrank, then it went up and down along the
         // edge): a red spot is the pointer only when it goes with the nudge; one that stays put is the screen's own
         let red = screen.frame.flatMap { Vision.seenPointer($0) }.flatMap { isStaticRed($0) ? nil : $0 }
+        // 226: a red spot seen: the nudge away from its nearer side (the bigger nudge pushes no edge)
+        let n = red.map { Double($0.x) > 0.5 ? -abs(nudge) : abs(nudge) } ?? nudge
         let before = screen.frame, sent = now()
-        guard (try? await device.send("move \(nudge) 0")) != nil else { return nil }
+        guard (try? await device.send("move \(n) 0")) != nil else { return nil }
         var after = await screen.fresh(since: sent, timeout: 1.0)
         if after != nil {
             await screen.settled(quiet: 0.15, least: 0.1, most: 0.6)
             after = screen.frame
         }
-        _ = try? await device.send("move \(-nudge) 0")
+        _ = try? await device.send("move \(-n) 0")
         guard let before, let after else { return nil }
         if let red {
             if let went = Vision.seenPointer(after, near: red, window: 0.06), !Self.samePlace(went, red) { return red }
             noteStaticRed(red, "it stayed put through a nudge")
         }
-        return Self.arrowBefore(before, after, near: CGPoint(x: 0.5, y: 0.5), nudge: nudge, window: 0.5)
+        return Self.arrowBefore(before, after, near: CGPoint(x: 0.5, y: 0.5), nudge: n, window: 0.5)
     }
 
     /// 225: red spots that stayed put while the pointer moved — the screen's own, not looked at as the pointer for two
@@ -1233,7 +1240,9 @@ import Foundation
                 if let units = padHop(to: x, y) {
                     try await device.send("move \(units.0) \(units.1)")
                 } else {
-                    try await device.send("move 40 0")  // place unknown: a small move, so the window tells where it is
+                    // place unknown: a move that shows the pointer (226: 40 units moved nothing at the fastest speed,
+                    // 225's window told nothing), so the window tells where it is
+                    try await device.send("move \(Self.padSpotNudge) 0")
                 }
                 for round in 0..<5 {
                     try await Task.sleep(nanoseconds: 450_000_000)

@@ -27,6 +27,13 @@ import XCTest
         XCTAssertFalse(Pointer.samePlace(icon, CGPoint(x: 0.285, y: 0.194)))
     }
 
+    /// 226: the nudge that shows what moves is one the pointer really goes with at the fastest speed (measured 12-04:
+    /// 60 units nothing, 200 units 0.0125–0.0135 of the screen — three times what tells a moved red from a still one).
+    func testTheNudgeMovesThePointer() {
+        XCTAssertGreaterThanOrEqual(Pointer.padSpotNudge, 200)
+        XCTAssertFalse(Pointer.samePlace(CGPoint(x: 0.178, y: 0.403), CGPoint(x: 0.178 + 0.0125, y: 0.403)))
+    }
+
     /// Only what the window told since a move counts: an older hover is no answer about where the move ended.
     func testHoverSinceAMove() {
         PointerHover.note(CGPoint(x: 0.35, y: 0.04), at: 100)
