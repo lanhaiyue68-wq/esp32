@@ -6,9 +6,9 @@ import XCTest
 @MainActor final class Build228Tests: XCTestCase {
     /// The results kept to send again when the link is back: those of the last 90 s, the newest 50.
     func testResultsOfTheLast90SecondsAreKept() {
-        let kept = ChatToolLink.recent([("a", 100), ("b", 150), ("c", 185)], now: 200)
-        XCTAssertEqual(kept.map(\.packet), ["a", "b", "c"])
-        XCTAssertEqual(ChatToolLink.recent([("a", 100), ("b", 150), ("c", 185)], now: 250).map(\.packet), ["b", "c"], "a is 150 s old")
+        let kept = ChatToolLink.recent([("a", 100), ("b", 150), ("c", 185)], now: 185)
+        XCTAssertEqual(kept.map(\.packet), ["a", "b", "c"], "85 s, 35 s and 0 s old")
+        XCTAssertEqual(ChatToolLink.recent([("a", 100), ("b", 150), ("c", 185)], now: 250).map(\.packet), ["c"], "a 150 s old, b 100 s, c 65 s")
         XCTAssertTrue(ChatToolLink.recent([("a", 100)], now: 191).isEmpty)
         let many = (0..<80).map { ("p\($0)", 1000.0 + Double($0) / 10) }
         XCTAssertEqual(ChatToolLink.recent(many, now: 1010).count, 50)
