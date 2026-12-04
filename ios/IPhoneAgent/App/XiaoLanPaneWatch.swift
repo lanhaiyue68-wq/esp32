@@ -2882,6 +2882,24 @@ extension AppModel {
             // 188 (B46, Echo 187, 11-27: twice the first stop 0.008 over the field's middle was corrected, the pointer, an
             // I-beam over the field, never moved up or down, "does not move", found again and clicked there: the keyboard
             // came and the reply went): within 0.010 (the field ~0.03 tall; 183's miss was 0.015 low).
+            // 224: the field's middle measured again on the whole screen (XiaoLanPanes.fieldMiddle), at the columns
+            // inputField reads (past the placeholder's words). The frames kept that run showed why it was high: WeCom's
+            // bar still sliding down after a keyboard went (0.850, 0.855, then 0.865), two looks 0.01 apart taken for
+            // still. Found elsewhere, a new picture 0.3 s on is measured too and the newer middle aimed at.
+            if look.rect.height > 0 {
+                let r = look.rect
+                let sy = Double(r.minY) + Double(field.y) * Double(r.height)
+                let cols = [0.50, 0.66].map { Double(r.minX) + $0 * Double(r.width) }
+                func measured() -> Double? {
+                    feed.frame.flatMap { WatchOCR.Pixels($0) }.flatMap { XiaoLanPanes.fieldMiddle($0, xs: cols, y: sy) }
+                }
+                if var mid = measured(), abs(mid - sy) > 0.003 {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    if let again = measured() { mid = again }
+                    DebugLog.write(String(format: "watch: %@: the field's middle on the whole screen at %.3f, not %.3f; aimed there", app.rawValue, mid, sy))
+                    field.y = CGFloat((mid - Double(r.minY)) / Double(r.height))
+                }
+            }
             guard await paneTap(field, in: look.rect, wide: 0.15, tall: Self.fieldTall) else { return (false, ChatToolLink.reasonNotSent, nil) }
             fieldTapped = true
             // 187 (B34, Echo 186, 11-26: WeCom's 简体拼音 came up after 0.8 s, unseen by the check, and the second click

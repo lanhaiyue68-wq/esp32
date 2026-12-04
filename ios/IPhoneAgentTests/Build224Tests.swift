@@ -30,4 +30,19 @@ import XCTest
         XCTAssertGreaterThan(Double(p.y), 0.02, "no push on the top edge")
         XCTAssertTrue((0.1...0.9).contains(Double(p.x)), "no corner")
     }
+
+    /// WeCom's field in the twenty-at-once run (Echo 223, 12-04 00:58:45Z, the frame kept with the one message not sent):
+    /// its middle had been taken at 0.8525, the field 0.847–0.884 — on the whole screen, 0.865; a stop just over it finds
+    /// it too; the chat's bubbles are no field. WeChat's on the left the same way.
+    func testFieldMiddleOnTheWholeScreen() throws {
+        let px = try XCTUnwrap(WatchOCR.Pixels(try fixture("echo223-wecom-field-burst")))
+        let wecom = [0.50, 0.66].map { 0.487 + $0 * 0.513 }
+        XCTAssertEqual(try XCTUnwrap(XiaoLanPanes.fieldMiddle(px, xs: wecom, y: 0.8525)), 0.865, accuracy: 0.004)
+        XCTAssertEqual(try XCTUnwrap(XiaoLanPanes.fieldMiddle(px, xs: wecom, y: 0.845)), 0.865, accuracy: 0.004)
+        XCTAssertNil(XiaoLanPanes.fieldMiddle(px, xs: wecom, y: 0.60))
+        XCTAssertNil(XiaoLanPanes.fieldMiddle(px, xs: wecom, y: 0.70))
+        let wechat = [0.50, 0.66].map { $0 * 0.474 }
+        XCTAssertEqual(try XCTUnwrap(XiaoLanPanes.fieldMiddle(px, xs: wechat, y: 0.86)), 0.859, accuracy: 0.004)
+        XCTAssertNil(XiaoLanPanes.fieldMiddle(px, xs: wechat, y: 0.50))
+    }
 }

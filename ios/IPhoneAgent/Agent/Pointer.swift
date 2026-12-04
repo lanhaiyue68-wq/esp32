@@ -1537,7 +1537,9 @@ import Foundation
             // 223: a planned move seen where it stopped (not against an edge, where it may have been held; in a frame
             // captured after the move ended) teaches PadPlan's table — every move, with no computer by
             if firstAt < planned.ended + Self.restAfterEnd {
-                log(String(format: "ipad plan: the frame looked at was captured %.0f ms before the move ended; it teaches nothing", (planned.ended - firstAt) * 1000))
+                // 224: said as after the end (223 wrote "-46 ms before" for one 46 ms after, under restAfterEnd)
+                log(String(format: "ipad plan: the frame looked at was captured %.0f ms after the move ended (under %.0f); it teaches nothing",
+                           (firstAt - planned.ended) * 1000, Self.restAfterEnd * 1000))
             } else if seen.x > 0.03, seen.x < 0.97, seen.y > 0.04, seen.y < 0.96 {
                 let h = PadPlan.width / CommandChannel.padAspect
                 let went = (x: (Double(seen.x) - Double(hop.from.x)) * PadPlan.width, y: (Double(seen.y) - Double(hop.from.y)) * h)

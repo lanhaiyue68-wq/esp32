@@ -518,6 +518,27 @@ import UIKit
     /// name (~0.24) and its ⊕ (~0.44), the window's own ••• (x < 0.08) far off.
     static let reshareBanner = CGPoint(x: 0.35, y: 0.04)
 
+    /// 224 (Echo 223 on the iPad, 12-04 00:58Z, twenty orders at once: WeCom's field 0.847–0.884 of the screen, its middle
+    /// taken at 0.8525 — every such tap of that run, and on 12-03 too — so a first stop in the upper half of the ±0.010
+    /// clicked over the field, no keyboard came twice, one message not sent): the field's middle measured on the whole
+    /// screen's picture — the white run through `y` (or within 0.012 of it) at the columns `xs`, 0.02–0.06 tall. Nil:
+    /// no such run there, the middle found before stands.
+    static func fieldMiddle(_ px: WatchOCR.Pixels, xs: [Double], y: Double) -> Double? {
+        func white(_ y: Double) -> Bool {
+            xs.allSatisfy { x in
+                let (r, g, b) = px.rgb(x, y)
+                return r >= 250 && g >= 250 && b >= 250
+            }
+        }
+        guard let start = [0, 0.004, -0.004, 0.008, -0.008, 0.012, -0.012].map({ y + $0 }).first(where: white) else { return nil }
+        let step = 1 / Double(px.h)
+        var top = start, bottom = start
+        while top - step > start - 0.06, white(top - step) { top -= step }
+        while bottom + step < start + 0.06, white(bottom + step) { bottom += step }
+        guard (0.02...0.06).contains(bottom - top) else { return nil }
+        return (top + bottom) / 2
+    }
+
     /// 195 (N70b): two looks show the same chat (its title's name), as a click left it; a page told nothing of is none.
     static func sameChat(_ a: View, _ b: View) -> Bool {
         guard case .chat(let x) = a, case .chat(let y) = b else { return false }
