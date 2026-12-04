@@ -1,52 +1,55 @@
 name: CI
 
-# Manual only in this private copy: ipa.yml builds and tests the app on every push, and the firmware and
-# server jobs here cover the upstream code, not the board's firmware (that lives in esp32-iphone-agent).
+# diag212 (this branch only, 2026-11-30): the unit tests alone on the simulator — no IPA is built — the way ipa.yml runs
+# them (XcodeGen first: the committed project is not the one that is built). Started by hand: gh workflow run ci.yml
+# --ref diag212. The lines the tests print about the screens Echo 211 kept (ECHO212 …) are shown at the end.
 on:
   workflow_dispatch:
 
 jobs:
   ios:
     runs-on: xcode-27
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
     steps:
       - uses: actions/checkout@v5
+      - name: XcodeGen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
       - name: Unit tests (simulator, unsigned)
         run: |
-          sim=$(xcrun simctl list devices available | grep -Eo 'iPhone [0-9]+[A-Za-z ]*\(' | head -1 | sed 's/ ($//')
-          echo "simulator: $sim"
-          xcodebuild test -scheme IPhoneAgent -destination "platform=iOS Simulator,name=$sim" \
-            -derivedDataPath build-sim CODE_SIGNING_ALLOWED=NO
-
-  firmware:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: arduino/setup-arduino-cli@v2
-      - run: |
-          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli lib install "NimBLE-Arduino@2.5.1"
-      - name: Build
-        run: hardware/flash.sh --build-only
-      - name: Host tests (bplist, GOP buffer)
-        run: make -C hardware/tests
-
-  server:  # legacy v0.1.0 architecture, kept working
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.10", "3.12"]
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python }}
-      - run: pip install -e ".[dev]"
-      - run: ruff check .
-      - run: pytest -q
+          set -o pipefail
+          os=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          pick() { grep -Eo 'iPhone [0-9]+[A-Za-z ]*\(' | head -1 | sed 's/ ($//'; }
+          sim=$(xcrun simctl list devices available | awk -v h="-- iOS $os --" '$0==h{f=1;next} /^--/{f=0} f' | pick || true)
+          if [ -n "$sim" ]; then
+            dest="platform=iOS Simulator,name=$sim,OS=$os"
+          else
+            sim=$(xcrun simctl list devices available | pick || true)
+            dest="platform=iOS Simulator,name=$sim"
+          fi
+          echo "simulator: $dest"
+          status=0
+          run_tests() {
+            xcodebuild test -project IPhoneAgent.xcodeproj -scheme IPhoneAgent \
+              -destination "$dest" -destination-timeout 90 -derivedDataPath build-sim \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 120 \
+              CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log
+          }
+          run_tests || status=$?
+          if [ "$status" != 0 ] && grep -qE "simulator runtime is not available|Invalid device state" test.log; then
+            echo "---- the simulator was not ready; waiting a minute and trying once more"
+            sleep 60
+            status=0
+            run_tests || status=$?
+          fi
+          tail -40 test.log
+          echo "---- ECHO212 (what the kept screens read as)"
+          grep "ECHO212" test.log || true
+          echo "---- failures (assertion lines kept even when the log is long)"
+          grep -E "error: |Test Case .* failed|Failing tests:|^\s+[A-Za-z0-9]+Tests\.test" test.log | head -80 || true
+          exit $status
