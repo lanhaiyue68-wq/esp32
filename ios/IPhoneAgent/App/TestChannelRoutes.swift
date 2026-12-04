@@ -52,6 +52,14 @@ extension AppModel {
             await stopAgent()
             return .json(["stopped": .bool(true)])
 
+        case ("POST", "/hoveralign"):
+            // 225: the pointer brought onto (x, y) by Echo's own window (PointerHover), no click — checked against the
+            // screen's frames from the computer while the sharing is on
+            let ok = await pointer.hoverAlign(number("x"), number("y"))
+            var reply: JObject = ["aligned": .bool(ok)]
+            if let h = PointerHover.last { reply["hover"] = .str(String(format: "%.4f %.4f", Double(h.at.x), Double(h.at.y))) }
+            return .json(reply)
+
         case ("POST", "/share"):
             if !feed.restartCapture() { feed.startNativeSharing() }
             return .json(["status": .str(feed.nativeStatus)])

@@ -40,6 +40,8 @@ struct PaneWatchState {
     var echoDockSeenAt = -Double.infinity
     var reshareTries = 0
     var reshareAt = 0.0
+    /// 225: the system stopped the sharing (not the owner by Echo's own button): Echo shares again, all three tries
+    var reshareWanted = false
     /// 218: each side's view at the last pass and when it was looked at; since when a hand is taken to work the iPad,
     /// and since when the screen has been still meanwhile (its picture's signature then).
     var viewKeys: [Int: String] = [:]
@@ -221,7 +223,10 @@ extension AppModel {
                     // 218 (user 12-02: 「屏幕共享斷了，能不能讓它自動開？…誰也不能說天天在這守著」): stopped by the system
                     // (a video call coming in), shared again by Echo itself — a call let ring out first (75 s), three
                     // tries a minute apart
-                    if feed.resharable, now() - since >= 75, state.reshareTries < 3, now() - state.reshareAt >= 60 {
+                    // 225 (224 on the iPad 12-04 02:47Z: one try, then none for minutes — the try's own sheet took the
+                    // stopped stream with it, so 「resharable」 was false after): the system's stop kept for all three
+                    if feed.resharable { state.reshareWanted = true }
+                    if state.reshareWanted, now() - since >= 75, state.reshareTries < 3, now() - state.reshareAt >= 60 {
                         state.reshareTries += 1
                         state.reshareAt = now()
                         // the Dock in view within ten minutes before the sharing went: Echo's icon is still where it was seen
@@ -238,6 +243,7 @@ extension AppModel {
                 continue
             }
             state.reshareTries = 0  // 218
+            state.reshareWanted = false  // 225
             if now() - state.echoDockLookedAt > 60, let f = feed.frame, let px = WatchOCR.Pixels(f) {  // 218
                 state.echoDockLookedAt = now()
                 if let at = XiaoLanRecall.echoIcon(px) { XiaoLanRecall.echoDockAt = at; state.echoDockSeenAt = now() }
@@ -1198,14 +1204,23 @@ extension AppModel {
             return true
         }
         guard !feed.watchable else { return true }
+        // 225 (user 12-02: 「在 Echo 自己的頁面上要用 App 收到的滑鼠位置來對準」; 224 on the iPad 12-04: the unseen move down
+        // to the sheet's button went 9% too far, the click fell under the sheet and cancelled it): the pointer put on the
+        // button's place first by Echo's own window (its hover; Echo is in front, the sheet not yet up), then the sheet,
+        // then a click where the pointer rests. Not brought there: the reckoned click as before.
+        let aligned = await pointer.hoverAlign(Double(Self.shareWholeScreen.x), Double(Self.shareWholeScreen.y))
         feed.startNativeSharing()
         try? await Task.sleep(nanoseconds: 1_500_000_000)
-        do { try await pointer.reckonedTap(Double(Self.shareWholeScreen.x), Double(Self.shareWholeScreen.y)) } catch {  // 221
+        do {
+            if aligned { try await pointer.clickInPlace() } else {
+                try await pointer.reckonedTap(Double(Self.shareWholeScreen.x), Double(Self.shareWholeScreen.y))  // 221
+            }
+        } catch {
             DebugLog.write("watch: 「共享整个屏幕」 not clicked: \(error.localizedDescription)")
             return false
         }
         let ok = await back(5)
-        DebugLog.write("watch: the system's sheet opened and 「共享整个屏幕」 clicked where it was measured: \(ok ? "shared again" : "still not shared")")
+        DebugLog.write("watch: the system's sheet opened and 「共享整个屏幕」 clicked \(aligned ? "where Echo's window put the pointer" : "where it was measured, the pointer reckoned"): \(ok ? "shared again" : "still not shared")")
         return ok
     }
 

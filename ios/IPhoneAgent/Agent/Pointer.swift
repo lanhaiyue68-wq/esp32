@@ -1178,6 +1178,49 @@ import Foundation
             log(String(format: "reckoned tap (%.3f, %.3f): %ld, %ld units from where the pointer was last seen, clicked with no picture", x, y, units.0, units.1))
         }
     }
+    /// 225: the pointer brought onto (x, y) by what Echo's own window says of it (PointerHover), with no picture: the move
+    /// from where it was last seen or reckoned, then up to four corrections by its hover, till within `within`. True: it
+    /// rests there (its place kept as seen); false: not over Echo's window, or not brought within — nothing clicked here.
+    func hoverAlign(_ x: Double, _ y: Double, within: Double = 0.006) async -> Bool {
+        guard CommandChannel.onPad(), PointerHover.install() else { return false }
+        do {
+            return try await oneAtATime {
+                let s = CommandChannel.padSpan
+                guard s.w > 0, s.h > 0 else { return false }
+                var moved = Date().timeIntervalSince1970
+                if let units = padHop(to: x, y) {
+                    try await device.send("move \(units.0) \(units.1)")
+                } else {
+                    try await device.send("move 40 0")  // place unknown: a small move, so the window tells where it is
+                }
+                for round in 0..<5 {
+                    try await Task.sleep(nanoseconds: 450_000_000)
+                    guard let h = PointerHover.since(moved) else {
+                        log(String(format: "hover align (%.3f, %.3f): Echo's window told nothing of the pointer (not over it?)", x, y))
+                        return false
+                    }
+                    let ex = x - Double(h.x), ey = y - Double(h.y)
+                    Self.syncPad(h)
+                    pos = (dx(Double(h.x)), dy(Double(h.y)))
+                    if abs(ex) <= within, abs(ey) <= within {
+                        log(String(format: "hover align (%.3f, %.3f): the pointer at (%.3f, %.3f) by Echo's window after %ld correction(s)", x, y, Double(h.x), Double(h.y), round))
+                        return true
+                    }
+                    guard round < 4 else { break }
+                    let ux = abs(ex) > within ? Self.fineUnits(ex, perUnit: 1 / Double(s.w)) : 0
+                    let uy = abs(ey) > within ? Self.fineUnits(ey, perUnit: 1 / Double(s.h)) : 0
+                    log(String(format: "hover align (%.3f, %.3f): the pointer at (%.3f, %.3f) by Echo's window; correcting by %ld, %ld units", x, y, Double(h.x), Double(h.y), ux, uy))
+                    moved = Date().timeIntervalSince1970
+                    try await device.send("move \(ux) \(uy)")
+                }
+                log(String(format: "hover align (%.3f, %.3f): not brought within %.3f", x, y, within))
+                return false
+            }
+        } catch {
+            log("hover align: \(error.localizedDescription)")
+            return false
+        }
+    }
     private func tapNow(_ x: Double, _ y: Double, aim: Bool) async throws {
         let (x, y) = Self.padAim(x, y)  // 209: on the iPad, where to aim so the click lands on (x, y)
         let seenOnly = self.seenOnly && CommandChannel.onPad()  // 218

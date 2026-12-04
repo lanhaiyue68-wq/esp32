@@ -143,6 +143,8 @@ async def main():
         if rest and rest[0] in ("on", "off"): body["on"] = 1 if rest[0] == "on" else 0
         if rest and rest[0] == "reset": body["reset"] = 1
         return show(*await call("POST", "/padplan", body))
+    if what == "hoveralign":  # build 225+: hoveralign x y  (the pointer onto x, y by Echo's own window; no click)
+        return show(*await call("POST", "/hoveralign", {"x": float(rest[0]), "y": float(rest[1])}))
     if what == "calibrate":  # build 171+: starts calibration (moves the pointer: only with the user there)
         return show(*await call("POST", "/calibrate", {}))
     raise SystemExit(__doc__)
