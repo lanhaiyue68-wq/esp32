@@ -1,0 +1,224 @@
+"""Many tasks through gateway.py, and checks on where each went (user 12-04: 「多做幾個任務…壓力測試」).
+
+    sim   — fake 大藍 and 小藍 (threads) against a running gateway: the dispatch rules without the phones
+    load  — tasks for the real devices: a mix of status / settings / messages, bursts, named and "any"; waits, then
+            tells per device how many, how long, which failed
+
+    set MOCK_TOKEN=...
+    py -3 tools/cloud-mock/stress.py sim
+    py -3 tools/cloud-mock/stress.py load --n 20 --chat 测试群 --wework-chat 企微测试群 [--burst 5] [--timeout 900]
+
+Messages go only to the chats given (user rule: 只在 测试群、蓝海乐、企微测试群 操作).
+"""
+import argparse, json, os, random, sys, threading, time, urllib.request
+
+TOKEN = os.environ.get('MOCK_TOKEN', '')
+DONE = ('succeeded', 'failed', 'cancelled')
+
+
+def call(port, method, path, body=None):
+    req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', method=method,
+                                 data=json.dumps(body).encode('utf-8') if body is not None else None,
+                                 headers={'Authorization': f'Bearer {TOKEN}', 'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read() or b'{}')
+
+
+def add(port, kind, inp, target='any'):
+    return call(port, 'POST', '/api/v1/tasks', {'type': kind, 'input': inp, 'target_device': target,
+                                                'requires_approval_before_external_action': False})['task_id']
+
+
+def wait_all(port, ids, timeout):
+    end = time.time() + timeout
+    while time.time() < end:
+        ts = {t['task_id']: t for t in call(port, 'GET', '/api/v1/tasks')['tasks']}
+        if all(ts[i]['status'] in DONE for i in ids):
+            return ts
+        time.sleep(2)
+    return {t['task_id']: t for t in call(port, 'GET', '/api/v1/tasks')['tasks']}
+
+
+class FakeDevice(threading.Thread):
+    """Beats every `beat` s; takes what the gateway gives; refuses kinds it lacks the way the app does."""
+
+    def __init__(self, port, name, kinds, run_s, beat=0.3):
+        super().__init__(daemon=True)
+        self.port, self.name, self.kinds, self.run_s, self.beat = port, name, kinds, run_s, beat
+        self.agent_busy, self.offline, self.stop, self.forget = False, False, False, False
+        self.current, self.got = None, []
+
+    def event(self, tid, status, **extra):
+        call(self.port, 'POST', f'/api/v1/tasks/{tid}/events', {'device_id': self.name, 'status': status, **extra})
+
+    def run(self):
+        while not self.stop:
+            time.sleep(self.beat)
+            if self.offline:
+                continue
+            busy = self.agent_busy or self.current is not None
+            r = call(self.port, 'POST', f'/api/v1/devices/{self.name}/heartbeat',
+                     {'device_id': self.name, 'kinds': self.kinds, 'running_task_id': self.current,
+                      'capabilities': {'agent': 'busy' if busy else 'idle'}})
+            t = r.get('task')
+            if not t or self.forget:
+                continue
+            if t['type'] not in self.kinds:
+                self.event(t['task_id'], 'retry_pending', error_code='kind_unsupported')
+                continue
+            self.got.append((t['task_id'], t['type'], t['input']))
+            self.current = t['task_id']
+            self.event(t['task_id'], 'accepted')
+            self.event(t['task_id'], 'running')
+            threading.Timer(self.run_s, self.finish, [t['task_id']]).start()
+
+    def finish(self, tid):
+        self.event(tid, 'succeeded', result={'answer': f'{self.name} did it'})
+        self.current = None
+
+
+def sim(port):
+    dalan = FakeDevice(port, 'home_iphone_01', ['phone_task'], run_s=1.0)
+    xiaolan = FakeDevice(port, 'ipad_xiaolan_01', ['device_status', 'watch_settings', 'wechat_send'], run_s=0.5)
+    dalan.start(); xiaolan.start()
+    time.sleep(1)
+    bad, checks = [], []
+
+    def check(name, ok):
+        checks.append((name, ok))
+        if not ok:
+            bad.append(name)
+
+    # 1. 大藍 idle: an "any" message goes to 大藍 as a sentence
+    a = add(port, 'wechat_send', {'app': 'wechat', 'chat': '测试群', 'text': 'sim1'})
+    ts = wait_all(port, [a], 20)
+    check('idle 大藍 takes an any-message', ts[a].get('assigned_to') == 'home_iphone_01')
+    check('… as a phone_task sentence', any(g[0] == a and g[1] == 'phone_task' and '测试群' in g[2]['instruction'] for g in dalan.got))
+
+    # 2. 大藍 busy: the next any-messages go to 小藍
+    dalan.agent_busy = True
+    time.sleep(0.8)
+    ids = [add(port, 'wechat_send', {'app': 'wechat', 'chat': '测试群', 'text': f'sim2-{i}'}) for i in range(3)]
+    ts = wait_all(port, ids, 30)
+    check('busy 大藍: 3 any-messages to 小藍', all(ts[i].get('assigned_to') == 'ipad_xiaolan_01' for i in ids))
+    check('… one at a time, in order', [g[0] for g in xiaolan.got[-3:]] == ids)
+
+    # 3. a phone_task for any while 大藍 busy waits (小藍 can't), then 大藍 takes it when free
+    p = add(port, 'phone_task', {'instruction': '打开天气'})
+    time.sleep(2)
+    t = call(port, 'GET', f'/api/v1/tasks/{p}')
+    check('phone_task waits while 大藍 busy', t['status'] == 'queued' and 'ipad_xiaolan_01' not in t.get('declined_by', []))
+    dalan.agent_busy = False
+    ts = wait_all(port, [p], 20)
+    check('… then 大藍 takes it', ts[p].get('assigned_to') == 'home_iphone_01' and ts[p]['status'] == 'succeeded')
+
+    # 4. 大藍 offline: any-messages go to 小藍
+    dalan.offline = True
+    time.sleep(0.5)
+    import gateway  # same folder; ONLINE_S is the gateway process's, so this case waits out its 30 s
+    time.sleep(gateway.ONLINE_S + 1)
+    ids = [add(port, 'wechat_send', {'app': 'wework', 'chat': '企微测试群', 'text': f'sim4-{i}'}) for i in range(2)]
+    ts = wait_all(port, ids, 20)
+    check('offline 大藍: messages to 小藍', all(ts[i].get('assigned_to') == 'ipad_xiaolan_01' for i in ids))
+    dalan.offline = False
+    time.sleep(1)
+
+    # 5. named: a status for 小藍, a phone_task for 大藍; a phone_task named for 小藍 is declined and waits
+    s = add(port, 'device_status', {}, 'ipad_xiaolan_01')
+    q = add(port, 'phone_task', {'instruction': '打开设置'}, 'home_iphone_01')
+    w = add(port, 'phone_task', {'instruction': '打开相册'}, 'ipad_xiaolan_01')
+    ts = wait_all(port, [s, q], 20)
+    check('named status → 小藍', ts[s].get('assigned_to') == 'ipad_xiaolan_01')
+    check('named phone_task → 大藍', ts[q].get('assigned_to') == 'home_iphone_01')
+    time.sleep(2)
+    check('phone_task named for 小藍 never runs', call(port, 'GET', f'/api/v1/tasks/{w}')['status'] == 'queued')
+    call(port, 'POST', f'/api/v1/tasks/{w}/cancel')
+
+    # 6. burst: 30 mixed any-tasks with both free — all done, none twice
+    kinds = [('wechat_send', {'app': 'wechat', 'chat': '测试群', 'text': 'burst'}), ('device_status', {}),
+             ('phone_task', {'instruction': '打开天气'})]
+    ids = [add(port, *random.choice(kinds)) for _ in range(30)]
+    ts = wait_all(port, ids, 90)
+    check('burst: 30 all succeeded', all(ts[i]['status'] == 'succeeded' for i in ids))
+    taken = [g[0] for g in dalan.got + xiaolan.got]
+    check('burst: none taken twice', len(taken) == len(set(taken)))
+    per = {d: sum(ts[i].get('assigned_to') == d for i in ids) for d in ('home_iphone_01', 'ipad_xiaolan_01')}
+    print('burst split', per)
+    check('burst: 小藍 got only its kinds', all(ts[i]['type'] != 'phone_task' for i in ids if ts[i].get('assigned_to') == 'ipad_xiaolan_01'))
+
+    # 7. a task given and lost (reply lost / app restarted): given again after LOST_S, done once
+    dalan.forget = True
+    f = add(port, 'phone_task', {'instruction': '打开天气'}, 'home_iphone_01')
+    time.sleep(2)
+    dalan.forget = False
+    ts = wait_all(port, [f], gateway.LOST_S + 20)
+    check('lost task given again and done', ts[f]['status'] == 'succeeded' and [g[0] for g in dalan.got].count(f) == 1)
+
+    dalan.stop = xiaolan.stop = True
+    for name, ok in checks:
+        print(('OK  ' if ok else 'BAD ') + name)
+    print(f'{len(checks) - len(bad)}/{len(checks)} ok')
+    return 1 if bad else 0
+
+
+def load(port, n, chat, wework_chat, burst, timeout, target):
+    """Real devices: n tasks, in bursts of `burst` every 20 s; messages only to the given chats."""
+    mix = [('device_status', {})]
+    if chat:
+        mix.append(('wechat_send', {'app': 'wechat', 'chat': chat}))
+    if wework_chat:
+        mix.append(('wechat_send', {'app': 'wework', 'chat': wework_chat}))
+    ids, k = [], 0
+    while k < n:
+        for _ in range(min(burst, n - k)):
+            kind, inp = random.choice(mix)
+            if kind == 'wechat_send':
+                inp = {**inp, 'text': f'压测 {time.strftime("%H:%M:%S")} #{k + 1}'}
+            ids.append(add(port, kind, inp, target))
+            k += 1
+        print(f'{k}/{n} added', flush=True)
+        if k < n:
+            time.sleep(20)
+    ts = wait_all(port, ids, timeout)
+    per = {}
+    for i in ids:
+        t = ts[i]
+        d = per.setdefault(t.get('assigned_to', '(none)'), {'n': 0, 'ok': 0, 'run': [], 'bad': []})
+        d['n'] += 1
+        if t['status'] == 'succeeded':
+            d['ok'] += 1
+        else:
+            d['bad'].append((t['type'], t['status'], (t.get('result') or {}).get('answer')))
+        if t.get('done_t') and t.get('assigned_t'):
+            d['run'].append(t['done_t'] - t['assigned_t'])
+    for d, v in per.items():
+        r = sorted(v['run'])
+        mid = round(r[len(r) // 2], 1) if r else None
+        print(f"{d}: {v['ok']}/{v['n']} succeeded, run median {mid}s max {round(max(r), 1) if r else None}s")
+        for b in v['bad']:
+            print('   ', b)
+    return 0
+
+
+def main():
+    sys.stdout.reconfigure(encoding='utf-8')
+    p = argparse.ArgumentParser()
+    p.add_argument('mode', choices=['sim', 'load'])
+    p.add_argument('--port', type=int, default=8787)
+    p.add_argument('--n', type=int, default=20)
+    p.add_argument('--burst', type=int, default=5)
+    p.add_argument('--chat', default='')
+    p.add_argument('--wework-chat', default='')
+    p.add_argument('--target', default='any')
+    p.add_argument('--timeout', type=int, default=900)
+    a = p.parse_args()
+    if not TOKEN:
+        sys.exit('set MOCK_TOKEN first')
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    if a.mode == 'sim':
+        return sim(a.port)
+    return load(a.port, a.n, a.chat, a.wework_chat, a.burst, a.timeout, a.target)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

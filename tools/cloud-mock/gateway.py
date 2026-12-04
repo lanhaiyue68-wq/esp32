@@ -1,0 +1,291 @@
+"""A local gateway for 大藍 (the iPhone, the agent's free tasks) and 小藍 (the iPad, its fixed kinds) together — the same
+API as mock_cloud.py and docs/cloud-bridge-protocol.md, with dispatch rules (user 12-04: 「照你的建議開始做…多做幾個任務…
+壓力測試」; docs/collab-ipad-pilot-2026-12-03.md):
+
+- a task named for a device goes to that device only;
+- a task for "any": to 大藍 (the primary) when it is online, idle and can do it; else to a device that can (小藍); else it waits;
+- a device is online while it beat in the last 30 s; busy while it says so, or runs or holds a task of ours;
+- 大藍's older builds take only the agent's free tasks: a wechat_send given to it goes as a sentence for the agent.
+
+Python standard library only. Events printed and appended to gateway-events.jsonl.
+
+    set MOCK_TOKEN=<a long random string>
+    py -3 tools/cloud-mock/gateway.py --port 8787
+    py -3 tools/cloud-mock/gateway.py --add wechat_send --param app=wechat --param chat=测试群 --param text=你好 [--target any]
+    py -3 tools/cloud-mock/gateway.py --add phone_task --param instruction="打开天气，告诉我现在的气温" --target home_iphone_01
+    py -3 tools/cloud-mock/gateway.py --devices | --stats | --show <id> | --cancel <id> | --approve <id>
+"""
+import argparse, json, os, sys, threading, time, uuid, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TOKEN = os.environ.get('MOCK_TOKEN', '')
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.path.join(HERE, 'gateway-events.jsonl')
+PRIMARY = os.environ.get('GATEWAY_PRIMARY', 'home_iphone_01')
+ONLINE_S = 30
+LOST_S = 20  # a task given out this long ago and not in the device's beat any more
+OPEN = ('assigned', 'accepted', 'running', 'waiting_approval')
+lock = threading.Lock()
+tasks, queue, devices = {}, [], {}
+
+
+def stamp():
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+
+
+def log(kind, data):
+    line = {'at': stamp(), 'kind': kind, **{k: v for k, v in data.items() if k != 'screenshot_jpeg_base64'}}
+    print(json.dumps(line, ensure_ascii=False), flush=True)
+    with open(LOG, 'a', encoding='utf-8') as f:
+        f.write(json.dumps(line, ensure_ascii=False) + '\n')
+
+
+def kinds_of(d):
+    return devices.get(d, {}).get('kinds') or ['phone_task']
+
+
+def can_do(d, kind):
+    k = kinds_of(d)
+    return kind in k or (kind == 'wechat_send' and 'phone_task' in k)
+
+
+def online(d):
+    return d in devices and time.time() - devices[d]['seen_t'] <= ONLINE_S
+
+
+def busy(d):
+    dev = devices.get(d, {})
+    if (dev.get('capabilities') or {}).get('agent') == 'busy' or dev.get('running_task_id'):
+        return True
+    return any(t.get('assigned_to') == d and t['status'] in OPEN for t in tasks.values())
+
+
+def for_device(task, d):
+    """The task as the device gets it: a wechat_send to a device without that kind, as a sentence for its agent."""
+    kind, inp = task['type'], task['input']
+    if kind == 'wechat_send' and 'wechat_send' not in kinds_of(d):
+        where = '企业微信' if inp.get('app') == 'wework' else '微信'
+        kind, inp = 'phone_task', {'instruction': f"在{where}里打开「{inp.get('chat', '')}」聊天，发送一句：{inp.get('text', '')}"}
+    return {'task_id': task['task_id'], 'type': kind, 'input': inp,
+            'requires_approval_before_external_action': task['requires_approval_before_external_action'],
+            'idempotency_key': task['idempotency_key']}
+
+
+def pick(d):
+    """The first queued task for device d under the rules, or None."""
+    if busy(d):
+        return None
+    for tid in list(queue):
+        t = tasks[tid]
+        if d in t.get('declined_by', []) or not can_do(d, t['type']):
+            continue
+        if t['target_device'] == d:
+            return tid
+        if t['target_device'] != 'any':
+            continue
+        if d == PRIMARY:
+            return tid
+        if online(PRIMARY) and not busy(PRIMARY) and can_do(PRIMARY, t['type']):
+            continue  # 大藍 is free for it: left for 大藍
+        return tid
+    return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, code, body):
+        data = json.dumps(body, ensure_ascii=False).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        return json.loads(self.rfile.read(n) or b'{}') if n else {}
+
+    def authorized(self):
+        if TOKEN and self.headers.get('Authorization') == f'Bearer {TOKEN}':
+            return True
+        self.reply(401, {'error': 'unauthorized'})
+        return False
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if not self.authorized():
+            return
+        parts = self.path.strip('/').split('/')
+        with lock:
+            if parts[:3] == ['api', 'v1', 'tasks'] and len(parts) == 4:
+                t = tasks.get(parts[3])
+                return self.reply(200, t) if t else self.reply(404, {'error': 'no such task'})
+            if parts[:3] == ['api', 'v1', 'tasks'] and len(parts) == 3:
+                return self.reply(200, {'tasks': list(tasks.values())})
+            if parts[:3] == ['api', 'v1', 'devices']:
+                return self.reply(200, {'devices': {d: {**v, 'online': online(d), 'busy': busy(d)} for d, v in devices.items()}})
+        self.reply(404, {'error': 'no such route'})
+
+    def do_POST(self):
+        if not self.authorized():
+            return
+        parts = self.path.strip('/').split('/')
+        body = self.body()
+        with lock:
+            if parts[:3] == ['api', 'v1', 'knowledge']:
+                log('knowledge', {'date': body.get('date'), 'device_id': body.get('device_id'), 'items': len(body.get('items') or [])})
+                return self.reply(200, {'ok': True})
+            if parts[:3] == ['api', 'v1', 'tasks'] and len(parts) == 3:
+                tid = body.get('task_id') or str(uuid.uuid4())
+                kind = body.get('type') or 'phone_task'
+                t = {'task_id': tid, 'type': kind, 'input': body.get('input', {}), 'target_device': body.get('target_device', 'any'),
+                     'requires_approval_before_external_action': body.get('requires_approval_before_external_action', kind == 'phone_task'),
+                     'idempotency_key': body.get('idempotency_key', tid), 'status': 'queued', 'approval': 'none',
+                     'created_at': stamp(), 'created_t': time.time(), 'events': [], 'declined_by': []}
+                tasks[tid] = t
+                queue.append(tid)
+                log('created', {'task_id': tid, 'type': kind, 'target': t['target_device'], 'input': t['input']})
+                return self.reply(201, t)
+            if parts[:3] == ['api', 'v1', 'devices'] and len(parts) == 5 and parts[4] == 'heartbeat':
+                d = parts[3]
+                first = d not in devices or not online(d)
+                devices[d] = {**body, 'seen': stamp(), 'seen_t': time.time()}
+                if first:
+                    log('online', {'device_id': d, 'kinds': kinds_of(d), 'capabilities': body.get('capabilities')})
+                # a task the device no longer holds (the reply lost, the app restarted): given again or told as lost,
+                # so the device is not taken as busy for ever
+                held = body.get('running_task_id')
+                for t in tasks.values():
+                    if t.get('assigned_to') != d or t['status'] not in OPEN or t['task_id'] == held:
+                        continue
+                    if time.time() - t.get('assigned_t', 0) < LOST_S:
+                        continue
+                    if t['status'] == 'assigned':
+                        t['status'] = 'queued'
+                        t.pop('assigned_to', None)
+                        queue.insert(0, t['task_id'])
+                        log('requeued', {'task_id': t['task_id'], 'device_id': d})
+                    else:
+                        t.update(status='failed', done_t=time.time(), result={'answer': '设备不再执行这个任务（重启或断线）'})
+                        log('lost', {'task_id': t['task_id'], 'device_id': d})
+                reply = {'task': None, 'cancel': [t['task_id'] for t in tasks.values()
+                                                  if t['status'] == 'cancelled' and t.get('assigned_to') == d]}
+                tid = pick(d)
+                if tid:
+                    t = tasks[tid]
+                    queue.remove(tid)
+                    t.update(status='assigned', assigned_to=d, assigned_t=time.time())
+                    reply['task'] = for_device(t, d)
+                    log('assigned', {'task_id': tid, 'device_id': d, 'type': reply['task']['type'],
+                                     'waited_s': round(t['assigned_t'] - t['created_t'], 1)})
+                return self.reply(200, reply)
+            if parts[:3] == ['api', 'v1', 'tasks'] and len(parts) == 5:
+                tid, verb = parts[3], parts[4]
+                t = tasks.get(tid)
+                if not t:
+                    return self.reply(404, {'error': 'no such task'})
+                if verb == 'events':
+                    st = body.get('status', '')
+                    t['events'].append({k: v for k, v in body.items() if k != 'screenshot_jpeg_base64'})
+                    if t['status'] != 'cancelled':
+                        t['status'] = st or t['status']
+                    if 'result' in body:
+                        t['result'] = body['result']
+                    if st in ('succeeded', 'failed', 'cancelled'):
+                        t['done_t'] = time.time()
+                    if st == 'retry_pending' and t['status'] != 'cancelled':
+                        if body.get('error_code') == 'kind_unsupported':
+                            t['declined_by'].append(body.get('device_id'))
+                        t['status'] = 'queued'
+                        t.pop('assigned_to', None)
+                        if tid not in queue:
+                            queue.insert(0, tid)  # back at the front: it was next
+                    if st == 'waiting_approval':
+                        t['approval'] = 'pending'
+                        t['approval_request'] = body.get('approval_request')
+                    log('event', {'task_id': tid, 'device_id': body.get('device_id'), 'status': st,
+                                  'error_code': body.get('error_code'), 'answer': (body.get('result') or {}).get('answer')})
+                    return self.reply(200, {'ok': True})
+                if verb in ('approve', 'reject'):
+                    t['approval'] = 'approved' if verb == 'approve' else 'rejected'
+                    log(verb, {'task_id': tid})
+                    return self.reply(200, t)
+                if verb == 'cancel':
+                    t['status'] = 'cancelled'
+                    if tid in queue:
+                        queue.remove(tid)
+                    log('cancel', {'task_id': tid})
+                    return self.reply(200, t)
+        self.reply(404, {'error': 'no such route'})
+
+
+def call(port, method, path, body=None):
+    req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', method=method,
+                                 data=json.dumps(body).encode('utf-8') if body is not None else None,
+                                 headers={'Authorization': f'Bearer {TOKEN}', 'Content-Type': 'application/json'})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read() or b'{}')
+
+
+def stats(port):
+    ts = call(port, 'GET', '/api/v1/tasks')['tasks']
+    rows, per = [], {}
+    for t in sorted(ts, key=lambda t: t['created_t']):
+        wait = round(t['assigned_t'] - t['created_t'], 1) if t.get('assigned_t') else None
+        run = round(t['done_t'] - t['assigned_t'], 1) if t.get('done_t') and t.get('assigned_t') else None
+        ans = (t.get('result') or {}).get('answer', '')
+        rows.append(f"{t['created_at'][11:19]} {t['type']:<14} {t['target_device']:<16} → {t.get('assigned_to', '-'):<16} "
+                    f"{t['status']:<10} wait {wait}s run {run}s  {str(ans)[:50]}")
+        d = per.setdefault(t.get('assigned_to', '(none)'), {'n': 0, 'ok': 0, 'run': []})
+        d['n'] += 1
+        d['ok'] += t['status'] == 'succeeded'
+        if run is not None:
+            d['run'].append(run)
+    print('\n'.join(rows))
+    for d, v in per.items():
+        avg = round(sum(v['run']) / len(v['run']), 1) if v['run'] else None
+        print(f"{d}: {v['n']} tasks, {v['ok']} succeeded, avg run {avg}s")
+
+
+def main():
+    sys.stdout.reconfigure(encoding='utf-8')
+    p = argparse.ArgumentParser()
+    p.add_argument('--port', type=int, default=8787)
+    p.add_argument('--add')
+    p.add_argument('--param', action='append', default=[])
+    p.add_argument('--target', default='any')
+    p.add_argument('--approval', action='store_true', help='a message waits for approval')
+    for v in ('approve', 'reject', 'cancel', 'show'):
+        p.add_argument('--' + v)
+    p.add_argument('--devices', action='store_true')
+    p.add_argument('--stats', action='store_true')
+    a = p.parse_args()
+    if not TOKEN:
+        sys.exit('set MOCK_TOKEN first (the same value goes into the apps)')
+    if a.add:
+        inp = dict(kv.split('=', 1) for kv in a.param)
+        t = call(a.port, 'POST', '/api/v1/tasks', {'type': a.add, 'input': inp, 'target_device': a.target,
+                                                   'requires_approval_before_external_action': a.approval})
+        print(t['task_id'])
+        return
+    for v in ('approve', 'reject', 'cancel'):
+        if getattr(a, v):
+            print(json.dumps(call(a.port, 'POST', f'/api/v1/tasks/{getattr(a, v)}/{v}'), ensure_ascii=False)[:300])
+            return
+    if a.show:
+        print(json.dumps(call(a.port, 'GET', f'/api/v1/tasks/{a.show}'), ensure_ascii=False, indent=1))
+        return
+    if a.devices:
+        print(json.dumps(call(a.port, 'GET', '/api/v1/devices'), ensure_ascii=False, indent=1))
+        return
+    if a.stats:
+        stats(a.port)
+        return
+    server = ThreadingHTTPServer(('0.0.0.0', a.port), Handler)
+    print(f'gateway on port {a.port}; primary {PRIMARY}; events in {LOG}', flush=True)
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()
