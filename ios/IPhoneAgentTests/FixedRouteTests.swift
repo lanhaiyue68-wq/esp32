@@ -424,6 +424,16 @@ import UIKit
             p.y < 0.6 ? (text: "我的测试群", centre: CGPoint(x: 0.3, y: 0.47)) : nil
         }
         XCTAssertNotEqual(other?[1].anchor, "⟦1⟧", "a group is never a remark: another group is not the goal's")
+        // 233 (Gemini review 12-06, 2nd look): and the replay finds it the same way
+        let piece = { (t: String, y: Double) in CandidatePicker.Piece(text: t, box: CGRect(x: 0.2, y: y - 0.015, width: 0.2, height: 0.03)) }
+        let list = [[piece("企微测试群", 0.2)], [piece("主人蓝海乐", 0.4)], [piece("测试群", 0.6)]]
+        XCTAssertEqual(AgentLoop.fixedLabel("蓝海乐", exact: true, near: CGPoint(x: 0.3, y: 0.6), rows: list)?.y ?? 0, 0.4,
+                       accuracy: 0.001, "the friend under its remark")
+        let both = [[piece("主人蓝海乐", 0.4)], [piece("蓝海乐", 0.8)]]
+        XCTAssertEqual(AgentLoop.fixedLabel("蓝海乐", exact: true, near: CGPoint(x: 0.3, y: 0.4), rows: both)?.y ?? 0, 0.8,
+                       accuracy: 0.001, "the name whole goes first, nearer or not")
+        XCTAssertEqual(AgentLoop.fixedLabel("测试群", exact: true, near: CGPoint(x: 0.3, y: 0.2), rows: list)?.y ?? 0, 0.6,
+                       accuracy: 0.001, "a group only whole: not 企微测试群")
     }
 
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {

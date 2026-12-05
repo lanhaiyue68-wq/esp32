@@ -4023,8 +4023,14 @@ extension Pointer: Gestures {}
     static func fixedLabel(_ label: String, exact: Bool, near: CGPoint, rows: [[CandidatePicker.Piece]]) -> CGPoint? {
         let want = RouteBook.nameKey(AppNames.hans(label))
         guard !want.isEmpty else { return nil }
-        let pieces = rows.joined().filter {
-            exact ? RouteBook.nameKey(AppNames.hans($0.text)) == want : ($0.text == label || $0.text.contains(label))
+        let all = Array(rows.joined()), pieces: [CandidatePicker.Piece]
+        if exact {
+            let whole = all.filter { RouteBook.nameKey(AppNames.hans($0.text)) == want }
+            // 233 (Gemini review 12-06, 2nd look): the route learns 主人蓝海乐 as ⟦1⟧, so the replay looks for it the same
+            // way: the name whole first; where it is nowhere whole, a friend under a remark (a group never, sameChatName)
+            pieces = whole.isEmpty ? all.filter { sameChatName($0.text, label) } : whole
+        } else {
+            pieces = all.filter { $0.text == label || $0.text.contains(label) }
         }
         return pieces.min { hypot($0.box.midX - near.x, $0.box.midY - near.y) < hypot($1.box.midX - near.x, $1.box.midY - near.y) }
             .map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
