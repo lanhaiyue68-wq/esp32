@@ -183,6 +183,15 @@ import UIKit
         XCTAssertNil(AgentLoop.guessedFromLooks("距离约3.2公里，步行约40分钟"), "an estimate the page itself gives")
     }
 
+    // 231 (round 9, 21:18: the same words sent a minute before; the check took the new bubble for the old one)
+    func testNotSentWithTheBoxEmptyIsTheSendItself() {
+        XCTAssertTrue(AgentLoop.notSentButBoxEmpty("NO: the typed message was never sent; the input box is still empty and the draft only shows the first line."))
+        XCTAssertTrue(AgentLoop.notSentButBoxEmpty("NO: the message was never sent; the green bubble is an earlier message, and the input box is still empty."))
+        XCTAssertTrue(AgentLoop.notSentButBoxEmpty("NO：消息没有发送，输入框是空的"))
+        XCTAssertFalse(AgentLoop.notSentButBoxEmpty("NO: the message was never sent; it is still in the input box."), "words held")
+        XCTAssertFalse(AgentLoop.notSentButBoxEmpty("NO: the input box is empty but the answer names the wrong chat."), "not about the send")
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)

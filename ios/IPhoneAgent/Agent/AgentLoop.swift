@@ -1484,7 +1484,8 @@ extension Pointer: Gestures {}
     /// The words a note is about: what comes before its first number, colon or bracket (2 to 12 characters).
     static func noteSubject(_ note: String) -> String? {
         let h = AppNames.hans(note)
-        guard let end = h.firstIndex(where: { "：:（(，,=＝".contains($0) || $0.isNumber }) else { return nil }
+        // a digit 0-9 (full width too): Character.isNumber holds for 京, 万, 千 (CI 8da8c7f: 「东京明天」 cut to 「东」)
+        guard let end = h.firstIndex(where: { "：:（(，,=＝".contains($0) || $0.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) } }) else { return nil }
         let s = String(h[..<end]).trimmingCharacters(in: .whitespaces)
         return (2...12).contains(s.count) ? s : nil
     }
@@ -2881,6 +2882,16 @@ extension Pointer: Gestures {}
     }
 
     /// 230: the answer of a run that sent the words it was given, as they are.
+    /// 231: an objection that the message was not sent, while it says the input box is empty.
+    static func notSentButBoxEmpty(_ objection: String) -> Bool {
+        let t = AppNames.hans(objection).lowercased()
+        let notSent = t.range(of: #"never sent|not sent|wasn't sent|not been sent|没发出|未发出|没有发送|未发送|没发送|没有发出"#,
+                              options: .regularExpression) != nil
+        let empty = t.range(of: #"(?:input|text|message)\s*(?:box|field|bar)\s*(?:is|was)\s*(?:still\s*)?empty|输入框(?:仍然|仍|还是|还)?(?:是|为)?空"#,
+                            options: .regularExpression) != nil
+        return notSent && empty
+    }
+
     static func sentAsGivenAnswer(_ task: String) -> String {
         "已按原文发到" + (goalChatNames(task).first.map { "「\($0)」" } ?? "指定的聊天")
     }
@@ -4483,6 +4494,15 @@ extension Pointer: Gestures {}
                                 : "done check: the parts about this run's own messages or the cart's earlier count set aside")
                         }
                         wrong = kept
+                    }
+                    // 231 (round 9, 21:18: the given words, sent to 测试群 at 21:17 too, were typed and sent again; the
+                    // check took the new bubble for the old one — "never sent; the input box is still empty" — twice, and
+                    // the relay went out 「（未能核實）」): the given words sent by this run, "not sent" with the box said
+                    // to be empty is the send itself
+                    if let w = wrong, let given = Self.verbatimText(task), Self.wasSent(given, messageSent, task: task),
+                       Self.notSentButBoxEmpty(w) {
+                        DebugLog.write("done check: says not sent with the box empty; the given words went out")
+                        wrong = nil
                     }
                     var stands = false  // no await inside && (the build 116 CI error was one inside ??)
                     if wrong != nil, answer == rejectedAnswer { stands = await confirmedBySecondModel(answer, frame: frame) }
