@@ -5,6 +5,8 @@
 3. 搜尋框清字：typedAfterTap 跨任務沒歸零、只看 y≤0.16（會清備忘錄／郵件標題）、英文字也強制走鍵盤、還沒打成功就記號、沒管選取文字。修：每次點擊與每次開跑歸零（markTap/clearRunMarks），打成功才 markTyped；該列要有 取消／搜索／search／Q 放大鏡；英文只在 Lan Agent 鍵盤開著時清；KeyboardLink.clearing 加 selected，先刪選取。
 4. liveBanner 把聊天列表第一列的「刚刚」當橫幅。修：时间 midY≤0.12，且同一行要有標題（minX 0.12–0.30）。
 5. 固定路線：學習端 L127 用全等，「主人蓝海乐」學不成 ⟦1⟧；第二輪 Gemini 再抓到重播端 fixedLabel 也是全等。修：兩端都用 sameChatName（先找全名、找不到才認備註；群只認全名）。
+- 雲端 run 47547835229（4e33c1a）：**Executed 1417 tests, 0 failures**（新增 5 個、改 4 個測試全過）。
+- 另：大藍、小藍微信裡哆啦A夢那位本名也叫「蓝海乐」，主人是備註「主人蓝海乐」（貓和老鼠）。網關 2f0e022：發給主人的一律轉「主人蓝海乐」、大藍審批只放行它；順修「在企微测试群发」被拆成企微＋测试群。order line 設 MOCK_REPLY_SENDERS／MOCK_SEND_CHATS=主人蓝海乐。
 - 未改（Gemini 說不用返工）：清框列高容差 0.035；某些 App 自己的搜尋結果頁可能多按一次 Esc。
 
 ## 2026-12-06 00:46 232 真機清單（pilot_check.py）
