@@ -121,7 +121,10 @@ enum PadCurve {
     // its own half (one pane of a split screen).
 
     /// Where a thumb's swipe from `a` toward `b` (screen fractions) ends; nil when too short to show a bend.
+    /// 231: `turnWhenNoRoom` (the phone): up or down by a side, where the hand's side has no room for the bend, it bends
+    /// the other way (the iPad's stays as it is).
     static func thumbEnd(from a: (x: Double, y: Double), to b: (x: Double, y: Double), span: (w: Int, h: Int),
+                         turnWhenNoRoom: Bool = false,
                          random: (ClosedRange<Double>) -> Double = { Double.random(in: $0) }) -> (x: Double, y: Double)? {
         let w = Double(span.w), h = Double(span.h)
         let ux = (b.x - a.x) * w, uy = (b.y - a.y) * h
@@ -131,7 +134,8 @@ enum PadCurve {
         guard len > 0, w > 0, h > 0 else { return nil }
         let bend = max(len * random(0.10...0.18), random(70...110))  // 202: was 0.06–0.12, 40–70 (user: 「弧度更大一些」)
         if abs(uy) >= abs(ux) {
-            let right = (a.x + b.x) / 2 >= 0.5
+            var right = (a.x + b.x) / 2 >= 0.5
+            if turnWhenNoRoom, (right ? 0.97 - b.x : b.x - 0.03) * w < bend { right.toggle() }
             let x = right ? min(b.x + bend / w, 0.97) : max(b.x - bend / w, 0.03)
             return (right ? max(x, b.x) : min(x, b.x), b.y)
         }

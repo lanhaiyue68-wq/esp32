@@ -202,6 +202,23 @@ import UIKit
         XCTAssertNil(AgentLoop.chatPlaceLine("文件传输助手", after: nil, task: goal, steps: []))
     }
 
+    // 231 (user 12-05: 大藍's swipes went straight, 「為什么不是貝塞爾曲線？」「改，放進 231」)
+    func testThePhonesSwipeAtTheLeftMarginBendsInward() {
+        let mid: (ClosedRange<Double>) -> Double = { ($0.lowerBound + $0.upperBound) / 2 }
+        let span = (w: 700, h: 1500)
+        let phone = PadCurve.thumbEnd(from: (0.04, 0.3), to: (0.04, 0.8), span: span, turnWhenNoRoom: true, random: mid)
+        XCTAssertNotNil(phone)
+        XCTAssertGreaterThan(phone?.x ?? 0, 0.1, "no room to the left: it bends right, a curve to see")
+        XCTAssertEqual(phone?.y ?? 0, 0.8, accuracy: 1e-9, "up and down as far as asked")
+        let pad = PadCurve.thumbEnd(from: (0.04, 0.3), to: (0.04, 0.8), span: span, random: mid)
+        XCTAssertLessThanOrEqual(pad?.x ?? 1, 0.04, "the iPad's as it was")
+        let roomy = PadCurve.thumbEnd(from: (0.3, 0.3), to: (0.3, 0.8), span: span, turnWhenNoRoom: true, random: mid)
+        XCTAssertLessThan(roomy?.x ?? 1, 0.3, "room enough: toward the hand as before")
+        let pieces = PadCurve.thumbPieces(from: (28, 450), toward: (28, 1200), end: (Int(((phone?.x) ?? 0) * 700), 1200), step: 20)
+        XCTAssertGreaterThan(pieces.count, 4, "a curve of many pieces, not one straight move")
+        XCTAssertTrue(pieces.contains { $0.0 != 0 } && pieces.contains { $0.1 != 0 })
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)

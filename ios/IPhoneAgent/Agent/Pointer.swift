@@ -2314,21 +2314,27 @@ import Foundation
             let upDown = abs(Double(points[1].y - points[0].y)) >= abs(Double(points[1].x - points[0].x))
             // 201 (user 11-28: every step a Bezier curve): on the iPad a sideways drag goes as a thumb's curve too (it was a
             // walk of straight moves, kept for 134's iPhone Weather strip that one jump never moved)
-            if points.count == 2, hold || quick, upDown || quick || CommandChannel.onPad(), strokeCommand != false, let from = pos {
+            // 231 (user 12-05, 大藍 scrolling 测试群: 「你這個滑動為什么是一條直線滑動？為什么不是貝塞爾曲線？」「改，放進 231」):
+            // the phone's swipes go as the iPad's do — a thumb's curve, up and down and sideways (sideways walks it at the
+            // walk's pace, as 134's Weather strip needs) — not one straight stroke
+            if points.count == 2, hold || quick, strokeCommand != false, let from = pos {
                 var to = (dx(Double(points[1].x)), dy(Double(points[1].y)))
                 let asked = to
                 var deltas = Self.strokeDeltas(from: from, to: to, step: Self.swipeStrokeStep)
                 // 174: on an iPad a swipe goes as a thumb's, bending toward its own side (PadCurve.thumbEnd).
-                if CommandChannel.onPad(), let s = span,
+                // 231: the phone's too; its lists are swiped at the left margin (AgentLoop's safeSwipe, x 40), where a bend
+                // to the left has no room, so there it bends the other way (turnWhenNoRoom)
+                if let s = span,
                    let e = PadCurve.thumbEnd(from: (Double(points[0].x), Double(points[0].y)),
-                                             to: (Double(points[1].x), Double(points[1].y)), span: (s.w, s.h)) {
+                                             to: (Double(points[1].x), Double(points[1].y)), span: (s.w, s.h),
+                                             turnWhenNoRoom: !CommandChannel.onPad()) {
                     let bent = (dx(e.x), dy(e.y))
                     deltas = PadCurve.thumbPieces(from: from, toward: to, end: bent, step: Self.swipeStrokeStep / 2)
                     log(String(format: "swipe (%.3f, %.3f) → (%.3f, %.3f): a thumb's, ending at (%.3f, %.3f)",
                                Double(points[0].x), Double(points[0].y), Double(points[1].x), Double(points[1].y), e.x, e.y))
                     (to, thumbEnd) = (bent, CGPoint(x: e.x, y: e.y))
                 }
-                if CommandChannel.onPad(), hold, !quick, !upDown, thumbEnd != nil {
+                if hold, !quick, !upDown, thumbEnd != nil {  // 231: the phone's sideways drag too
                     // 202 (Echo 201 11-28 20:44: the ＋ panel's sideways drag went as one stroke in 0.29 s and the panel never
                     // turned to its page 2; the old walk, 20 units a move at ~0.12 s each, turned it): a sideways drag walks
                     // along its thumb's curve at the walk's pace — the path a Bezier curve, the pace a hand's
@@ -2355,7 +2361,7 @@ import Foundation
                 try await quickMove(to: dx(Double(points[1].x)), dy(Double(points[1].y)))
             } else if points.count == 2 && hold {
                 try await pacedMove(to: dx(Double(points[1].x)), dy(Double(points[1].y)))
-            } else if points.count == 2, CommandChannel.onPad(), let from = pos, let s = span,
+            } else if points.count == 2, CommandChannel.onPad() || strokeCommand != false, let from = pos, let s = span,  // 231: the phone's too
                       let curved = PadCurve.stroke(from: (x: from.0, y: from.1),
                                                    by: (x: dx(Double(points[1].x)) - from.0, y: dy(Double(points[1].y)) - from.1),
                                                    span: (w: s.w, h: s.h)) {
