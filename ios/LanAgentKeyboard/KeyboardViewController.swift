@@ -224,7 +224,9 @@ final class KeyboardViewController: UIInputViewController {
     /// 232: a search box's old words taken out before the new ones go in (KeyboardLink.clearing).
     private func clearField() {
         guard let c = KeyboardLink.clearing(before: textDocumentProxy.documentContextBeforeInput,
-                                            after: textDocumentProxy.documentContextAfterInput) else { return }
+                                            after: textDocumentProxy.documentContextAfterInput,
+                                            selected: textDocumentProxy.selectedText) else { return }
+        if c.selection { textDocumentProxy.deleteBackward() }  // 233: selected words first
         if c.right > 0 { textDocumentProxy.adjustTextPosition(byCharacterOffset: c.right) }
         for _ in 0..<c.delete { textDocumentProxy.deleteBackward() }
     }

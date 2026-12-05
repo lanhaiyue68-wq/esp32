@@ -205,33 +205,98 @@ import UIKit
     // 231 (user 12-05: 大藍's swipes went straight, 「為什么不是貝塞爾曲線？」「改，放進 231」)
     func testThePhonesSwipeAtTheLeftMarginBendsInward() {
         let mid: (ClosedRange<Double>) -> Double = { ($0.lowerBound + $0.upperBound) / 2 }
-        let span = (w: 700, h: 1500)
-        let phone = PadCurve.thumbEnd(from: (0.04, 0.3), to: (0.04, 0.8), span: span, turnWhenNoRoom: true, random: mid)
+        let most: (ClosedRange<Double>) -> Double = { $0.upperBound }
+        let span = (w: 300, h: 602)  // 233 (Gemini review 12-06): the phone's own span, as 大藍 reports it
+        // 大藍 12-05: up the left margin ended at x 0.346, a third of the screen: the iPad's least bend on the phone
+        let phone = PadCurve.thumbEnd(from: (0.04, 0.8), to: (0.04, 0.35), span: span, turnWhenNoRoom: true, phone: true,
+                                      random: mid)
         XCTAssertNotNil(phone)
-        XCTAssertGreaterThan(phone?.x ?? 0, 0.1, "no room to the left: it bends right, a curve to see")
-        XCTAssertEqual(phone?.y ?? 0, 0.8, accuracy: 1e-9, "up and down as far as asked")
-        let pad = PadCurve.thumbEnd(from: (0.04, 0.3), to: (0.04, 0.8), span: span, random: mid)
-        XCTAssertLessThanOrEqual(pad?.x ?? 1, 0.04, "the iPad's as it was")
-        let roomy = PadCurve.thumbEnd(from: (0.3, 0.3), to: (0.3, 0.8), span: span, turnWhenNoRoom: true, random: mid)
+        XCTAssertGreaterThan(phone?.x ?? 0, 0.04, "no room to the left: it bends right, still a curve")
+        XCTAssertLessThanOrEqual(phone?.x ?? 1, 0.1, "a few percent of the width, not a third")
+        XCTAssertEqual(phone?.y ?? 0, 0.35, accuracy: 1e-9, "up and down as far as asked")
+        let widest = PadCurve.thumbEnd(from: (0.04, 0.8), to: (0.04, 0.35), span: span, turnWhenNoRoom: true, phone: true,
+                                       random: most)
+        XCTAssertLessThanOrEqual(widest?.x ?? 1, 0.1 + 1e-9, "at its widest 6 % of the width")
+        let old = PadCurve.thumbEnd(from: (0.04, 0.8), to: (0.04, 0.35), span: span, turnWhenNoRoom: true, random: mid)
+        XCTAssertGreaterThan(old?.x ?? 0, 0.3, "232's way (the iPad's numbers) went a third across")
+        let roomy = PadCurve.thumbEnd(from: (0.3, 0.3), to: (0.3, 0.8), span: span, turnWhenNoRoom: true, phone: true, random: mid)
         XCTAssertLessThan(roomy?.x ?? 1, 0.3, "room enough: toward the hand as before")
-        let pieces = PadCurve.thumbPieces(from: (28, 450), toward: (28, 1200), end: (Int(((phone?.x) ?? 0) * 700), 1200), step: 20)
+        XCTAssertGreaterThan(roomy?.x ?? 0, 0.24)
+        let pieces = PadCurve.thumbPieces(from: (12, 482), toward: (12, 210), end: (Int(((phone?.x) ?? 0) * 300), 210), step: 20)
         XCTAssertGreaterThan(pieces.count, 4, "a curve of many pieces, not one straight move")
         XCTAssertTrue(pieces.contains { $0.0 != 0 } && pieces.contains { $0.1 != 0 })
+        // the iPad's as it was: its least bend 70–110 of its units
+        let pad = PadCurve.thumbEnd(from: (0.04, 0.3), to: (0.04, 0.8), span: (w: 3900, h: 5270), random: mid)
+        XCTAssertLessThanOrEqual(pad?.x ?? 1, 0.04)
+        let padFlick = PadCurve.thumbEnd(from: (0.5, 0.1), to: (0.5, 0.08), span: (w: 3900, h: 5270), random: mid)
+        XCTAssertEqual(padFlick?.x ?? 0, 0.5 + 90.0 / 3900, accuracy: 1e-9)
+    }
+
+    // 233 (Gemini review 12-06: a banner's flick up, 34 of the phone's units, went ~90 units sideways)
+    func testThePhonesShortFlickBarelyBends() {
+        let span = (w: 300, h: 602)
+        let ways: [(ClosedRange<Double>) -> Double] = [{ $0.lowerBound }, { $0.upperBound }]
+        for random in ways {
+            guard let e = PadCurve.thumbEnd(from: (0.5, 0.076), to: (0.5, 0.02), span: span, turnWhenNoRoom: true, phone: true,
+                                            random: random) else { return XCTFail("a flick bends too") }
+            let side = abs(e.x - 0.5) * 300, len = (0.076 - 0.02) * 602
+            XCTAssertGreaterThan(side, 0, "still a curve")
+            XCTAssertLessThanOrEqual(atan(side / len) * 180 / .pi, 12, "up, as the banner is swiped away, not across")
+            XCTAssertEqual(e.y, 0.02, accuracy: 1e-9)
+        }
     }
 
     // 232 (round 10 23:36: 「测试群」 left in WeChat's search box, 「蓝海乐」 typed into its middle)
     func testASearchBoxAtTheTopIsEmptiedBeforeTyping() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.01, width: w, height: 0.02))
+        }
         let top = CGPoint(x: 0.336, y: 0.098)
-        XCTAssertTrue(AgentLoop.clearsTopField(tap: top, typedAfter: nil, sends: false))
-        XCTAssertFalse(AgentLoop.clearsTopField(tap: top, typedAfter: top, sends: false), "a second type after the same tap adds")
-        XCTAssertFalse(AgentLoop.clearsTopField(tap: CGPoint(x: 0.5, y: 0.9), typedAfter: nil, sends: false), "a chat's box")
-        XCTAssertFalse(AgentLoop.clearsTopField(tap: top, typedAfter: nil, sends: true))
+        let search = [[piece("Q 测试群", 0.06, 0.098, 0.5), piece("取消", 0.86, 0.098, 0.08)], [piece("联系人", 0.05, 0.2, 0.15)]]
+        XCTAssertTrue(AgentLoop.clearsTopField(tap: top, typedSinceTap: false, sends: false, rows: search))
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: top, typedSinceTap: true, sends: false, rows: search),
+                       "a second type after the same tap adds")
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: CGPoint(x: 0.5, y: 0.9), typedSinceTap: false, sends: false, rows: search),
+                       "a chat's box")
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: top, typedSinceTap: false, sends: true, rows: search))
+        let placeholder = [[piece("Q 搜索", 0.06, 0.13, 0.3)]]
+        XCTAssertTrue(AgentLoop.clearsTopField(tap: CGPoint(x: 0.3, y: 0.13), typedSinceTap: false, sends: false, rows: placeholder))
+        // 233 (Gemini review 12-06): a note's title, a mail's subject at the top are no search box
+        let note = [[piece("〈 備忘錄", 0.03, 0.07, 0.25), piece("完成", 0.86, 0.07, 0.08)], [piece("購物清單", 0.05, 0.12, 0.3)]]
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: CGPoint(x: 0.2, y: 0.12), typedSinceTap: false, sends: false, rows: note))
+        let mail = [[piece("取消", 0.04, 0.07, 0.08), piece("新郵件", 0.4, 0.07, 0.2)], [piece("主旨：", 0.04, 0.15, 0.12)]]
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: CGPoint(x: 0.4, y: 0.15), typedSinceTap: false, sends: false, rows: mail),
+                       "取消 on another line")
         let c = KeyboardLink.clearing(before: "测试群", after: "藍海樂")
+        XCTAssertEqual(c?.selection, false)
         XCTAssertEqual(c?.right, 3)
         XCTAssertEqual(c?.delete, 6)
+        // 233: words the field selected go first, then the rest around them
+        let picked = KeyboardLink.clearing(before: "测试", after: "", selected: "群")
+        XCTAssertEqual(picked?.selection, true)
+        XCTAssertEqual(picked?.right, 0)
+        XCTAssertEqual(picked?.delete, 2)
+        let all = KeyboardLink.clearing(before: nil, after: nil, selected: "测试群")
+        XCTAssertEqual(all?.selection, true)
+        XCTAssertEqual(all?.delete, 0)
         XCTAssertNil(KeyboardLink.clearing(before: "", after: nil), "nothing to clear")
         XCTAssertNil(KeyboardLink.clearing(before: "第一行\n第二行", after: ""), "a note's lines are left alone")
         XCTAssertNil(KeyboardLink.clearing(before: String(repeating: "字", count: 61), after: ""))
+    }
+
+    // 233 (Gemini review 12-06: typedAfterTap outlived a task; the next task's tap on the same spot typed into old words)
+    func testEveryTapAndEveryRunStartsTheFieldAgain() {
+        let agent = AgentLoop(phone: nil, screen: nil, actor: nil, planner: nil, trace: nil)
+        let spot = CGPoint(x: 0.336, y: 0.098)
+        agent.markTap(spot)
+        XCTAssertFalse(agent.typedSinceTap)
+        agent.markTyped()
+        XCTAssertTrue(agent.typedSinceTap, "a second type after the same tap adds")
+        agent.clearRunMarks()
+        XCTAssertFalse(agent.typedSinceTap, "the next task starts again")
+        agent.markTyped()
+        agent.markTap(spot)
+        XCTAssertFalse(agent.typedSinceTap, "a new tap on the same spot (a retry) clears again")
     }
 
     // 231 hotfix (user 12-05 23:41: a swipe that went down opened the App Library's list; only its 取消 gets out)
@@ -251,18 +316,26 @@ import UIKit
     // 231 hotfix (round 10: stuck in the App Library, the swipe back to the pages rising 45° at its start)
     func testThePhonesSidewaysSwipeSetsOffSideways() {
         let mid: (ClosedRange<Double>) -> Double = { ($0.lowerBound + $0.upperBound) / 2 }
-        let span = (w: 700, h: 1500)
-        guard let e = PadCurve.thumbEnd(from: (0.03, 0.5), to: (0.85, 0.5), span: span, turnWhenNoRoom: true, random: mid) else {
+        let most: (ClosedRange<Double>) -> Double = { $0.upperBound }
+        let span = (w: 300, h: 602)  // 233: the phone's own span
+        guard let e = PadCurve.thumbEnd(from: (0.03, 0.5), to: (0.85, 0.5), span: span, turnWhenNoRoom: true, phone: true,
+                                        random: mid) else {
             return XCTFail("a sideways swipe bends")
         }
         XCTAssertEqual(e.x, 0.85, accuracy: 1e-9)
         XCTAssertGreaterThan(e.y, 0.5, "it bends down, toward the hand")
-        let pieces = PadCurve.thumbPieces(from: (21, 750), toward: (595, 750), end: (595, Int(e.y * 1500)), step: 200)
+        // 233 (user 12-05 「突然間會下滑」: 232 dropped 0.09–0.11 of the height at its end)
+        XCTAssertLessThanOrEqual(e.y - 0.5, 0.03, "a drop of a few percent")
+        let deepest = PadCurve.thumbEnd(from: (0.03, 0.5), to: (0.85, 0.5), span: span, turnWhenNoRoom: true, phone: true,
+                                        random: most)
+        XCTAssertLessThanOrEqual((deepest?.y ?? 1) - 0.5, 0.03 + 1e-9)
+        let pieces = PadCurve.thumbPieces(from: (9, 301), toward: (255, 301), end: (255, Int(e.y * 602)), step: Pointer.swipeStrokeStep)
         XCTAssertGreaterThanOrEqual(pieces.count, 4, "still a curve of pieces")
         let first = pieces[0]
         XCTAssertGreaterThan(first.0, 0)
         XCTAssertLessThan(abs(Double(first.1)) / Double(first.0), 0.1, "it sets off sideways (under 6°), not rising as a scroll")
-        XCTAssertEqual(pieces.reduce(0) { $0 + $1.0 }, 574)
+        XCTAssertEqual(pieces.reduce(0) { $0 + $1.0 }, 246)
+        XCTAssertGreaterThan(pieces.reduce(0) { $0 + $1.1 }, 0, "and ends a little lower: a curve")
     }
 
     // 231 (round 9, 21:27: 【问题9-1】 read past five times, 测试群 scrolled to its top for 15 minutes)
@@ -304,6 +377,53 @@ import UIKit
         XCTAssertNil(AgentLoop.liveBanner(jdTop), "京东's own search bar: no 现在")
         XCTAssertFalse(AgentLoop.meansBanner(["thought": .str("京东已打开，顶部有微信通知横幅。我先点击顶部搜索框激活它")]))
         XCTAssertTrue(AgentLoop.meansBanner(["thought": .str("点击顶部的微信通知横幅打开测试群")]))
+    }
+
+    // 233 (Gemini review 12-06: WeChat's chat list, its first chat 刚刚 at the right, read as a banner and swiped at)
+    func testAChatListsJustNowIsNoBanner() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.008, width: w, height: 0.016))
+        }
+        let list = [[piece("微信", 0.45, 0.075, 0.1)], [piece("Q 搜索", 0.4, 0.12, 0.2)],
+                    [piece("测试群", 0.19, 0.165, 0.15), piece("刚刚", 0.86, 0.165, 0.07)],
+                    [piece("范兆磊：【夜测10-15】压力测试", 0.19, 0.19, 0.6)]]
+        XCTAssertNil(AgentLoop.liveBanner(list), "a list's first row is under the banner's place")
+        let apart = [[piece("刚刚", 0.86, 0.09, 0.07)], [piece("测试群", 0.19, 0.115, 0.15)],
+                     [piece("范兆磊：【夜测10-15】压力测试", 0.19, 0.14, 0.6)]]
+        XCTAssertNil(AgentLoop.liveBanner(apart), "the time is on the title's line, or it is no banner's")
+    }
+
+    // 233 (Gemini review 12-06: 显示更多 on a chat or a web page read as Search's; the way home pressed Esc there)
+    func testShowMoreIsSearchsOnlyWithItsFieldOrKeyboard() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.01, width: w, height: 0.02))
+        }
+        let chat = [[piece("测试群", 0.4, 0.075, 0.2)], [piece("一段很长的公众号文章摘要……", 0.2, 0.4, 0.6)],
+                    [piece("显示更多", 0.2, 0.45, 0.15)]]
+        XCTAssertFalse(AppPlaces.inSearch(chat))
+        let spotlight = [[piece("Siri建議", 0.05, 0.2, 0.2)], [piece("WeChat", 0.1, 0.28, 0.15)]]
+        XCTAssertTrue(AppPlaces.inSearch(spotlight))
+        let results = [[piece("Q WeChat", 0.06, 0.08, 0.5), piece("取消", 0.86, 0.08, 0.08)],
+                       [piece("顯示較多", 0.75, 0.3, 0.2)], [piece("WeChat", 0.2, 0.35, 0.2)]]
+        XCTAssertTrue(AppPlaces.inSearch(results), "its field at the top")
+    }
+
+    // 233 (Gemini review 12-06: a friend under a remark — 蓝海乐 shown as 主人蓝海乐 — was learned as the remark itself)
+    func testAFriendUnderARemarkIsLearnedAsTheGoalsChat() throws {
+        let task = replyGoal("蓝海乐", "【大蓝】看天气 → 首尔10°C")
+        let s = RouteBook.shape(task)
+        let shot = solid(0.9)
+        let route = try XCTUnwrap(RouteBook.fixedRoute(steps: replyRun("【大蓝】看天气 → 首尔10°C"), shots: [2: shot, 4: shot],
+                                                       shape: s.shape, slots: s.slots, words: s.words) { _, p in
+            p.y < 0.6 ? (text: "主人蓝海乐", centre: CGPoint(x: 0.3, y: 0.47)) : nil
+        })
+        XCTAssertEqual(route[1].anchor, "⟦1⟧", "the remark is the goal's chat: next time whichever chat is asked")
+        let group = RouteBook.shape(replyGoal("测试群", "【大蓝】好的"))
+        let other = RouteBook.fixedRoute(steps: replyRun("【大蓝】好的"), shots: [2: shot, 4: shot],
+                                         shape: group.shape, slots: group.slots, words: group.words) { _, p in
+            p.y < 0.6 ? (text: "我的测试群", centre: CGPoint(x: 0.3, y: 0.47)) : nil
+        }
+        XCTAssertNotEqual(other?[1].anchor, "⟦1⟧", "a group is never a remark: another group is not the goal's")
     }
 
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {

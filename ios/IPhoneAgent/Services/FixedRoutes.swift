@@ -124,7 +124,9 @@ extension RouteBook {
                     // a time or a count changes by the next run; one character is a fragment of a message
                     let numeric = bare.allSatisfy { $0.isNumber || ":.-/+".contains($0) }
                     if bare.count >= 2, !numeric {
-                        if let k = slots.firstIndex(where: { !nameKey($0).isEmpty && nameKey($0) == nameKey(found.text) }) {
+                        // 233 (Gemini review 12-06): a friend under a remark (蓝海乐 shown as 主人蓝海乐) is the goal's chat
+                        // too, learned as its slot, not as the remark (231's chatPlaceLine way: AgentLoop.sameChatName)
+                        if let k = slots.firstIndex(where: { AgentLoop.sameChatName(found.text, $0) }) {
                             step.anchor = slot(k + 1)
                         } else if !(words.map { bare.count >= 4 && $0.filter { !$0.isWhitespace }.contains(bare) } ?? false) {
                             step.anchor = found.text  // (a piece of the words to send is no label for the next task)

@@ -197,14 +197,23 @@ enum AppPlaces {
     }
 
     /// Home Screen Search is open: its section headers.
-    static let searchHeaders = ["siri建議", "siri建议", "sirisuggestions", "最佳搜尋結果", "最佳搜索结果", "tophit", "顯示較多", "显示更多", "showmore",
+    static let searchHeaders = ["siri建議", "siri建议", "sirisuggestions", "最佳搜尋結果", "最佳搜索结果", "tophit",
                                 "在app中搜尋", "在app中搜索", "searchinapp", "搜尋appstore", "搜索appstore"]
+    /// 233: words any page may show; Search's only with its keyboard or its field (inSearch).
+    static let searchMoreWords = ["顯示較多", "显示更多", "showmore"]
     static func inSearch(_ rows: [[CandidatePicker.Piece]]) -> Bool {
         let pieces = rows.flatMap { $0 }
         if pieces.contains(where: { piece in
             let text = normalized(piece.text)
             return searchHeaders.contains { text.contains($0) }
         }) { return true }
+        // 233 (Gemini review 12-06): 显示更多 shows on many pages (a chat's, a web page's, App Store's); it is Search's
+        // only with a keyboard up or a search field at the top
+        if pieces.contains(where: { p in searchMoreWords.contains { normalized(p.text).contains($0) } }),
+           keyboardShown(rows) || pieces.contains(where: { p in
+               let t = normalized(p.text)
+               return p.box.midY < 0.15 && (p.text.hasPrefix("Q") || t.contains("搜尋") || t.contains("搜索") || t.contains("search"))
+           }) { return true }
         // No results yet: its field above a keyboard, its magnifier read as a Q ("Q瀏覽器").
         return keyboardShown(rows) && pieces.contains { $0.text.hasPrefix("Q") && (0.5...0.65).contains($0.box.midY) && $0.box.midX < 0.5 }
     }

@@ -591,7 +591,15 @@ extension Pointer: Gestures {}
     private var lastTap: CGPoint?    // the last tap (0-1), the input box when a type follows
     /// 232: this type goes into a search box at the top, emptied first (AppModel's keyboardType reads it).
     private(set) var clearsField = false
-    private var typedAfterTap: CGPoint?  // 232: the tap the last type followed
+    private(set) var typedSinceTap = false  // 233: a type went in since the last tap (reset by every tap and every run)
+    /// 233: a tap's spot kept for the type after it, which then goes into a field not yet typed into.
+    func markTap(_ spot: CGPoint) { (lastTap, typedSinceTap) = (spot, false) }
+    func markTyped() { typedSinceTap = true }
+    /// The marks one run leaves for its own next steps, cleared as a run starts (the agent is the app's one, run after run).
+    func clearRunMarks() {
+        (pasteHopOff, lastTap, typedInto, inkSeen, deadTaps, returnSent) = (false, nil, nil, nil, [], false)
+        typedSinceTap = false  // 233 (Gemini review 12-06)
+    }
     /// WeChat watch send: the target chat's row (0-1) when this frame is the chat list showing it once; nil otherwise.
     var rowTarget: ((Data) -> CGPoint?)?
     /// WeChat watch send: a reply pasted and seen in the box is sent with Return at once (no look to find 发送).
@@ -2797,9 +2805,13 @@ extension Pointer: Gestures {}
     /// under it), nil when none: an app's own top lines have no 现在 there.
     static func liveBanner(_ rows: [[CandidatePicker.Piece]]) -> Double? {
         let top = rows.map { $0.filter { $0.box.midY <= 0.2 } }.filter { !$0.isEmpty }
+        // 233 (Gemini review 12-06): a list's first row with 刚刚 at its right is no banner: the time is on the banner
+        // title's line, and that line is in the banner's place at the very top
         guard let now = top.joined().first(where: { p in
             ["现在", "now", "刚刚"].contains(AppNames.hans(p.text).filter { !$0.isWhitespace }.lowercased()) && p.box.minX >= 0.7
-        }), WatchReport.banner(rows: top) != nil else { return nil }
+                && p.box.midY <= 0.12
+        }), top.joined().contains(where: { (0.12...0.30).contains($0.box.minX) && abs($0.box.midY - now.box.midY) <= 0.02 }),
+              WatchReport.banner(rows: top) != nil else { return nil }
         return Double(now.box.midY)
     }
 
@@ -2821,9 +2833,16 @@ extension Pointer: Gestures {}
     }
 
     /// 232: a type is the first after a tap on a field at the top (a search box), outside a reply being sent.
-    static func clearsTopField(tap: CGPoint?, typedAfter: CGPoint?, sends: Bool) -> Bool {
-        guard let tap, !sends else { return false }
-        return tap.y <= 0.16 && tap != typedAfter
+    /// 233 (Gemini review 12-06): the field's row (as last seen) shows 取消, 搜索/搜尋/Search or a magnifier read as a Q at
+    /// its left: a note's title, an event's or a mail's subject is no search box.
+    static func clearsTopField(tap: CGPoint?, typedSinceTap: Bool, sends: Bool, rows: [[CandidatePicker.Piece]]) -> Bool {
+        guard let tap, !sends, !typedSinceTap, tap.y <= 0.16 else { return false }
+        return rows.joined().contains { p in
+            guard abs(Double(p.box.midY) - Double(tap.y)) <= 0.035 else { return false }
+            let t = AppNames.hans(p.text).filter { !$0.isWhitespace }.lowercased()
+            return ["取消", "cancel"].contains(t) || t.contains("搜索") || t.contains("search")
+                || (t.hasPrefix("q") && t.count >= 2 && p.box.minX < 0.25 && p.box.midY <= 0.16)
+        }
     }
 
     /// 231: the model means to open the banner itself (its thought says to tap the notice).
@@ -2924,7 +2943,7 @@ extension Pointer: Gestures {}
     }
 
     /// A chat title that is a group's: it ends in 群 once a member count "(4)" is taken off.
-    static func looksLikeGroup(_ title: String) -> Bool {
+    nonisolated static func looksLikeGroup(_ title: String) -> Bool {
         AppNames.hans(withoutBadge(title)).replacingOccurrences(of: #"\s*[（(][^)）]*(?:[)）]|$)\s*$"#, with: "", options: .regularExpression)
             .hasSuffix("群")
     }
@@ -2932,7 +2951,7 @@ extension Pointer: Gestures {}
     /// 12-05 round 7 (12:41 over the Duet server: WeChat showed 「企微测试群(6人)」 with WeCom's little mark after it, read
     /// 「企微测试群（6人）Q」; the reply was refused there twice as "not the group the goal names", and the run ended with
     /// 「找不到「企微测试群」」): a letter or two after a title's member count is that mark, not its name.
-    static func withoutBadge(_ title: String) -> String {
+    nonisolated static func withoutBadge(_ title: String) -> String {
         title.replacingOccurrences(of: #"(?<=[)）])\s*[A-Za-z@]{1,2}\s*$"#, with: "", options: .regularExpression)
     }
 
@@ -3549,7 +3568,7 @@ extension Pointer: Gestures {}
 
     func run() async {
         var failures = 0
-        (pasteHopOff, lastTap, typedInto, inkSeen, deadTaps, returnSent) = (false, nil, nil, nil, [], false)
+        clearRunMarks()
         actorClosed = false
         verifyAsked = 0
         (noKeyboard, aimNext, sentTexts, unsent, boxCleared, typedBase) = (0, false, [], nil, false, [:])
@@ -4013,7 +4032,7 @@ extension Pointer: Gestures {}
 
     /// 231: a chat's title is the name the goal gives it (a person's chat too, which chatCheck leaves unknown); a
     /// person's chat may show a remark before it (大藍's 「主人蓝海乐」 for 蓝海乐, user 12-05), a group never.
-    static func sameChatName(_ title: String, _ name: String?) -> Bool {
+    nonisolated static func sameChatName(_ title: String, _ name: String?) -> Bool {
         guard let name else { return false }
         let want = RouteBook.nameKey(AppNames.hans(name)), seen = RouteBook.nameKey(AppNames.hans(title))
         guard !want.isEmpty else { return false }
@@ -7415,7 +7434,7 @@ extension Pointer: Gestures {}
                     try await swipeBannerAway(y, phone)
                 }
             }
-            lastTap = spot
+            markTap(spot)  // 233: typedSinceTap reset too
             if let half = Self.textHalf(at: spot, in: readRows) { phone.aimLoosely(half.x, half.y) }
             try await phone.tap(Double(spot.x), Double(spot.y), aim: (a["precise"]?.bool ?? false) || missed || aimNext || again)
             aimNext = false
@@ -7509,8 +7528,11 @@ extension Pointer: Gestures {}
             // in its middle and 「蓝海乐」 went in there: 「测试群 蓝海乐」; on 大藍 12-05 23:53 cmd+a selected it and the
             // keyboard's words never went in, cmd+a with backspace took nothing): the first type after a tap on a field at
             // the top goes by Lan Agent's keyboard, which empties the field first
-            clearsField = Self.clearsTopField(tap: lastTap, typedAfter: typedAfterTap, sends: returnSends) && keyboardType != nil
-            typedAfterTap = lastTap
+            // 233 (Gemini review 12-06): only a search field (its row shows 取消, 搜索/Search or a magnifier), not a note's or
+            // a mail's top line; plain letters only when Lan Agent's keyboard is up (no wait for one that is not); every
+            // tap starts again (a retry clears again)
+            clearsField = Self.clearsTopField(tap: lastTap, typedSinceTap: typedSinceTap, sends: returnSends, rows: readRows)
+                && keyboardType != nil && (Pasteboard.needed(text) || ourKeyboardOnScreen?() == true)
             defer { clearsField = false }
             if Self.replacesBox(text, task: task), !clearsField {
                 try? await phone.key("cmd+a")
@@ -7519,6 +7541,7 @@ extension Pointer: Gestures {}
             if fastText || Pasteboard.prefersExact(text) || ((Pasteboard.needed(text) || clearsField) && keyboardType != nil) {
                 try await typeFast(text)
             } else { try await phone.type(text) }
+            markTyped()  // 233 (Gemini review): only once the words went in; a failed type clears again
         case "key":
             let combo = a["combo"]?.str ?? ""
             if ["enter", "return"].contains(combo.lowercased()), ourKeyboardOnScreen?() == true,

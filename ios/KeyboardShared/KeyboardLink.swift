@@ -26,11 +26,12 @@ enum KeyboardLink {
 
     /// 232: how to empty a field from where its caret is: the caret moved to its end by `right`, then `delete`
     /// characters taken back; nil when it is empty, longer than `clearMax` or more than one line.
-    static func clearing(before: String?, after: String?) -> (right: Int, delete: Int)? {
-        let b = before ?? "", a = after ?? ""
-        let all = b + a
+    /// 233 (Gemini review 12-06): words the field selected (`selected`) go first, by one delete (`selection`).
+    static func clearing(before: String?, after: String?, selected: String? = nil) -> (selection: Bool, right: Int, delete: Int)? {
+        let b = before ?? "", a = after ?? "", s = selected ?? ""
+        let all = b + s + a
         guard !all.isEmpty, all.count <= clearMax, !all.contains("\n") else { return nil }
-        return (a.utf16.count, all.count)
+        return (!s.isEmpty, a.utf16.count, (b + a).count)
     }
 
     enum Request: Equatable {

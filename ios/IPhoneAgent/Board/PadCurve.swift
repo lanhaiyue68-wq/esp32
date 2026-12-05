@@ -124,7 +124,7 @@ enum PadCurve {
     /// 231: `turnWhenNoRoom` (the phone): up or down by a side, where the hand's side has no room for the bend, it bends
     /// the other way (the iPad's stays as it is).
     static func thumbEnd(from a: (x: Double, y: Double), to b: (x: Double, y: Double), span: (w: Int, h: Int),
-                         turnWhenNoRoom: Bool = false,
+                         turnWhenNoRoom: Bool = false, phone: Bool = false,
                          random: (ClosedRange<Double>) -> Double = { Double.random(in: $0) }) -> (x: Double, y: Double)? {
         let w = Double(span.w), h = Double(span.h)
         let ux = (b.x - a.x) * w, uy = (b.y - a.y) * h
@@ -132,7 +132,11 @@ enum PadCurve {
         // 201 (user 11-28: 「一定要每一步都要用貝塞爾曲綫！！！」; a swipe under 640 units went as a straight line): every
         // swipe bends, at least 40–70 units (as every move bows: PadCurve.stroke)
         guard len > 0, w > 0, h > 0 else { return nil }
-        let bend = max(len * random(0.10...0.18), random(70...110))  // 202: was 0.06–0.12, 40–70 (user: 「弧度更大一些」)
+        // 233 (Gemini review 12-06; 大藍 12-05: a swipe up the left margin ended at x 0.346, a banner's 34-unit flick up
+        // went ~90 units sideways): the iPad's least bend, 70–110 of its ~3900 units, is a third of the phone's ~300.
+        // On the phone the bend is the length's 10–18 %, at most 3–6 % of the width (a short flick barely bends)
+        let bend = phone ? min(len * random(0.10...0.18), w * random(0.03...0.06))
+                         : max(len * random(0.10...0.18), random(70...110))  // 202: was 0.06–0.12, 40–70 (user: 「弧度更大一些」)
         if abs(uy) >= abs(ux) {
             var right = (a.x + b.x) / 2 >= 0.5
             if turnWhenNoRoom, (right ? 0.97 - b.x : b.x - 0.03) * w < bend { right.toggle() }
@@ -141,7 +145,10 @@ enum PadCurve {
         }
         // sideways: down, toward the hand, never into the home bar; 202 (Echo 201 11-28 20:44: the ＋ panel's drag bent
         // 0.021 down, to the height of the row under it, 红包's): only 40–70 units, the row it is on kept
-        return (b.x, max(b.y, min(b.y + random(40...70) / h, 0.9)))
+        // 233: on the phone 40–70 units were 7–12 % of its height (the user saw the swipe drop at its end): there the
+        // drop is the length's 10–18 %, at most 1.5–3 % of the height
+        let drop = phone ? min(len * random(0.10...0.18), h * random(0.015...0.03)) : random(40...70)
+        return (b.x, max(b.y, min(b.y + drop / h, 0.9)))
     }
 
     /// The stroke's pieces (units) from `a` to the bent end `e`: it leaves toward `b` and turns as it goes.

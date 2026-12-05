@@ -2332,7 +2332,7 @@ import Foundation
                 if let s = span,
                    let e = PadCurve.thumbEnd(from: (Double(points[0].x), Double(points[0].y)),
                                              to: (Double(points[1].x), Double(points[1].y)), span: (s.w, s.h),
-                                             turnWhenNoRoom: !CommandChannel.onPad()) {
+                                             turnWhenNoRoom: !CommandChannel.onPad(), phone: !CommandChannel.onPad()) {
                     let bent = (dx(e.x), dy(e.y))
                     // 231 hotfix: the phone's at 230's pace (one piece a 200 units), the iPad's as it was
                     deltas = PadCurve.thumbPieces(from: from, toward: to, end: bent,
@@ -2660,6 +2660,9 @@ import Foundation
     private func goHomeNow() async throws -> [[CandidatePicker.Piece]]? {
         drawChain = false
         guard let screen else { try await flickHome(); return nil }
+        // 233 (Gemini review 12-06): the page swipe counts the flicks really sent (a 取消, a keyboard closed or an Esc
+        // is none); Esc is sent once, then the screen is looked at anew
+        var flicks = 0, escaped = false
         for attempt in 0..<6 {  // D21: two flicks, then a page swipe and a flick in turn
             if attempt == 5 {  // the last swipe's result is looked at, not followed by one more flick
                 if let shown = screen.frame {
@@ -2712,18 +2715,21 @@ import Foundation
                     // flick a search screen was read; Esc closed it onto the Home Screen, and the flick sent with it, there,
                     // opened the app switcher: 19–21 s and no Home Screen): after Esc the screen is looked at first; the
                     // flick only when it is still not the Home Screen
-                    log("home: a search screen (Search or an app's own); Esc first")
-                    try await key("esc")
-                    try await Task.sleep(nanoseconds: 600_000_000)
-                    if let after = screen.frame {
-                        let again = await CandidatePicker.rowsOffMain(in: after, top: 0.02, bottom: 1)
-                        if AppPlaces.looksLikeHome(again) {
-                            log("home: Esc closed it; the Home Screen")
-                            return again
-                        }
+                    if escaped {
+                        log("home: still a search screen after Esc; flicking home")
+                        try await flickHome()
+                        flicks += 1
+                    } else {
+                        // 233 (Gemini review): not a cached frame and a flick at once; the next look, on a frame after
+                        // the Esc, decides (the Home Screen, the App Library, a folder each have their own way)
+                        log("home: a search screen (Search or an app's own); Esc first, then a new look")
+                        escaped = true
+                        let pressed = now()
+                        try await key("esc")
+                        try await Task.sleep(nanoseconds: 300_000_000)
+                        await screen.afterAction(since: pressed)
+                        continue
                     }
-                    log("home: still no Home Screen after Esc; flicking home")
-                    try await flickHome()
                 }
             } else if await keyboardIsUp(rows, shown) {
                 // With a keyboard up the flick opens the app switcher, and the next flick goes back to the app: four
@@ -2739,7 +2745,8 @@ import Foundation
                     try await Task.sleep(nanoseconds: 500_000_000)
                 }
                 try await flickHome()
-            } else if attempt >= 2, attempt % 2 == 0 {
+                flicks += 1
+            } else if flicks >= 2 {  // 233: two flicks really sent (was attempt >= 2, even)
                 // D21, 134 over the cloud 11-15 (21:46 on, z4–z6 and the next run): a page swipe went past the first page
                 // into the Today View (widgets, no dock, no Search pill). The Home Screen comes back to where it was left,
                 // and a flick there never reaches the pages: "no Home Screen seen" 200 times in two hours. Two flicks and
@@ -2747,8 +2754,10 @@ import Foundation
                 // app switcher it only moves the cards, and the next flick goes back).
                 log("home: two flicks and still no Home Screen (the Today View?); swiping toward the first page")
                 try await swipe(0.85, 0.5, 0.15, 0.5, hold: false)
+                flicks = 1  // then one flick and a swipe in turn, as before
             } else {
                 try await flickHome()
+                flicks += 1
             }
             try await Task.sleep(nanoseconds: 800_000_000)
         }
