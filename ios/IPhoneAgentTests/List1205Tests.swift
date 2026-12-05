@@ -217,6 +217,16 @@ import UIKit
         XCTAssertNotNil(WatchReport.navigationTitle(rows: plain))
     }
 
+    // 230 (hell round, 18:53: WeChat's empty text field 「可按住 轉成文字」 taken for voice mode, its voice icon tapped on)
+    func testTheInputBarIsSaidAsItIs() throws {
+        let text = CandidatePicker.rows(in: try frame("dalan229-bar-text-mode"), top: 0.055, bottom: 1)
+        XCTAssertTrue(try XCTUnwrap(AgentLoop.inputBarNote(text)).contains("text mode already"))
+        let voice = CandidatePicker.rows(in: try frame("dalan229-bar-voice-mode"), top: 0.055, bottom: 1)
+        XCTAssertTrue(try XCTUnwrap(AgentLoop.inputBarNote(voice)).contains("voice mode"))
+        let chat = CandidatePicker.rows(in: try frame("dalan229-ceshiqun-title"), top: 0.055, bottom: 1)
+        XCTAssertTrue(AgentLoop.inputBarNote(chat)?.contains("voice mode") ?? false, "18:15, after the voice key was hit")
+    }
+
     // 230 (hell round, 18:50: the given words typed into the middle of a draft left in 测试群's box; both went out)
     func testTheGivenWordsReplaceWhatTheBoxHolds() {
         let task = "在微信「测试群」里发这句话，原文照发：【大蓝】App Store：微信 3.8 分　只发这一句。"

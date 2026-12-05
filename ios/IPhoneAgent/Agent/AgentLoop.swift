@@ -2803,6 +2803,24 @@ extension Pointer: Gestures {}
     /// D115, s4 on 143: for 测试群's members Doubao opened 137测试群 (left by earlier rounds) and went on there; after
     /// the done check stopped it, Codex in the right 测试群（4人） kept taking the members for the wrong group's, back and
     /// forth 20 times until the steps ran out. Each step in a chat app now says where it is against the goal's group.
+    /// 230 (hell round 18:53 and 18:45 over the Duet server: WeChat's text field, empty, reads 「可按住 轉成文字」 with a
+    /// voice icon at its left; taken for voice mode, the icon was tapped — voice mode came (「按住 說話」), then text again —
+    /// back and forth a dozen times till the run failed): what the input bar is, said, as read.
+    static func inputBarNote(_ rows: [[CandidatePicker.Piece]]) -> String? {
+        let bar = rows.joined().filter { $0.box.midY >= 0.5 && $0.box.minX >= 0.1 && $0.box.maxX <= 0.85 }
+            .map { AppNames.hans($0.text).filter { !$0.isWhitespace } }
+        if bar.contains(where: { $0.count <= 9 && $0.hasSuffix("按住转成文字") }) {
+            return "Input bar: the chat's text field is at the bottom, in text mode already: its grey 「可按住 转成文字」 is only "
+                + "the empty field's hint. Tap the field itself to type. The round icon at its left switches to voice "
+                + "(按住 说话): do not tap it."
+        }
+        if bar.contains(where: { $0 == "按住说话" }) {
+            return "Input bar: voice mode (a 「按住 说话」 button). Tap the keyboard icon at its left once to get the text "
+                + "field back, then tap the field to type."
+        }
+        return nil
+    }
+
     /// 230: typing the words the goal gives to send: they replace whatever the box holds.
     static func replacesBox(_ text: String, task: String) -> Bool {
         guard let given = verbatimText(task) else { return false }
@@ -6691,6 +6709,7 @@ extension Pointer: Gestures {}
         if Self.inChatApp(steps, task: task) {  // D115
             let title = WatchReport.navigationTitle(rows: readRows)
             if title == nil, let note = Self.bannerOverTitleNote(readRows) { prompt += "\n\n" + note }  // 230
+            if let note = Self.inputBarNote(readRows) { prompt += "\n\n" + note }  // 230
             if let line = Self.chatPlaceLine(title, after: lastGroupTitle, task: task, steps: steps) { prompt += "\n\n" + line }
             if let title, Self.looksLikeGroup(title) { lastGroupTitle = title }
         }
