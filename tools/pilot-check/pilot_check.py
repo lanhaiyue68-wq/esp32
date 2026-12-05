@@ -51,20 +51,50 @@ CHECKS = [
     ('App Store 回主畫面', [G(do='home')], home),
     ('開 X', [G(do='open', app='X')], has('為你推薦', '为你推荐', 'For you', '正在跟隨', '关注')),
     ('X 回主畫面', [G(do='home')], home),
-    ('開設定', [G(do='open', app='设置')], has('設定', '设置', '通用', '一般')),
+    ('開設定', [G(do='open', app='设置')], has('設定', '设置', '通用', '一般', '儲存空間', '储存空间')),  # 子頁也算
     ('設定回主畫面', [G(do='home')], home),
     # App 資料庫：往左翻進去，再回主畫面（232：平平往右滑）
     ('翻進 App 資料庫', [G(do='home')] + [G(do='swipe', x1=0.9, y1=0.5, x2=0.1, y2=0.5)] * 6, library),
     ('資料庫格子回主畫面', [G(do='home')], home),
     # 字母清單＋鍵盤：點搜尋框打開，再回主畫面（232：先點取消）
     ('打開字母清單', [G(do='home')] + [G(do='swipe', x1=0.9, y1=0.5, x2=0.1, y2=0.5)] * 6
-     + [G(do='tap', x=0.5, y=0.112, aim=True)], library_list),
+     + [('open_list', {})], library_list),
     ('字母清單回主畫面', [G(do='home')], home),
     # 微信搜尋框留著舊字：點下去再打字，框裡只能剩新字（232：clear）
-    ('微信搜尋框清舊字', [G(do='open', app='微信'), G(do='tap', x=0.336, y=0.098, aim=True), G(do='type', text='测试群', clear=True)],
-     field_is('测试群')),
+    # 先在搜尋框打「蓝海乐」當舊字，再點框中間、打「测试群」（clear）：框裡只能剩「测试群」
+    ('微信搜尋框清舊字', [G(do='open', app='微信'), ('wechat_search', {}), G(do='type', text='蓝海乐'),
+                    G(do='tap', x=0.3, y=0.098, aim=True), G(do='type', text='测试群', clear=True)], field_is('测试群')),
+    ('離開微信搜尋', [('tap_word', {'word': '取消', 'below': 0.15})], lambda ws: not any(t == '取消' and y < 0.15 for t, x, y in ws)),
     ('最後回主畫面', [G(do='home')], home),
 ]
+
+
+async def tap_word(word, below=1.0, exact=True):
+    for t, x, y in await ocr():
+        if (t == word if exact else word in t) and y < below:
+            return await lan_usb.call('POST', '/gesture', {'do': 'tap', 'x': x, 'y': y, 'aim': True}, timeout=60)
+    return 0, b'{"no": "%s"}' % word.encode()
+
+
+async def special(kind, arg):
+    if kind == 'open_list':  # the App Library's field, tapped once no banner hides it (twice at most)
+        for _ in range(2):
+            ws = await ocr()
+            if any(t in ('现在', '現在') and y < 0.15 for t, x, y in ws):
+                await asyncio.sleep(4)  # a notification banner over the field: let it go
+            await lan_usb.call('POST', '/gesture', {'do': 'tap', 'x': 0.5, 'y': 0.112, 'aim': True}, timeout=60)
+            await asyncio.sleep(1)
+            if library_list(await ocr()):
+                break
+        return 200, b'{}'
+    if kind == 'wechat_search':  # WeChat's search: from its list, its 搜尋 bar; already there, as it is
+        ws = await ocr()
+        if any(t == '取消' and y < 0.15 for t, x, y in ws):
+            return 200, b'{"already": true}'
+        return await tap_word('搜尋', below=0.2, exact=False)
+    if kind == 'tap_word':
+        return await tap_word(arg['word'], arg.get('below', 1.0))
+    return 0, b'{}'
 
 
 async def run(only=None):
@@ -76,6 +106,11 @@ async def run(only=None):
         began = time.time()
         reply = ''
         for kind, body in steps:
+            if kind != 'g':
+                st, p = await special(kind, body)
+                reply = p.decode('utf-8', 'replace')[:60]
+                await asyncio.sleep(0.8)
+                continue
             st, p = await lan_usb.call('POST', '/gesture', body, timeout=120)
             reply = p.decode('utf-8', 'replace')[:60]
             await asyncio.sleep(0.6)
