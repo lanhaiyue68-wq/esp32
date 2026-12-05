@@ -174,6 +174,15 @@ import UIKit
         XCTAssertFalse(AgentLoop.readWithStrayDigit("2969", seen: ["296955"]), "one stray digit only")
     }
 
+    // 231 (round 9, 20:55: 「电量：约80%（状态栏绿色电池图标）」 with the phone at 100%; an 80 read elsewhere let it pass)
+    func testAValueJudgedFromAnIconIsAGuess() {
+        XCTAssertEqual(AgentLoop.guessedFromLooks("电量：约80%（状态栏绿色电池图标）"), "约80%")
+        XCTAssertNotNil(AgentLoop.guessedFromLooks("電量：大約 80%（狀態列電池圖示）"))
+        XCTAssertNotNil(AgentLoop.guessedFromLooks("信号满格，电量70%左右（看电池图标）"))
+        XCTAssertNil(AgentLoop.guessedFromLooks("电量：100%（设定›电池）"), "read off its page")
+        XCTAssertNil(AgentLoop.guessedFromLooks("距离约3.2公里，步行约40分钟"), "an estimate the page itself gives")
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)

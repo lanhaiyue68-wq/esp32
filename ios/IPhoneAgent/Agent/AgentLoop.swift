@@ -161,6 +161,8 @@ extension Pointer: Gestures {}
     /// shown (unseenSubjectMissing).
     private var seenPairs = Set<String>()
     private var unseenSubjectRefused = Set<String>()
+    /// 231: values sent back once as judged from how something looks (guessedFromLooks).
+    private var guessRefused = Set<String>()
     private var ungroundedPartRefused = -1
     private var ungroundedDoneRefused = false
     /// D134: a name or remark the goal sets was refused once for being typed again after it was saved.
@@ -3480,6 +3482,7 @@ extension Pointer: Gestures {}
         rangeRefused = (-1, 0)
         (seenNumbers, ungroundedPartRefused, ungroundedDoneRefused) = ([], -1, false)
         (seenPairs, unseenSubjectRefused) = ([], [])
+        guessRefused = []
         approvedTexts = []
         checksLeft = 2
         rejectedAnswer = nil
@@ -4007,6 +4010,12 @@ extension Pointer: Gestures {}
                     DebugLog.write("note: refused once; what it is about was never on a screen of this run")
                     continue
                 }
+                if !notes.contains(text), let guess = Self.guessedFromLooks(said), !guessRefused.contains(guess) {
+                    guessRefused.insert(guess)
+                    record(planned.shot, ["action": .str("refused"), "reason": .str(Self.guessedReason(guess))])
+                    DebugLog.write("note: refused once; a value judged from how something looks")
+                    continue
+                }
                 if !notes.contains(text), let why = bracketNoteMissing(said) {
                     record(planned.shot, ["action": .str("refused"), "reason": .str(why)])
                     DebugLog.write("note: refused; a sum in brackets the goal gives does not come out as noted")
@@ -4428,6 +4437,20 @@ extension Pointer: Gestures {}
                 }
                 act["answer"] = .str(Self.ungroundedAnswer(answer, loose))
                 DebugLog.write("done: \(loose) still on no screen read; told as not checked")
+            }
+            // 231 (round 9, 20:55: 「电量：约80%（状态栏绿色电池图标）」 — the status bar shows no percentage, the phone was at
+            // 100%, and an 80 read elsewhere in the run let the number check pass): a value the answer says it judged from
+            // how something looks is sent back once to be read where it is written; told again, it goes out marked.
+            if name == "done", endsTask, presetPlan.isEmpty, Self.verbatimText(task) == nil, let answer = act["answer"]?.str,
+               let guess = Self.guessedFromLooks(answer) {
+                if guessRefused.isEmpty {
+                    guessRefused.insert(guess)
+                    DebugLog.write("done: refused once; \(guess) judged from how something looks")
+                    record(planned.shot, ["action": .str("done rejected"), "reason": .str(Self.guessedReason(guess))])
+                    return false
+                }
+                act["answer"] = .str("（未能核实：" + guess + " 是估的，没在屏幕上读到）" + answer)
+                DebugLog.write("done: \(guess) still a guess; told as not checked")
             }
             // 230 (hell round 18:39: a reply sent as given went to the server as 「部分失败：已在微信「测试群」发送指定原文：…」 —
             // the words sent told of another run, 「未能核实」 among them, and CloudBridge.said took them for this run's
@@ -7174,6 +7197,22 @@ extension Pointer: Gestures {}
     static func readWithStrayDigit(_ key: String, seen: Set<String>) -> Bool {
         guard key.count >= 3, key.allSatisfy(\.isNumber) else { return false }
         return seen.contains { $0.count == key.count + 1 && $0.allSatisfy(\.isNumber) && ($0.hasPrefix(key) || $0.hasSuffix(key)) }
+    }
+
+    /// 231: a value the text itself says was judged from how something looks — an estimate (约, 估计, 左右…) next to an
+    /// icon, a colour or a bar it was judged from — is a guess, not read. The estimate, as written (simplified); nil if none.
+    static func guessedFromLooks(_ text: String) -> String? {
+        let h = AppNames.hans(text)
+        guard h.range(of: #"图标|图示|icon|颜色|进度条|电量条|信号格|满格|几格"#, options: [.regularExpression, .caseInsensitive]) != nil,
+              let r = h.range(of: #"(?:约|大约|大概|估计|目测|approx(?:imately|\.)?|~)\s*\d+(?:\.\d+)?\s*[%％]?|\d+(?:\.\d+)?\s*[%％]?\s*(?:左右|上下)"#,
+                              options: [.regularExpression, .caseInsensitive]) else { return nil }
+        return String(h[r])
+    }
+
+    static func guessedReason(_ guess: String) -> String {
+        "Refused once: “\(guess)” is a value judged from how something looks (an icon, a colour, a bar), not read off the "
+            + "screen. Open the page that writes it as a number (the battery level: 设定 › 电池) and note it as written "
+            + "there; if no page writes it, say it was not read rather than give a guess."
     }
 
     static func ungroundedReason(_ loose: [String]) -> String {
