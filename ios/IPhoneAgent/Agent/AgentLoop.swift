@@ -2803,6 +2803,12 @@ extension Pointer: Gestures {}
     /// D115, s4 on 143: for 测试群's members Doubao opened 137测试群 (left by earlier rounds) and went on there; after
     /// the done check stopped it, Codex in the right 测试群（4人） kept taking the members for the wrong group's, back and
     /// forth 20 times until the steps ran out. Each step in a chat app now says where it is against the goal's group.
+    /// 230: typing the words the goal gives to send: they replace whatever the box holds.
+    static func replacesBox(_ text: String, task: String) -> Bool {
+        guard let given = verbatimText(task) else { return false }
+        return !text.isEmpty && typedKey(text) == typedKey(given)
+    }
+
     /// 230: the answer of a run that sent the words it was given, as they are.
     static func sentAsGivenAnswer(_ task: String) -> String {
         "已按原文发到" + (goalChatNames(task).first.map { "「\($0)」" } ?? "指定的聊天")
@@ -7043,6 +7049,14 @@ extension Pointer: Gestures {}
                                         extra: p("r") < 0.06 ? 0.25 : 0), hold: true)
         case "type":
             let text = a["text"]?.str ?? ""
+            // 230 (hell round 18:50 over the Duet server: 测试群's box held the draft a failed run had left there; the run
+            // tapped it meaning to clear it, typed the given words into its middle, and the two went out as one message):
+            // the given words go in over whatever the box holds — all of it selected first (cmd+a, as Taobao's search box
+            // took it at 18:39), so they replace it
+            if Self.replacesBox(text, task: task) {
+                try? await phone.key("cmd+a")
+                DebugLog.write("type: the box's text selected first; the given words replace whatever it held")
+            }
             if fastText || Pasteboard.prefersExact(text) || (Pasteboard.needed(text) && keyboardType != nil) {
                 try await typeFast(text)
             } else { try await phone.type(text) }

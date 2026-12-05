@@ -217,6 +217,14 @@ import UIKit
         XCTAssertNotNil(WatchReport.navigationTitle(rows: plain))
     }
 
+    // 230 (hell round, 18:50: the given words typed into the middle of a draft left in 测试群's box; both went out)
+    func testTheGivenWordsReplaceWhatTheBoxHolds() {
+        let task = "在微信「测试群」里发这句话，原文照发：【大蓝】App Store：微信 3.8 分　只发这一句。"
+        XCTAssertTrue(AgentLoop.replacesBox("【大蓝】App Store：微信 3.8 分", task: task))
+        XCTAssertFalse(AgentLoop.replacesBox("测试群", task: task), "a search typed")
+        XCTAssertFalse(AgentLoop.replacesBox("好的", task: "在微信「测试群」里发：好的"), "no words given as they are")
+    }
+
     // 230 (hell round, 18:46: the given words whole in the box, the run failed as unable to check them)
     func testGivenWordsInTheBoxAreSentNotGivenUp() {
         let words = "【大蓝】在X上搜「Anthropic」看最新一条推文讲了什么 → 推文讲的是新模型"
