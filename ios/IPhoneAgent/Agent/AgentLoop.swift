@@ -2389,6 +2389,36 @@ extension Pointer: Gestures {}
     /// D133, s6 on 144 (11-18): "一直读到11月14日为止" was read up for 11月14日, but WeChat heads the last week's messages
     /// 昨天 and 星期X (11-14 was 星期六); the date never shows there. A date one to six days back is also looked for as WeChat
     /// shows it. The words themselves come first.
+    /// 231 (round 9, 21:27: 「【问题9-1】App Store里「抖音」的评分是多少？」, posted in 测试群 at 20:34 a few screens above
+    /// 【问题9-4】, was read past five times — 「一直读到最上面，没有读到“【问题9-1】”」 — and the run scrolled 测试群 for 15
+    /// minutes till the owner had it stopped): a line holds what is read up to when it does with its brackets and quotes
+    /// left out, its dashes one dash and an I or l by a digit a 1; a number it ends with is not the start of a longer one
+    /// (9-1 is not 9-10).
+    static func readUpHits(_ row: String, _ targets: [String]) -> Bool {
+        let bare = AppNames.hans(row).filter { !$0.isWhitespace }
+        if targets.contains(where: { bare.contains($0) }) { return true }
+        let key = readUpKey(row)
+        func digit(_ c: Character) -> Bool { c.isASCII && c.isNumber }
+        return targets.contains { t in
+            let k = readUpKey(t)
+            guard k.count >= 2 else { return false }
+            var from = key.startIndex
+            while from < key.endIndex, let r = key.range(of: k, range: from..<key.endIndex) {
+                if !(k.last.map(digit) ?? false) || r.upperBound == key.endIndex || !digit(key[r.upperBound]) { return true }
+                from = key.index(after: r.lowerBound)
+            }
+            return false
+        }
+    }
+
+    static func readUpKey(_ s: String) -> String {
+        var t = AppNames.hans(s).applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? AppNames.hans(s)
+        // an I or l by a digit, before the brackets go (「9-l】App」: the l is followed by 】, not by the A)
+        t = t.replacingOccurrences(of: #"(?<=[\d\-‐‑‒–—―])[Il|](?=[\d】\]」』)）\s]|$|[^A-Za-z])"#, with: "1", options: .regularExpression)
+        t = t.replacingOccurrences(of: #"(?<=\d)[‐‑‒–—―一_~～](?=\d)"#, with: "-", options: .regularExpression)
+        return t.filter { !$0.isWhitespace && !"【】[]「」『』〔〕<>《》()“”\"'‘’".contains($0) }
+    }
+
     static func readUpTargets(_ until: String, now: Date = Date()) -> [String] {
         let bare = AppNames.hans(until).filter { !$0.isWhitespace }
         guard !bare.isEmpty else { return [] }
@@ -7378,10 +7408,7 @@ extension Pointer: Gestures {}
                 still = 0
                 screens.append(rows)
                 last = rows
-                if rows.contains(where: { row in
-                    let bare = AppNames.hans(row).filter { !$0.isWhitespace }
-                    return targets.contains { bare.contains($0) }
-                }) { break }
+                if rows.contains(where: { Self.readUpHits($0, targets) }) { break }  // 231
                 try await phone.swipe(Self.readUpX, 0.32, Self.readUpX, 0.78, hold: true)  // D164
                 await screen?.settled()
             }

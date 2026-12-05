@@ -219,6 +219,19 @@ import UIKit
         XCTAssertTrue(pieces.contains { $0.0 != 0 } && pieces.contains { $0.1 != 0 })
     }
 
+    // 231 (round 9, 21:27: 【问题9-1】 read past five times, 测试群 scrolled to its top for 15 minutes)
+    func testReadingUpFindsItsTagReadWithOtherMarks() {
+        let t = AgentLoop.readUpTargets("【问题9-1】")
+        XCTAssertTrue(AgentLoop.readUpHits("【问题9-1】App Store里「抖音」的评分是多少？", t))
+        XCTAssertTrue(AgentLoop.readUpHits("[问题9-1] App Store里「抖音」的评分是多少?", t), "brackets read as [ ]")
+        XCTAssertTrue(AgentLoop.readUpHits("「问題9–1」App Store里", t), "another dash, 題")
+        XCTAssertTrue(AgentLoop.readUpHits("问题9一1 App Store里", t), "the dash read as 一")
+        XCTAssertTrue(AgentLoop.readUpHits("【问题9-l】App Store里", t), "the 1 read as l")
+        XCTAssertFalse(AgentLoop.readUpHits("【问题9-10】首尔明天最低气温几度？", t), "9-1 is not 9-10")
+        XCTAssertFalse(AgentLoop.readUpHits("【问题9-4】首尔明天最低气温几度？", t))
+        XCTAssertFalse(AgentLoop.readUpHits("【夜测9-1】压力测试", t), "another tag")
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)
