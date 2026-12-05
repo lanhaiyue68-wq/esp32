@@ -119,11 +119,11 @@ import UIKit
     /// redrew the pages, in the background too).
     var watchStatus: String {
         get { watchStatusShown }
-        set { if newValue != watchStatusShown { watchStatusShown = newValue } }
+        set { if newValue != watchStatusShown { watchStatusShown = newValue; EchoPage.changed() } }  // 230
     }
     @Published private(set) var watchStatusShown = ""
     @Published var watchHandled = 0
-    @Published var watchRead = 0  // messages read since the watch started (ReadLog keeps them)
+    @Published var watchRead = 0 { didSet { if watchRead != oldValue { EchoPage.changed() } } }  // messages read since the watch started (ReadLog keeps them)
     var watchJob: Task<Void, Never>?
     /// ChatTool on the computer (ChatToolLink.swift), connected while watching with it switched on.
     let chatTool = ChatToolLink()

@@ -10,6 +10,13 @@ import UIKit
 /// Measured on the customer's iPad 9 (11-25, 960 x 1280 frames): the gap 0.494–0.503 wide, the windows from the top to
 /// 0.898 (the Dock below); the list title band ~0.058 of the window, row titles from 0.18–0.21 across, the red mark on
 /// the avatar's top-right corner ~0.03–0.04 left of and ~0.01 above the title's middle.
+/// 230: when what Echo's own page shows (an order line's state, its orders waiting, the watch's words, the count read)
+/// last changed — its redraw is Echo's, not a hand's (XiaoLanPanes.ownChange).
+enum EchoPage {
+    static var changedAt = 0.0
+    static func changed() { changedAt = Date().timeIntervalSince1970 }
+}
+
 @MainActor enum XiaoLanPanes {
     typealias Piece = CandidatePicker.Piece
     enum View: Equatable { case list, chat(String), unknown }
@@ -511,6 +518,14 @@ import UIKit
     /// 224: a hand's pause is judged by the screen's picture keeping still; with no picture (the sharing gone) it cannot
     /// be, and waits for nothing: the sharing's own steps (the owner told, Echo sharing again) go on meanwhile.
     static func handPauseJudged(picture: Bool) -> Bool { picture }
+
+    /// 230 (Echo 228 on the iPad, 12-05 08:01Z: the owner clicked out of WeChat onto Echo's own page while both order
+    /// lines were down; its 「連線中…」 and 「連不上：请求超时。」, redrawn every few seconds, changed the picture and began the
+    /// 30 s again each time — 11 minutes paused with no hand): a change within 2 s of an action of Echo's, or, Echo's
+    /// page on screen, of a change of what that page shows (EchoPage), is Echo's own, no hand's.
+    static func ownChange(now: Double, actedAt: Double, pageChangedAt: Double, pageShown: Bool) -> Bool {
+        now - actedAt < 2 || (pageShown && now - pageChangedAt < 2)
+    }
 
     /// 224 (user 12-04: 「同意，點橫幅」): where Echo clicks its own banner to come to the front. The iPad 9's banners come
     /// down across the top middle (12-02 21:46, another app's: x 0.156–0.844, y 0.009–0.082; a two-line one ends near

@@ -54,8 +54,8 @@ import Foundation
     static func reasonUnsupported(_ type: Int) -> String { "小蓝 iPad 版还不支持指令 \(type)" }
 
     let app: XiaoLanOrders.App
-    @Published private(set) var state = State.off
-    @Published private(set) var pending: [Command] = []
+    @Published private(set) var state = State.off { didSet { if state != oldValue { EchoPage.changed() } } }  // 230
+    @Published private(set) var pending: [Command] = [] { didSet { if pending.count != oldValue.count { EchoPage.changed() } } }
     @Published private(set) var reported = 0
     private var task: URLSessionWebSocketTask?
     private var url: URL?

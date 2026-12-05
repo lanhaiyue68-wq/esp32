@@ -200,4 +200,17 @@ import UIKit
         XCTAssertFalse(XiaoLanSelf.previewShowsSent("【夜测7-私信代发1】12:12:57小蓝.", "【夜测7-私信代发2】12:12:57 小蓝代主人发的"), "another number")
         XCTAssertFalse(XiaoLanSelf.previewShowsSent("【夜测7-1】压力测试.", "【夜测7-1】压力测试 12:13:01."), "ends with that dot itself: not cut")
     }
+
+    // 230 (Echo 228, 08:01Z: Echo's own page in front, its order lines' state redrawn every few seconds, kept the hand's
+    // pause 11 minutes)
+    func testEchosOwnPageRedrawnIsNoHand() {
+        let t = 1_000.0
+        XCTAssertTrue(XiaoLanPanes.ownChange(now: t, actedAt: t - 1, pageChangedAt: 0, pageShown: false), "Echo's own click")
+        XCTAssertTrue(XiaoLanPanes.ownChange(now: t, actedAt: 0, pageChangedAt: t - 0.8, pageShown: true), "its page redrawn")
+        XCTAssertFalse(XiaoLanPanes.ownChange(now: t, actedAt: 0, pageChangedAt: t - 0.8, pageShown: false), "its page not on screen")
+        XCTAssertFalse(XiaoLanPanes.ownChange(now: t, actedAt: 0, pageChangedAt: t - 3, pageShown: true), "long after: a hand's")
+        let before = EchoPage.changedAt
+        EchoPage.changed()
+        XCTAssertGreaterThan(EchoPage.changedAt, before)
+    }
 }
