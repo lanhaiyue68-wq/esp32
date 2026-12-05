@@ -94,6 +94,12 @@ extension Pointer: Gestures {}
     private var actFrame: Data?                           // the screen just before the latest action
 
     private var replayedRoute: String?  // the learned route this run started with
+    /// 231: the fixed route this run follows (FixedRoutes.swift): its next step, what fills it, and the step given last
+    /// (`at`: the records before it, `act`: its action), which must have been done before the next one is given;
+    /// `waits`: for the chat's title before this step's words.
+    private var following: (route: RouteBook.Fixed, next: Int, slots: [String], words: String?, at: Int, act: String, waits: Int)?
+    private var followedFixed: String?  // its id, credited when it was followed to its end
+    private var followedWhole = false
     private var learnedThrough = -1
     private var lessonRun = UUID().uuidString
     /// Plans dropped in a row because the screen moved while the model answered. A plan goes ahead when the
@@ -3436,16 +3442,22 @@ extension Pointer: Gestures {}
         // A goal of several numbered things is planned afresh; a remembered way is for one thing done again.
         // Who leads stays as it was: a goal done before is not "not done before" because its way is not followed (the
         // second round of 128, g8: Codex led all twenty things, 70 of 95 calls, about 4.5 s each against 2.5).
+        startFollowing()  // 231
         let remembered = presetPlan.isEmpty && learnedRoutes ? routes?.recipe(for: task) : nil
         recipe = Self.goalParts(task) < 3 ? remembered : nil
         plannerLeads = plannerLeadsUnknown && presetPlan.isEmpty && learnedRoutes && remembered == nil && planner != nil
+            && following == nil
         if plannerLeads { DebugLog.write("run: not done before; the planner does it and it is remembered") }
         (sendTap, backMissed, actFrame) = (nil, false, nil)
         do {
-            do { try await replay() }
+            do { if following == nil { try await replay() } }
             catch let e where e is CancellationError || Task.isCancelled { throw e }
             catch { DebugLog.write("route: replay stopped by \(error.localizedDescription); the model takes over") }
-            if presetPlan.isEmpty, !directStart, let recipe {
+            if following != nil {
+                plan = Self.fixedRoutePlan
+                record(nil, ["action": .str("plan"), "plan": .str(plan), "plan_zh": .str(""), "think_s": .num(0),
+                             "source": .str("fixed route")])
+            } else if presetPlan.isEmpty, !directStart, let recipe {
                 plan = Self.rememberedPlan(recipe)
                 record(nil, ["action": .str("plan"), "plan": .str(plan), "plan_zh": .str(""), "think_s": .num(0),
                              "source": .str("remembered")])
@@ -3669,6 +3681,13 @@ extension Pointer: Gestures {}
             Task { await routes.learn(task: run.task, steps: run.steps, shots: run.shots, aspect: run.aspect, replayed: run.used,
                                       recipe: run.recipe) }
         }
+        // 231: and its whole way, as the fixed route of its shape
+        if let routes, learnedRoutes, presetPlan.isEmpty, steps.last?["action"]?.str == "done" {
+            let run = (task: self.task, steps: self.steps, shots: self.shots, aspect: screen?.aspect ?? 0, followed: followedFixed,
+                       whole: followedWhole)
+            Task { await routes.learnFixed(task: run.task, steps: run.steps, shots: run.shots, aspect: run.aspect,
+                                           followed: run.followed, whole: run.whole) }
+        }
         // A run that sent by tapping and ended done: that spot is this screen's send button, by its look.
         // 130 over the cloud 11-13 (g2): WeChat's + by the input box had been learned so, and sends went there. Only a spot
         // with 发送 / Send written on it is learned.
@@ -3684,6 +3703,172 @@ extension Pointer: Gestures {}
             }
         }
         sendTap = nil
+    }
+
+    static let fixedRoutePlan = """
+        Work from the CURRENT screen and the original Goal; keep completed work.
+        Choose the next action from what is visible, then inspect its result before continuing.
+        If the route is unclear or progress stops, request replan rather than guessing or repeating moves.
+        Finish only after checking the visible result against the Goal, using its required answer format.
+        """
+
+    /// 231: a fixed route for this task's shape is followed from the first look (nextActions), without the model.
+    private func startFollowing() {
+        (following, followedFixed, followedWhole) = (nil, nil, false)
+        guard learnedRoutes, presetPlan.isEmpty, let routes,
+              let found = routes.fixedRoute(for: task, aspect: screen?.aspect ?? 0) else { return }
+        following = (found.route, 0, found.slots, found.words, -1, "", 0)
+        followedFixed = found.route.id
+        DebugLog.write("route: following the fixed route learned from “\(found.route.task.prefix(30))” "
+                       + "(\(found.route.steps.count) steps) without the model")
+    }
+
+    /// 231: the fixed route's next step as an action on this screen; nil leaves the route there and the model goes on
+    /// (the run's whole way is learned again when it finishes). At its end, words sent as given finish the run.
+    private func followStep(frame: Data, rows: [[CandidatePicker.Piece]]) -> JObject? {
+        guard let f = following else { return nil }
+        // the step given last was done: a guard that refused it, or a move that failed, leaves the route
+        if f.at >= 0, !steps.dropFirst(f.at).contains(where: { $0["source"]?.str == "fixed route" && $0["action"]?.str == f.act }) {
+            return leaveRoute("its step “\(f.act)” was not done (\(steps.last?["action"]?.str ?? "?"))")
+        }
+        let route = f.route.steps
+        if f.next >= route.count {
+            following = nil
+            followedWhole = true
+            if let words = f.words, Self.wasSent(words, sentTexts, task: task), unsent == nil {
+                DebugLog.write("route: the fixed route followed to its end; the words went out as given")
+                return ["action": .str("done"), "answer": .str(Self.sentAsGivenAnswer(task)), "source": .str("fixed route"),
+                        "by": .str("fixed route"), "think_s": .num(0)]
+            }
+            DebugLog.write("route: the fixed route followed to its end; the model goes on from here")
+            return nil
+        }
+        // an app in front already is not opened again (that open is refused once as going nowhere: the route would end
+        // at its first step whenever a reply followed a reply)
+        if route[f.next].action == "open", let app = route[f.next].text.flatMap({ RouteBook.fill($0, slots: f.slots, words: f.words) }),
+           let inApp = Self.appInFront(steps, startedIn: startApp),
+           AppNames.variants(inApp).map(AppNames.hans).contains(AppNames.hans(app)) {
+            DebugLog.write("route: \(app) is in front already; its open is passed")
+            following = (f.route, f.next + 1, f.slots, f.words, f.at, f.act, 0)
+            return followStep(frame: frame, rows: rows)
+        }
+        guard let here = Vision.experienceScene(frame) else { return leaveRoute("the screen could not be read") }
+        let title = WatchReport.navigationTitle(rows: rows)
+        let inGoalChat = title.map {
+            Self.chatCheck(seen: $0, task: task, steps: steps) == .right || Self.sameChatName($0, Self.goalChatNames(task).first)
+        } ?? false
+        // a banner over the chat's title (230) goes up by itself: the words wait for the title, twice at most
+        if title == nil, f.waits < 2, Self.fixedNeedsChat(route, at: f.next) {
+            following = (f.route, f.next, f.slots, f.words, steps.count, "wait", f.waits + 1)
+            DebugLog.write("route: no chat title read; a moment before the words")
+            return ["action": .str("wait"), "source": .str("fixed route"), "by": .str("fixed route"), "think_s": .num(0)]
+        }
+        // this step, or one of the next two when the screen is already past them (WeChat reopened in the chat a back
+        // led out of); typing, a key and opening an app are never passed
+        for j in f.next..<min(route.count, f.next + 3) {
+            let s = route[j]
+            if j > f.next, ["open", "type", "key"].contains(s.action) { break }
+            guard var act = Self.fixedAct(s, here: here, rows: rows, slots: f.slots, words: f.words, inGoalChat: inGoalChat,
+                                          sending: Self.fixedSends(route, at: j)) else { continue }
+            if Self.refusesStatusPill, Self.onStatusPill(act) { return leaveRoute("a learned tap on the top-left status pill") }
+            if j > f.next { DebugLog.write("route: \(j - f.next) learned step(s) passed; the screen is already past them") }
+            act["source"] = .str("fixed route")
+            act["by"] = .str("fixed route")
+            act["think_s"] = .num(0)
+            following = (f.route, j + 1, f.slots, f.words, steps.count, s.action, 0)
+            return act
+        }
+        return leaveRoute("step \(f.next + 1) of \(route.count) (\(route[f.next].action)) does not fit this screen")
+    }
+
+    private func leaveRoute(_ why: String) -> JObject? {
+        if let f = following { routes?.fixedMissed(f.route.id) }
+        following = nil
+        DebugLog.write("route: the fixed route left: \(why); the model goes on")
+        return nil
+    }
+
+    /// 231: a fixed route's step as an action on this screen, or nil when it does not fit: a label must be there (a
+    /// name the goal quotes exactly), a step without one needs its screen as it was; the words to send are typed, and a
+    /// message sent, only in the chat the goal names.
+    static func fixedAct(_ s: RouteBook.FixedStep, here: [UInt8], rows: [[CandidatePicker.Piece]], slots: [String],
+                         words: String?, inGoalChat: Bool, sending: Bool) -> JObject? {
+        func fill(_ t: String) -> String? { RouteBook.fill(t, slots: slots, words: words) }
+        let near = s.scene.isEmpty ? Double.infinity : RouteBook.sceneDistance(here, s.scene)
+        switch s.action {
+        case "open":
+            guard let app = s.text.flatMap(fill), !app.isEmpty else { return nil }
+            return ["action": .str("open"), "app": .str(app)]
+        case "home":
+            return ["action": .str("home")]
+        case "type":
+            guard let text = s.text.flatMap(fill), !text.isEmpty else { return nil }
+            if s.text?.contains(RouteBook.wordsSlot) == true, !inGoalChat { return nil }
+            return ["action": .str("type"), "text": .str(text)]
+        case "key":
+            guard let combo = s.text, !combo.isEmpty, !sending || inGoalChat else { return nil }
+            return ["action": .str("key"), "combo": .str(combo)]
+        case "tap":
+            guard s.values.count == 2, !sending || inGoalChat else { return nil }
+            if let anchor = s.anchor {
+                let was = CGPoint(x: Double(s.values[0] - (s.offsetX ?? 0)) / 1000, y: Double(s.values[1] - (s.offsetY ?? 0)) / 1000)
+                guard near <= 2, let label = fill(anchor),
+                      let spot = fixedLabel(label, exact: anchor.hasPrefix("⟦"), near: was, rows: rows) else { return nil }
+                let x = min(1000, max(0, spot.x * 1000 + Double(s.offsetX ?? 0)))
+                let y = min(1000, max(0, spot.y * 1000 + Double(s.offsetY ?? 0)))
+                return ["action": .str("tap"), "x": .num(x.rounded()), "y": .num(y.rounded()), "text": .str(label)]
+            }
+            guard near <= 1 else { return nil }
+            return ["action": .str("tap"), "x": .num(Double(s.values[0])), "y": .num(Double(s.values[1]))]
+        case "swipe":
+            guard s.values.count == 4, near <= 1 else { return nil }
+            var act: JObject = ["action": .str("swipe")]
+            for (k, v) in zip(["x1", "y1", "x2", "y2"], s.values) { act[k] = .num(Double(v)) }
+            return act
+        case "back":
+            return near <= 1 ? ["action": .str("back")] : nil
+        default:
+            return nil
+        }
+    }
+
+    /// 231: this step of a fixed route sends a message: enter or a tap on 发送 after typing that is not just a name
+    /// (a chat's name typed into WeChat's search and entered is no message).
+    static func fixedSends(_ route: [RouteBook.FixedStep], at j: Int) -> Bool {
+        let s = route[j]
+        let presses = s.action == "key" && ["enter", "return"].contains(s.text?.lowercased() ?? "")
+        let taps = s.action == "tap" && ["发送", "send"].contains { (s.anchor ?? "").lowercased().contains($0) }
+        guard presses || taps else { return false }
+        guard let typed = route[..<j].last(where: { $0.action == "type" })?.text else { return taps }
+        return typed.range(of: #"^⟦\d+⟧$"#, options: .regularExpression) == nil
+    }
+
+    /// 231: this step of a fixed route needs the chat the goal names open: it types the words to send, or sends.
+    static func fixedNeedsChat(_ route: [RouteBook.FixedStep], at j: Int) -> Bool {
+        guard route.indices.contains(j) else { return false }
+        return (route[j].action == "type" && route[j].text?.contains(RouteBook.wordsSlot) == true) || fixedSends(route, at: j)
+    }
+
+    /// 231: where a fixed route's label is on this screen, nearest to where it was; a name the goal quotes only whole
+    /// (测试群 is not 企微测试群).
+    static func fixedLabel(_ label: String, exact: Bool, near: CGPoint, rows: [[CandidatePicker.Piece]]) -> CGPoint? {
+        let want = RouteBook.nameKey(AppNames.hans(label))
+        guard !want.isEmpty else { return nil }
+        let pieces = rows.joined().filter {
+            exact ? RouteBook.nameKey(AppNames.hans($0.text)) == want : ($0.text == label || $0.text.contains(label))
+        }
+        return pieces.min { hypot($0.box.midX - near.x, $0.box.midY - near.y) < hypot($1.box.midX - near.x, $1.box.midY - near.y) }
+            .map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
+
+    /// 231: a chat's title is the name the goal gives it (a person's chat too, which chatCheck leaves unknown); a
+    /// person's chat may show a remark before it (大藍's 「主人蓝海乐」 for 蓝海乐, user 12-05), a group never.
+    static func sameChatName(_ title: String, _ name: String?) -> Bool {
+        guard let name else { return false }
+        let want = RouteBook.nameKey(AppNames.hans(name)), seen = RouteBook.nameKey(AppNames.hans(title))
+        guard !want.isEmpty else { return false }
+        if seen == want { return true }
+        return !looksLikeGroup(name) && !looksLikeGroup(title) && seen.hasSuffix(want) && seen.count - want.count <= 4
     }
 
     /// Walk a learned route (RouteBook) without the model while each screen is the one it was learned on, tapping
@@ -6648,6 +6833,15 @@ extension Pointer: Gestures {}
         }
         // 12-05 list #7/#18: what this screen shows in numbers, kept for the run (a value told must be one read)
         seenNumbers.formUnion(Self.numberKeys(in: readRows.joined().map(\.text).joined(separator: " ")))
+        // 231: a fixed route being followed gives this step, not the model
+        if following != nil {
+            if readFrame == nil { try? await screen?.requireFrame(after: nil) }
+            if let frame = readFrame ?? screen?.frame {
+                var rows = readRows
+                if readFrame == nil { rows = await CandidatePicker.rowsOffMain(in: frame, top: 0.055, bottom: 1) }
+                if let act = followStep(frame: frame, rows: rows) { return [Planned(act: act, shot: frame)] }
+            }
+        }
         // D18: what showed only while the last hold was down (a chart's value under the finger).
         if let held = heldFrame {
             heldFrame = nil

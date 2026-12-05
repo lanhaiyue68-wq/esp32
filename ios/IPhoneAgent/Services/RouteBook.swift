@@ -42,6 +42,8 @@ import Foundation
         var updated: Date
     }
     @Published private(set) var recipes: [Recipe] = []
+    /// 231: fixed routes, followed whole without the model (FixedRoutes.swift).
+    @Published var fixed: [Fixed] = []
     static let recipeLines = 30
     /// D154: fewer lines than this are no way (s3 147: "open WeChat; tap the group" from a run that found it made).
     static let minRecipeLines = 3
@@ -59,11 +61,15 @@ import Foundation
         if let recipeFile, let data = try? Data(contentsOf: recipeFile), let saved = try? JSONDecoder().decode([Recipe].self, from: data) {
             recipes = saved
         }
+        if let fixedFile, let data = try? Data(contentsOf: fixedFile), let saved = try? JSONDecoder().decode([Fixed].self, from: data) {
+            fixed = saved.filter { !$0.steps.isEmpty }
+        }
         prune()
     }
 
     var count: Int { routes.count }
-    func clear() { routes = []; recipes = []; save() }
+    func clear() { routes = []; recipes = []; fixed = []; save() }
+    var fixedFile: URL? { file?.deletingLastPathComponent().appendingPathComponent("fixed-routes-v1.json") }  // 231
     private var recipeFile: URL? { file?.deletingLastPathComponent().appendingPathComponent("recipes-v2.json") }  // D154: v1 was learned from any finished run
 
     /// The way the newest similar task was done. An app the old task named must be named by this one too ("go to Claude"
@@ -327,15 +333,17 @@ import Foundation
         a.count == b.count && zip(a, b).allSatisfy { $0.action == $1.action && $0.anchor == $1.anchor }
     }
 
-    private func prune() {
+    func prune() {
         let cutoff = clock().addingTimeInterval(-30 * 86400)
         routes = Array(routes.filter { $0.updated >= cutoff }.prefix(Self.limit))
         recipes = Array(recipes.filter { $0.updated >= cutoff }.prefix(Self.limit))
+        fixed = Array(fixed.filter { $0.updated >= cutoff }.prefix(Self.limit))
     }
 
-    private func save() {
+    func save() {
         guard let file else { return }
         if let recipeFile { try? JSONEncoder().encode(recipes).write(to: recipeFile, options: .atomic) }
+        if let fixedFile { try? JSONEncoder().encode(fixed).write(to: fixedFile, options: .atomic) }
         do { try JSONEncoder().encode(routes).write(to: file, options: .atomic) }
         catch { DebugLog.write("routes could not be saved: \(error.localizedDescription)") }
     }

@@ -1,0 +1,165 @@
+import XCTest
+import UIKit
+@testable import IPhoneAgent
+
+/// 231 (user 12-05, after the hell round: 「學習了過後要走固定路綫」): a finished run's whole way is kept as the fixed
+/// route of its task's shape and followed on the next such task without the model.
+@MainActor final class FixedRouteTests: XCTestCase {
+    /// The goal the server gives 大藍 to send a result home (gateway.py reply_home).
+    private func replyGoal(_ chat: String, _ words: String) -> String {
+        "在微信「\(chat)」里发这句话，原文照发：\(words)　没有这个聊天就回答“找不到「\(chat)」”，不要发给别人。"
+    }
+
+    private func solid(_ white: CGFloat) -> Data {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        let size = CGSize(width: 300, height: 650)
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIColor(white: white, alpha: 1).setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+        }.jpegData(compressionQuality: 0.8)!
+    }
+
+    /// A reply as the model did it in round 8 (18:38): open WeChat, the chat, the input box, the words, enter.
+    private func replyRun(_ words: String) -> [JObject] {
+        [["action": .str("plan")],
+         ["action": .str("open"), "app": .str("WeChat")],
+         ["action": .str("tap"), "x": .num(269), "y": .num(477), "changed": .bool(true)],
+         ["action": .str("stale plan")],
+         ["action": .str("tap"), "x": .num(449), "y": .num(925), "changed": .bool(true)],
+         ["action": .str("type"), "text": .str(words)],
+         ["action": .str("waiting approval")],
+         ["action": .str("key"), "combo": .str("enter")],
+         ["action": .str("done"), "answer": .str("已发")]]
+    }
+
+    func testRepliesIntoAnyChatShareOneShape() {
+        let a = RouteBook.shape(replyGoal("测试群", "【大蓝】在京东搜「Switch 2」看价格 → 京东¥3688"))
+        let b = RouteBook.shape(replyGoal("蓝海乐", "【大蓝】看天气 → 首尔10°C"))
+        XCTAssertEqual(a.shape, b.shape)
+        XCTAssertEqual(a.slots, ["测试群"], "a name inside the words is no slot; the chat named twice is one")
+        XCTAssertEqual(b.words, "【大蓝】看天气 → 首尔10°C")
+        XCTAssertEqual(RouteBook.fill(RouteBook.wordsSlot, slots: b.slots, words: b.words), b.words)
+        XCTAssertEqual(RouteBook.fill("⟦1⟧", slots: b.slots, words: b.words), "蓝海乐")
+        XCTAssertNil(RouteBook.fill("⟦2⟧", slots: b.slots, words: b.words), "nothing to fill it with")
+        XCTAssertNotEqual(RouteBook.shape("在企业微信「企微测试群」里发这句话，原文照发：好").shape, a.shape, "another app, another way")
+    }
+
+    func testAReplysWholeWayIsKeptWithTheChatAndTheWordsAsSlots() throws {
+        let task = replyGoal("测试群", "【大蓝】好的，明天见")
+        let s = RouteBook.shape(task)
+        let shot = solid(0.9)
+        let route = try XCTUnwrap(RouteBook.fixedRoute(steps: replyRun("【大蓝】好的，明天见"), shots: [2: shot, 4: shot],
+                                                       shape: s.shape, slots: s.slots, words: s.words) { _, p in
+            p.y < 0.6 ? (text: "测试群", centre: CGPoint(x: 0.3, y: 0.47)) : nil
+        })
+        XCTAssertEqual(route.map(\.action), ["open", "tap", "tap", "type", "key"], "typing and the send are kept")
+        XCTAssertEqual(route[0].text, "WeChat")
+        XCTAssertEqual(route[1].anchor, "⟦1⟧", "the chat's name is the goal's, whichever chat it is next time")
+        XCTAssertNil(route[2].anchor)
+        XCTAssertEqual(route[3].text, RouteBook.wordsSlot)
+        XCTAssertEqual(route[4].text, "enter")
+    }
+
+    func testWordsNotTypedAsGivenAreNoStepToRepeat() {
+        let s = RouteBook.shape(replyGoal("测试群", "【大蓝】好的，明天见"))
+        XCTAssertEqual(RouteBook.template("【大蓝】好的， 明天见", slots: s.slots, words: s.words, shape: s.shape), RouteBook.wordsSlot,
+                       "spaces aside, as given")
+        XCTAssertNil(RouteBook.template("【大蓝】好的明天见吧", slots: s.slots, words: s.words, shape: s.shape),
+                     "typed otherwise: the old words would go into the next chat")
+        XCTAssertEqual(RouteBook.template("测试群", slots: s.slots, words: s.words, shape: s.shape), "⟦1⟧")
+        XCTAssertNil(RouteBook.template("switch2", slots: s.slots, words: s.words, shape: s.shape), "a search the model made up")
+        let shot = solid(0.9)
+        let route = try? XCTUnwrap(RouteBook.fixedRoute(steps: replyRun("【大蓝】好的明天见吧"), shots: [2: shot, 4: shot],
+                                                        shape: s.shape, slots: s.slots, words: s.words) { _, _ in nil })
+        XCTAssertEqual(route?.map(\.action), ["open", "tap", "tap"], "the route stops before typing what it cannot repeat")
+    }
+
+    func testARouteEndsAtTheFirstNoteAndBeforeAPurchase() throws {
+        let s = RouteBook.shape("在京东搜「Switch 2」看第一个商品的价格")
+        let shot = solid(0.9)
+        let look: [JObject] = [
+            ["action": .str("open"), "app": .str("京东")],
+            ["action": .str("tap"), "x": .num(500), "y": .num(80), "changed": .bool(true)],
+            ["action": .str("type"), "text": .str("Switch 2")],
+            ["action": .str("key"), "combo": .str("enter")],
+            ["action": .str("note"), "text": .str("京东¥3688")],
+            ["action": .str("tap"), "x": .num(500), "y": .num(600), "changed": .bool(true)],
+            ["action": .str("done")]]
+        let route = try XCTUnwrap(RouteBook.fixedRoute(steps: look, shots: [1: shot, 5: shot], shape: s.shape, slots: s.slots,
+                                                       words: s.words) { _, _ in (text: "搜索", centre: CGPoint(x: 0.5, y: 0.08)) })
+        XCTAssertEqual(route.map(\.action), ["open", "tap", "type", "key"], "what a run reads and tells is the model's")
+        XCTAssertEqual(route[2].text, "⟦1⟧")
+        let buy: [JObject] = [["action": .str("open"), "app": .str("京东")],
+                              ["action": .str("tap"), "x": .num(500), "y": .num(900), "changed": .bool(true)],
+                              ["action": .str("done")]]
+        XCTAssertNil(RouteBook.fixedRoute(steps: buy, shots: [1: shot], shape: s.shape, slots: s.slots, words: s.words) { _, _ in
+            (text: "立即购买", centre: CGPoint(x: 0.5, y: 0.9))
+        }, "a tap that costs money is never kept, and an app opened alone is no route")
+        var stuck = replyRun("好")
+        stuck.insert(["action": .str("part stalled")], at: 3)
+        XCTAssertNil(RouteBook.fixedRoute(steps: stuck, shots: [2: shot, 5: shot], shape: s.shape, slots: s.slots, words: s.words) { _, _ in nil },
+                     "a run that went round is no way to follow")
+    }
+
+    func testTheWayIntoOneChatIsFollowedIntoAnother() async throws {
+        let book = RouteBook(file: nil)
+        let shot = solid(0.9)
+        await book.learnFixed(task: replyGoal("测试群", "【大蓝】好"), steps: replyRun("【大蓝】好"), shots: [2: shot, 4: shot],
+                              aspect: 0.46, followed: nil, whole: false)
+        let found = try XCTUnwrap(book.fixedRoute(for: replyGoal("蓝海乐", "【大蓝】明天见"), aspect: 0.46))
+        XCTAssertEqual(found.slots, ["蓝海乐"])
+        XCTAssertEqual(found.words, "【大蓝】明天见")
+        XCTAssertEqual(found.route.steps.map(\.action), ["open", "tap", "tap", "type", "key"])
+        XCTAssertNil(book.fixedRoute(for: replyGoal("蓝海乐", "【大蓝】明天见"), aspect: 0.75), "another screen shape")
+        XCTAssertNil(book.fixedRoute(for: "打开设置看电量", aspect: 0.46))
+        let id = found.route.id
+        for _ in 0..<3 { book.fixedMissed(id) }
+        XCTAssertNil(book.fixedRoute(for: replyGoal("测试群", "x"), aspect: 0.46), "left three times and never finished: dropped")
+    }
+
+    func testAChatsNameIsTappedOnlyWhole() {
+        let rows: [[CandidatePicker.Piece]] = [
+            [.init(text: "企微测试群", box: CGRect(x: 0.2, y: 0.30, width: 0.2, height: 0.03))],
+            [.init(text: "测试群(5)", box: CGRect(x: 0.2, y: 0.45, width: 0.15, height: 0.03))]]
+        let spot = AgentLoop.fixedLabel("测试群", exact: true, near: CGPoint(x: 0.3, y: 0.31), rows: rows)
+        XCTAssertEqual(spot?.y ?? 0, 0.465, accuracy: 0.001, "测试群, not 企微测试群 nearer to where it was")
+        XCTAssertNil(AgentLoop.fixedLabel("蓝海乐", exact: true, near: .zero, rows: rows))
+        XCTAssertEqual(AgentLoop.fixedLabel("测试群", exact: false, near: CGPoint(x: 0.3, y: 0.31), rows: rows)?.y ?? 0, 0.315,
+                       accuracy: 0.001, "a label of the app's own is found where it says so")
+        XCTAssertTrue(AgentLoop.sameChatName("测试群(5)", "测试群"))
+        XCTAssertTrue(AgentLoop.sameChatName("蓝海乐", "蓝海乐"))
+        XCTAssertFalse(AgentLoop.sameChatName("企微测试群", "测试群"))
+        XCTAssertTrue(AgentLoop.sameChatName("主人蓝海乐", "蓝海乐"), "a person's chat with the owner's remark before the name")
+        XCTAssertFalse(AgentLoop.sameChatName("137测试群", "测试群"), "a group's name only whole")
+    }
+
+    func testTheWordsAreTypedAndSentOnlyInTheChatTheGoalNames() {
+        let scene = [UInt8](repeating: 9, count: 64)
+        let route = [RouteBook.FixedStep(action: "type", text: "⟦1⟧"), RouteBook.FixedStep(action: "key", text: "enter"),
+                     RouteBook.FixedStep(action: "type", text: RouteBook.wordsSlot), RouteBook.FixedStep(action: "key", text: "enter")]
+        XCTAssertFalse(AgentLoop.fixedSends(route, at: 1), "a chat's name entered in WeChat's search is no message")
+        XCTAssertTrue(AgentLoop.fixedSends(route, at: 3))
+        func act(_ k: Int, _ inChat: Bool) -> JObject? {
+            AgentLoop.fixedAct(route[k], here: scene, rows: [], slots: ["测试群"], words: "【大蓝】好", inGoalChat: inChat,
+                               sending: AgentLoop.fixedSends(route, at: k))
+        }
+        XCTAssertEqual(act(0, false)?["text"]?.str, "测试群", "the name is typed anywhere (a search)")
+        XCTAssertNotNil(act(1, false))
+        XCTAssertNil(act(2, false), "the words only in the goal's chat")
+        XCTAssertEqual(act(2, true)?["text"]?.str, "【大蓝】好")
+        XCTAssertNil(act(3, false))
+        XCTAssertEqual(act(3, true)?["combo"]?.str, "enter")
+        XCTAssertEqual((0..<4).map { AgentLoop.fixedNeedsChat(route, at: $0) }, [false, false, true, true],
+                       "a banner over the title is waited out before the words and the send only")
+    }
+
+    func testAStepWithoutALabelNeedsItsScreenAsItWas() {
+        let was = [UInt8](repeating: 100, count: 64)
+        let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)
+        XCTAssertEqual(AgentLoop.fixedAct(tap, here: was, rows: [], slots: [], words: nil, inGoalChat: false, sending: false)?["x"]?.double, 449)
+        XCTAssertNil(AgentLoop.fixedAct(tap, here: [UInt8](repeating: 200, count: 64), rows: [], slots: [], words: nil,
+                                        inGoalChat: false, sending: false), "another screen")
+        let open = RouteBook.FixedStep(action: "open", text: "WeChat")
+        XCTAssertEqual(AgentLoop.fixedAct(open, here: [UInt8](repeating: 200, count: 64), rows: [], slots: [], words: nil,
+                                          inGoalChat: false, sending: false)?["app"]?.str, "WeChat", "an app opens from anywhere")
+    }
+}
