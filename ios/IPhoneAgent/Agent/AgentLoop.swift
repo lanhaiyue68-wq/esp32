@@ -157,6 +157,10 @@ extension Pointer: Gestures {}
     /// 12-05 list #7/#18: every number read off a screen this run (on-device text recognition), the part sent back once
     /// for a number none of them showed, and the answer sent back once for the same.
     private var seenNumbers = Set<String>()
+    /// 231: every pair of Chinese characters read off a screen this run, and the subjects of notes refused once as never
+    /// shown (unseenSubjectMissing).
+    private var seenPairs = Set<String>()
+    private var unseenSubjectRefused = Set<String>()
     private var ungroundedPartRefused = -1
     private var ungroundedDoneRefused = false
     /// D134: a name or remark the goal sets was refused once for being typed again after it was saved.
@@ -1461,6 +1465,47 @@ extension Pointer: Gestures {}
         }
         guard let last = shown.max(by: { $0.y < $1.y }), let value = Double(last.text), value != 0 else { return nil }
         return last.text
+    }
+
+    /// 231 (round 9, 20:33: 「東京明天（12月6日星期日）：最高13°，最低10°」 was noted from 首爾's own day page — no screen of
+    /// the run had shown 東京 — and told as 東京's): a note whose subject (before its first number or colon) names
+    /// something of the goal that no screen of this run has shown is refused once.
+    private func unseenSubjectMissing(_ note: String) -> String? {
+        guard let subject = Self.noteSubject(note), !unseenSubjectRefused.contains(subject),
+              Self.subjectUnseen(subject, goal: task, seen: seenPairs) else { return nil }
+        unseenSubjectRefused.insert(subject)
+        return "Refused once: no screen in this run has shown “\(subject)”, what this note is about: these values were "
+            + "read from another page (the one before you is not \(subject)'s). Open \(subject)'s own page, read them there, "
+            + "then note them."
+    }
+
+    /// The words a note is about: what comes before its first number, colon or bracket (2 to 12 characters).
+    static func noteSubject(_ note: String) -> String? {
+        let h = AppNames.hans(note)
+        guard let end = h.firstIndex(where: { "：:（(，,=＝".contains($0) || $0.isNumber }) else { return nil }
+        let s = String(h[..<end]).trimmingCharacters(in: .whitespaces)
+        return (2...12).contains(s.count) ? s : nil
+    }
+
+    /// Words of time and order a page need not show as such (明天 is 週日 on the Weather app).
+    static let commonPairs: Set<String> = ["今天", "明天", "后天", "昨天", "本周", "周末", "最高", "最低", "第一", "一个", "一篇",
+                                           "一条", "价格", "气温", "温度", "结果"]
+
+    /// The subject names something of the goal (two characters together that the goal has too) and none of those was
+    /// on any screen of the run.
+    static func subjectUnseen(_ subject: String, goal: String, seen: Set<String>) -> Bool {
+        let named = hanPairs(subject).intersection(hanPairs(goal)).subtracting(commonPairs)
+        return !named.isEmpty && named.isDisjoint(with: seen)
+    }
+
+    /// Every two Chinese characters side by side in a text (simplified).
+    static func hanPairs(_ text: String) -> Set<String> {
+        let c = Array(AppNames.hans(text))
+        func han(_ ch: Character) -> Bool { ch.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) } }
+        var out = Set<String>()
+        guard c.count >= 2 else { return out }
+        for i in 0..<(c.count - 1) where han(c[i]) && han(c[i + 1]) { out.insert(String([c[i], c[i + 1]])) }
+        return out
     }
 
     /// Whether a text gives a number that is the shown one rounded or cut to the places it is written with.
@@ -3434,6 +3479,7 @@ extension Pointer: Gestures {}
         sentPlaces = [:]
         rangeRefused = (-1, 0)
         (seenNumbers, ungroundedPartRefused, ungroundedDoneRefused) = ([], -1, false)
+        (seenPairs, unseenSubjectRefused) = ([], [])
         approvedTexts = []
         checksLeft = 2
         rejectedAnswer = nil
@@ -3956,6 +4002,11 @@ extension Pointer: Gestures {}
                     DebugLog.write("note: refused once; it says not shown what was said just before")
                     continue
                 }
+                if !notes.contains(text), let why = unseenSubjectMissing(said) {
+                    record(planned.shot, ["action": .str("refused"), "reason": .str(why)])
+                    DebugLog.write("note: refused once; what it is about was never on a screen of this run")
+                    continue
+                }
                 if !notes.contains(text), let why = bracketNoteMissing(said) {
                     record(planned.shot, ["action": .str("refused"), "reason": .str(why)])
                     DebugLog.write("note: refused; a sum in brackets the goal gives does not come out as noted")
@@ -3972,6 +4023,12 @@ extension Pointer: Gestures {}
                 let before = notes.reduce(into: Set<Int>()) { $0.formUnion(Self.noteItems($1)) }
                 notes.append(text)
                 (stallsNoProgress, refusalsNoProgress) = (0, 0)
+                // 231 (round 9, 20:33: 首爾's day page opened and closed to check its date, then noted; closing it to go
+                // on to 東京 was refused as "a back-and-forth gone through twice", then as leaving the same screen again,
+                // three times, and the run noted 首爾's numbers as 東京's): what was noted is the screen's use; leaving it
+                // after that is no circle
+                (bounceGuard, bounceRefused, bounceOpener, circleRefused) = (nil, 0, false, 0)
+                departures.removeAll()
                 // D51, y5 on 136: the plan's part 1 was item 23; items 23, 24 and 25 were noted in 20 steps without a
                 // "part done", the part counted as stalled and a thing was skipped (four times in y5; 29, 32 and 37 were
                 // noted and still reported 未能完成). A note of a thing not noted before is the part getting on.
@@ -6833,6 +6890,7 @@ extension Pointer: Gestures {}
         }
         // 12-05 list #7/#18: what this screen shows in numbers, kept for the run (a value told must be one read)
         seenNumbers.formUnion(Self.numberKeys(in: readRows.joined().map(\.text).joined(separator: " ")))
+        seenPairs.formUnion(Self.hanPairs(readRows.joined().map(\.text).joined(separator: " ")))  // 231
         // 231: a fixed route being followed gives this step, not the model
         if following != nil {
             if readFrame == nil { try? await screen?.requireFrame(after: nil) }
@@ -7101,12 +7159,21 @@ extension Pointer: Gestures {}
             if n.value == n.value.rounded() && n.value < 10 { continue }
             if (1900...2100).contains(n.value) && n.value == n.value.rounded() { continue }
             if (!n.after.isEmpty && "年月日号號周週".contains(n.after)) || (!n.before.isEmpty && "第前周週".contains(n.before)) { continue }
+            if readWithStrayDigit(n.key, seen: given) { continue }  // 231
             if known.contains(where: { a in
                 known.contains { b in abs(abs(a - b) - n.value) < 0.011 || abs(a + b - n.value) < 0.011 }
             }) { continue }
             out.append(n.key)
         }
         return out
+    }
+
+    /// 231 (round 9, 20:42: 拼多多's 「抢券后¥2969」, white on a red tag, was read 「抢券后¥29695」; the right ¥2969 was told
+    /// 「未能核实」): a number of three digits or more that a number read holds whole, with one stray digit before or after
+    /// it, was read, not made up.
+    static func readWithStrayDigit(_ key: String, seen: Set<String>) -> Bool {
+        guard key.count >= 3, key.allSatisfy(\.isNumber) else { return false }
+        return seen.contains { $0.count == key.count + 1 && $0.allSatisfy(\.isNumber) && ($0.hasPrefix(key) || $0.hasSuffix(key)) }
     }
 
     static func ungroundedReason(_ loose: [String]) -> String {

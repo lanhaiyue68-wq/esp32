@@ -152,6 +152,28 @@ import UIKit
                        "a banner over the title is waited out before the words and the send only")
     }
 
+    // 231 (round 9, 20:33: 首爾's numbers noted as 東京's from 首爾's own page; no screen had shown 東京)
+    func testANoteAboutWhatNoScreenShowedIsRefusedOnce() {
+        let goal = "查首尔、东京明天的最高和最低气温，哪边温差大，再去小红书搜那座城市加「穿搭」，第一篇笔记标题是什么"
+        let seoulPage = AgentLoop.hanPairs("首爾特別市 10° 最高10° 最低5° 下雨 10日預報 週日 13° 10°")
+        XCTAssertEqual(AgentLoop.noteSubject("東京明天（12月6日星期日）：最高13°，最低10°"), "东京明天")
+        XCTAssertTrue(AgentLoop.subjectUnseen("东京明天", goal: goal, seen: seoulPage), "東京 never on a screen")
+        XCTAssertFalse(AgentLoop.subjectUnseen("首尔明天", goal: goal, seen: seoulPage), "首爾's own page")
+        XCTAssertFalse(AgentLoop.subjectUnseen("第一篇笔记标题", goal: goal, seen: AgentLoop.hanPairs("首尔穿搭 笔记 冬季小韩怎么穿")),
+                       "a word of the page itself")
+        XCTAssertFalse(AgentLoop.subjectUnseen("明天", goal: goal, seen: []), "a word of time alone names nothing")
+        XCTAssertNil(AgentLoop.noteSubject("13° / 10°"), "no subject")
+    }
+
+    // 231 (round 9, 20:42: 「抢券后¥2969」 on a red tag read 「29695」; the right price was told 未能核实)
+    func testAPriceReadWithAStrayDigitIsRead() {
+        let answer = "拼多多抢券后¥2969，京东¥3199"
+        XCTAssertEqual(AgentLoop.ungroundedNumbers(answer, seen: ["29695", "3199"], goal: ""), [])
+        XCTAssertEqual(AgentLoop.ungroundedNumbers(answer, seen: ["3199"], goal: ""), ["2969"], "not read at all")
+        XCTAssertFalse(AgentLoop.readWithStrayDigit("13", seen: ["135"]), "two digits are too few to tell")
+        XCTAssertFalse(AgentLoop.readWithStrayDigit("2969", seen: ["296955"]), "one stray digit only")
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)
