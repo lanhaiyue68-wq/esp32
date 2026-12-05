@@ -958,10 +958,19 @@ extension Pointer: Gestures {}
     /// counted, so an honest answer can finish.
     /// `startedIn`: the app the run began in (the watch's check in 微信会话 never opens 微信; its executor need not name it).
     static func unvisitedReason(task: String, steps: [JObject], answer: String = "", startedIn: String? = nil) -> String? {
-        let missing = unvisitedApps(task: task, steps: steps).filter { !Self.ownsNotDone(answer, about: [$0]) && $0 != startedIn }
+        let missing = unvisitedApps(task: task, steps: steps).filter { !Self.ownsNotDone(answer, about: [$0]) && !Self.sameGoalApp($0, startedIn) }
         guard !missing.isEmpty else { return nil }
         return "This run never went into " + missing.joined(separator: "、") + ": whatever the answer says about them is not "
             + "from this run. Open each of them now and read it there, or answer that those parts were not done."
+    }
+
+    /// 231 (round 9, 21:43: a run began in 测试群, where the stopped run before it had opened 「WeChat」; it sent the words
+    /// and was refused 「never went into 微信」 three times, and failed): the app a run began in, by any of its names.
+    static func sameGoalApp(_ name: String, _ other: String?) -> Bool {
+        guard let other else { return false }
+        let o = AppNames.hans(other).lowercased()
+        if o == AppNames.hans(name).lowercased() { return true }
+        return goalApps.first { $0.name == name }?.also.contains(o) ?? false
     }
 
     /// Whether a part of the answer (split at ；; 。 and line ends) names one of `words` and says it was not done or sent.

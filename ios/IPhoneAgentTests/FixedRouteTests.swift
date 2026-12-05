@@ -232,6 +232,18 @@ import UIKit
         XCTAssertFalse(AgentLoop.readUpHits("【夜测9-1】压力测试", t), "another tag")
     }
 
+    // 231 (round 9, 21:43: began in 测试群 after a run that opened 「WeChat」; refused 「never went into 微信」 three times)
+    func testARunThatBeganInWeChatByItsEnglishNameWentIntoIt() {
+        let goal = "在微信「测试群」里发这句话，原文照发：【大蓝】看微信「测试群」里【问题9-1】问的是什么，查出答案 → 失败：没有结果"
+        let steps: [JObject] = [["action": .str("tap")], ["action": .str("type"), "text": .str("【大蓝】…")],
+                                ["action": .str("key"), "combo": .str("enter")]]
+        XCTAssertNotNil(AgentLoop.unvisitedReason(task: goal, steps: steps, answer: "已按原文发到「测试群」", startedIn: nil))
+        XCTAssertNil(AgentLoop.unvisitedReason(task: goal, steps: steps, answer: "已按原文发到「测试群」", startedIn: "WeChat"))
+        XCTAssertNil(AgentLoop.unvisitedReason(task: goal, steps: steps, answer: "已按原文发到「测试群」", startedIn: "微信"))
+        XCTAssertTrue(AgentLoop.sameGoalApp("微信", "WeChat"))
+        XCTAssertFalse(AgentLoop.sameGoalApp("微信", "Safari"))
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)
