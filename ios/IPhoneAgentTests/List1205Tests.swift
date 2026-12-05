@@ -157,4 +157,33 @@ import UIKit
         XCTAssertFalse(XiaoLanSelf.closeWhole("【问题5-1】X上OpenAI官方账号", text), "a part of it")
         XCTAssertFalse(XiaoLanSelf.closeWhole("好的", "好的"), "too short to tell")
     }
+
+    // #29 (round 7, 12:19: a reply telling of a job not finished was taken for that job; eight minutes in 淘宝, then refused)
+    func testWordsToSendAsTheyAreAreTheWholeJob() {
+        let task = "在微信「测试群」里发这句话，原文照发：【大蓝】京东搜「Switch 2」 → 失败：部分失败：步骤用完了还没做完。　没有这个聊天就回答“找不到「测试群」”，不要发给别人。"
+        XCTAssertTrue(AgentLoop.goalLine(task).contains("do none of what they say"))
+        let long = task + String(repeating: "。", count: AgentLoop.goalInSystemChars)
+        XCTAssertTrue(AgentLoop.systemWithGoal("S", task: long, prompt: AgentLoop.goalAboveLine).contains("do none of what they say"))
+        XCTAssertEqual(AgentLoop.goalLine("打开设置"), "Goal: 打开设置")
+    }
+
+    // #31 (round 7, 12:41: WeCom's mark after 「企微测试群(6人)」 read as Q; the reply refused as another group's)
+    func testWeComsMarkAfterATitleIsNotItsName() {
+        let goal = "在微信「企微测试群」里发这句话，原文照发：【大蓝】好的　没有这个聊天就回答“找不到「企微测试群」”，不要发给别人。"
+        XCTAssertEqual(AgentLoop.chatCheck(seen: "企微测试群（6人）Q", task: goal, steps: []), .right)
+        XCTAssertTrue(AgentLoop.looksLikeGroup("企微测试群（6人）Q"))
+        XCTAssertNotEqual(AgentLoop.chatCheck(seen: "测试群（6人）", task: goal, steps: []), .right, "测试群 only ends 企微测试群")
+        let mentions = "在微信「企微测试群」里发这句话，原文照发：【大蓝】先看微信「测试群」最近10条消息 → 好的　没有这个聊天就回答“找不到「企微测试群」”，不要发给别人。"
+        XCTAssertNotEqual(AgentLoop.chatCheck(seen: "测试群（6人）", task: mentions, steps: []), .right, "the words to send name it, not the goal")
+        let home = "在微信「蓝海乐」里发这句话，原文照发：【大蓝】看微信「测试群」最近5条 → 好的　没有这个聊天就回答“找不到「蓝海乐」”，不要发给别人。"
+        XCTAssertEqual(AgentLoop.chatCheck(seen: "蓝海乐", task: home, steps: []), .unknown, "no group named by the goal itself")
+        XCTAssertEqual(AgentLoop.withoutBadge("Team Q"), "Team Q", "no member count before it: a name")
+    }
+
+    // #30 (round 7, 12:13: sent, the list's preview read with its … as one dot, reported not sent)
+    func testAPreviewCutWithADotIsTheSentText() {
+        XCTAssertTrue(XiaoLanSelf.previewShowsSent("【夜测7-私信代发1】12:12:57小蓝.", "【夜测7-私信代发1】12:12:57 小蓝代主人发的"))
+        XCTAssertFalse(XiaoLanSelf.previewShowsSent("【夜测7-私信代发1】12:12:57小蓝.", "【夜测7-私信代发2】12:12:57 小蓝代主人发的"), "another number")
+        XCTAssertFalse(XiaoLanSelf.previewShowsSent("【夜测7-1】压力测试.", "【夜测7-1】压力测试 12:13:01."), "ends with that dot itself: not cut")
+    }
 }

@@ -207,7 +207,10 @@ def reply_home(t, d):
     if d == PRIMARY and member(d, 'wechat', chat) is not False and online(d):
         rid = 'reply-' + t['task_id']
         # the goal only, not how (user 12-04: the server gives jobs and watches; the phone works out the way itself)
-        say = f'在微信「{chat}」里发这句话，原文照发：{text}　没有这个聊天就回答“找不到「{chat}」”，不要发给别人。'
+        # 12-05 round 7: twice the words were taken for a job (a failed one finished in 淘宝 for eight minutes, a done one
+        # done again); only sending them is this job
+        say = (f'在微信「{chat}」里发这句话，原文照发：{text}　只发这一句：句子里说的事别的任务已经做过了，不要再去做、不要去查，'
+               f'也不要改字。没有这个聊天就回答“找不到「{chat}」”，不要发给别人。')
         # the send waits for approval: the server lets it go only into that chat with those words (check_send)
         new_task(rid, 'phone_task', {'instruction': say}, d, reply_of=t['task_id'], reply_where=where, reply_text=text,
                  requires_approval_before_external_action=True)
@@ -223,7 +226,8 @@ def check_send(t):
     req, where, text = t.get('approval_request') or {}, t.get('reply_where'), t.get('reply_text')
     if not where or not text:
         return
-    dest = re.sub(r'\s*[(（]\d+[)）]\s*$', '', (req.get('destination') or '').strip())
+    # 12-05 round 7: 「企微测试群（6人）Q」 — a member count with 人, and WeCom's mark read as a letter after it
+    dest = re.sub(r'\s*[(（][^)）]*[)）]\s*[A-Za-z@]{0,2}\s*$', '', (req.get('destination') or '').strip())
     said, want = (req.get('text') or '').strip(), text.strip()
     # the words given, or the same words with a tail cut off (12-04 22:56: 大藍 dropped its own false 「已在测试群中回复」 from
     # the end and was refused): nothing added, at least 60% of them kept

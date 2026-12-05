@@ -1757,7 +1757,10 @@ import UIKit
         // 187 (B32, Echo 186, 11-26: 「…0018」 before 「…0018 连发2」 was taken as the text shown already, and a send that went
         // out was reported failed): the beginning counts only for a preview cut short with "…".
         let trimmed = preview.trimmingCharacters(in: .whitespaces)
-        let cut = trimmed.hasSuffix("…") || trimmed.hasSuffix("...")
+        // 12-05 round 7 (12:13, 测试群, twice: 「【夜测7-私信代发1】12:12:57 小蓝代主人发的」 went out and its preview read
+        // 「【夜测7-私信代发1】12:12:57小蓝.」, the … read as one dot): a dot or a middle dot the text does not end with is the cut too.
+        let dotCut = [".", "·"].contains { trimmed.hasSuffix($0) && !text.trimmingCharacters(in: .whitespaces).hasSuffix($0) }
+        let cut = trimmed.hasSuffix("…") || trimmed.hasSuffix("...") || dotCut
         let pt = plain(text)  // 187 (B40): letters and digits on both sides
         return heads.contains { h in
             let ph = plain(h)
@@ -1766,7 +1769,11 @@ import UIKit
             // 「…咖啡钓订单…」, 「…咖啡订单…」 by turns — no beginning of mine by a character, so 「not the last line read」 and
             // the chat opened again every 13 s for minutes): a cut preview of eight characters or more, its pairs of
             // characters nine in ten those of my text's beginning, is that text
-            return cut && ph.count >= 8 && XiaoLanMediaFind.likeness(ph, String(pt.prefix(ph.count + 2))) >= 0.85
+            // 12-05 round 7: its digits also those of my text's beginning (「…代发1】12:12:57…」 is not 「…代发2】12:12:57…」,
+            // thirteen pairs in fifteen alike as they are)
+            let head = String(pt.prefix(ph.count + 2))
+            return cut && ph.count >= 8 && head.filter(\.isNumber).hasPrefix(ph.filter(\.isNumber))
+                && XiaoLanMediaFind.likeness(ph, head) >= 0.85
         }
     }
 
