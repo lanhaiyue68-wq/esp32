@@ -219,6 +219,23 @@ import UIKit
         XCTAssertTrue(pieces.contains { $0.0 != 0 } && pieces.contains { $0.1 != 0 })
     }
 
+    // 231 hotfix (round 10: stuck in the App Library, the swipe back to the pages rising 45° at its start)
+    func testThePhonesSidewaysSwipeSetsOffSideways() {
+        let mid: (ClosedRange<Double>) -> Double = { ($0.lowerBound + $0.upperBound) / 2 }
+        let span = (w: 700, h: 1500)
+        guard let e = PadCurve.thumbEnd(from: (0.03, 0.5), to: (0.85, 0.5), span: span, turnWhenNoRoom: true, random: mid) else {
+            return XCTFail("a sideways swipe bends")
+        }
+        XCTAssertEqual(e.x, 0.85, accuracy: 1e-9)
+        XCTAssertGreaterThan(e.y, 0.5, "it bends down, toward the hand")
+        let pieces = PadCurve.thumbPieces(from: (21, 750), toward: (595, 750), end: (595, Int(e.y * 1500)), step: 200)
+        XCTAssertGreaterThanOrEqual(pieces.count, 4, "still a curve of pieces")
+        let first = pieces[0]
+        XCTAssertGreaterThan(first.0, 0)
+        XCTAssertLessThan(abs(Double(first.1)) / Double(first.0), 0.1, "it sets off sideways (under 6°), not rising as a scroll")
+        XCTAssertEqual(pieces.reduce(0) { $0 + $1.0 }, 574)
+    }
+
     // 231 (round 9, 21:27: 【问题9-1】 read past five times, 测试群 scrolled to its top for 15 minutes)
     func testReadingUpFindsItsTagReadWithOtherMarks() {
         let t = AgentLoop.readUpTargets("【问题9-1】")

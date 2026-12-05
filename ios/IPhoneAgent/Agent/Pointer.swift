@@ -2317,7 +2317,12 @@ import Foundation
             // 231 (user 12-05, 大藍 scrolling 测试群: 「你這個滑動為什么是一條直線滑動？為什么不是貝塞爾曲線？」「改，放進 231」):
             // the phone's swipes go as the iPad's do — a thumb's curve, up and down and sideways (sideways walks it at the
             // walk's pace, as 134's Weather strip needs) — not one straight stroke
-            if points.count == 2, hold || quick, strokeCommand != false, let from = pos {
+            // 231 hotfix (user 12-05, round 10: 大藍 「一直在左滑不出去」 at the App Library, 37 times in an hour, 0 on 230;
+            // 「APP資料庫那裡，你都是用最左邊…往右滑」): the phone's let-go swipe (the App Library's way back to the pages,
+            // the Home Screen's page turns) went as a move's bow (PadCurve.stroke), whose first piece rose 45° (29 right,
+            // 27 up), and the App Library, a page that scrolls up and down, took it as a scroll. On the phone it goes as
+            // the thumb's curve too: off the way it is asked, bending only toward its end
+            if points.count == 2, hold || quick || !CommandChannel.onPad(), strokeCommand != false, let from = pos {
                 var to = (dx(Double(points[1].x)), dy(Double(points[1].y)))
                 let asked = to
                 var deltas = Self.strokeDeltas(from: from, to: to, step: Self.swipeStrokeStep)
@@ -2329,7 +2334,9 @@ import Foundation
                                              to: (Double(points[1].x), Double(points[1].y)), span: (s.w, s.h),
                                              turnWhenNoRoom: !CommandChannel.onPad()) {
                     let bent = (dx(e.x), dy(e.y))
-                    deltas = PadCurve.thumbPieces(from: from, toward: to, end: bent, step: Self.swipeStrokeStep / 2)
+                    // 231 hotfix: the phone's at 230's pace (one piece a 200 units), the iPad's as it was
+                    deltas = PadCurve.thumbPieces(from: from, toward: to, end: bent,
+                                                  step: CommandChannel.onPad() ? Self.swipeStrokeStep / 2 : Self.swipeStrokeStep)
                     log(String(format: "swipe (%.3f, %.3f) → (%.3f, %.3f): a thumb's, ending at (%.3f, %.3f)",
                                Double(points[0].x), Double(points[0].y), Double(points[1].x), Double(points[1].y), e.x, e.y))
                     (to, thumbEnd) = (bent, CGPoint(x: e.x, y: e.y))
@@ -2362,7 +2369,7 @@ import Foundation
                 try await quickMove(to: dx(Double(points[1].x)), dy(Double(points[1].y)))
             } else if points.count == 2 && hold {
                 try await pacedMove(to: dx(Double(points[1].x)), dy(Double(points[1].y)))
-            } else if points.count == 2, CommandChannel.onPad() || strokeCommand != false, let from = pos, let s = span,  // 231: the phone's too
+            } else if points.count == 2, CommandChannel.onPad(), let from = pos, let s = span,  // 231 hotfix: the phone's go above
                       let curved = PadCurve.stroke(from: (x: from.0, y: from.1),
                                                    by: (x: dx(Double(points[1].x)) - from.0, y: dy(Double(points[1].y)) - from.1),
                                                    span: (w: s.w, h: s.h)) {
