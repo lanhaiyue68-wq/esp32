@@ -133,6 +133,7 @@ final class KeyboardViewController: UIInputViewController {
                 self.exchange(KeyboardLink.line(.done(id: job.id, ok: true))) { _ in self.busy = false }
                 return
             }
+            if job.clear == true { self.clearField() }  // 232
             self.textDocumentProxy.insertText(job.text)
             self.status.text = "\(Self.name) 已填入：\(job.text.prefix(20))"
             guard job.enter else {
@@ -219,5 +220,13 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func space() { textDocumentProxy.insertText(" ") }
     @objc private func backspace() { textDocumentProxy.deleteBackward() }
+
+    /// 232: a search box's old words taken out before the new ones go in (KeyboardLink.clearing).
+    private func clearField() {
+        guard let c = KeyboardLink.clearing(before: textDocumentProxy.documentContextBeforeInput,
+                                            after: textDocumentProxy.documentContextAfterInput) else { return }
+        if c.right > 0 { textDocumentProxy.adjustTextPosition(byCharacterOffset: c.right) }
+        for _ in 0..<c.delete { textDocumentProxy.deleteBackward() }
+    }
     @objc private func returnKey() { textDocumentProxy.insertText("\n") }
 }

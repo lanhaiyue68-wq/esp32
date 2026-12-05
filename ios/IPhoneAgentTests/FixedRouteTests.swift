@@ -219,6 +219,21 @@ import UIKit
         XCTAssertTrue(pieces.contains { $0.0 != 0 } && pieces.contains { $0.1 != 0 })
     }
 
+    // 232 (round 10 23:36: 「测试群」 left in WeChat's search box, 「蓝海乐」 typed into its middle)
+    func testASearchBoxAtTheTopIsEmptiedBeforeTyping() {
+        let top = CGPoint(x: 0.336, y: 0.098)
+        XCTAssertTrue(AgentLoop.clearsTopField(tap: top, typedAfter: nil, sends: false))
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: top, typedAfter: top, sends: false), "a second type after the same tap adds")
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: CGPoint(x: 0.5, y: 0.9), typedAfter: nil, sends: false), "a chat's box")
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: top, typedAfter: nil, sends: true))
+        let c = KeyboardLink.clearing(before: "测试群", after: "藍海樂")
+        XCTAssertEqual(c?.right, 3)
+        XCTAssertEqual(c?.delete, 6)
+        XCTAssertNil(KeyboardLink.clearing(before: "", after: nil), "nothing to clear")
+        XCTAssertNil(KeyboardLink.clearing(before: "第一行\n第二行", after: ""), "a note's lines are left alone")
+        XCTAssertNil(KeyboardLink.clearing(before: String(repeating: "字", count: 61), after: ""))
+    }
+
     // 231 hotfix (user 12-05 23:41: a swipe that went down opened the App Library's list; only its 取消 gets out)
     func testTheAppLibrarysListIsClosedByItsCancel() {
         func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double) -> CandidatePicker.Piece {

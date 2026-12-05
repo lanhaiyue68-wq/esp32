@@ -15,6 +15,22 @@ enum KeyboardLink {
         /// 185 (B10, Echo 184, 11-26: on the iPad a tap on WeChat's chat background never put 小藍 down): the keyboard
         /// puts itself down after the job (dismissKeyboard). Absent in older apps' jobs.
         var dismiss: Bool? = nil
+        /// 232 (user 12-05, round 10 23:36: WeChat's search box held 「测试群」, a tap put the caret in its middle and
+        /// 「蓝海乐」 went in there): the field's old words go before the text, when they are a short single line (a
+        /// search box's; never a note's). Absent in older apps' jobs.
+        var clear: Bool? = nil
+    }
+
+    /// 232: the most a cleared field may hold (a search box's words); more, or more than one line, is left alone.
+    static let clearMax = 60
+
+    /// 232: how to empty a field from where its caret is: the caret moved to its end by `right`, then `delete`
+    /// characters taken back; nil when it is empty, longer than `clearMax` or more than one line.
+    static func clearing(before: String?, after: String?) -> (right: Int, delete: Int)? {
+        let b = before ?? "", a = after ?? ""
+        let all = b + a
+        guard !all.isEmpty, all.count <= clearMax, !all.contains("\n") else { return nil }
+        return (a.utf16.count, all.count)
     }
 
     enum Request: Equatable {

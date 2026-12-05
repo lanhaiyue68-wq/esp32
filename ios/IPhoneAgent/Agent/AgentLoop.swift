@@ -589,6 +589,9 @@ extension Pointer: Gestures {}
     /// D47: the executor's account answered that it cannot be used (overdue, wrong key): Codex drives the rest of the run.
     private var actorClosed = false
     private var lastTap: CGPoint?    // the last tap (0-1), the input box when a type follows
+    /// 232: this type goes into a search box at the top, emptied first (AppModel's keyboardType reads it).
+    private(set) var clearsField = false
+    private var typedAfterTap: CGPoint?  // 232: the tap the last type followed
     /// WeChat watch send: the target chat's row (0-1) when this frame is the chat list showing it once; nil otherwise.
     var rowTarget: ((Data) -> CGPoint?)?
     /// WeChat watch send: a reply pasted and seen in the box is sent with Return at once (no look to find 发送).
@@ -2815,6 +2818,12 @@ extension Pointer: Gestures {}
             try await phone.swipe(0.5, y, 0.5, max(0.02, y - 0.08), hold: false)
         }
         try? await Task.sleep(nanoseconds: 600_000_000)
+    }
+
+    /// 232: a type is the first after a tap on a field at the top (a search box), outside a reply being sent.
+    static func clearsTopField(tap: CGPoint?, typedAfter: CGPoint?, sends: Bool) -> Bool {
+        guard let tap, !sends else { return false }
+        return tap.y <= 0.16 && tap != typedAfter
     }
 
     /// 231: the model means to open the banner itself (its thought says to tap the notice).
@@ -5400,7 +5409,7 @@ extension Pointer: Gestures {}
             try await phone.key("backspace")
         }
         // Lan Agent's keyboard first: exact text in place, no pinyin candidates and no app switch (phase B).
-        if Pasteboard.needed(text), let keyboardType, await keyboardType(text) {
+        if Pasteboard.needed(text) || clearsField, let keyboardType, await keyboardType(text) {  // 232: clearsField
             if returnSends {
                 if ourKeyboardOnScreen?() == true, let keyboardReturn, await keyboardReturn() {} else { try await phone.key("enter") }
                 returnSent = true
@@ -7496,11 +7505,18 @@ extension Pointer: Gestures {}
             // tapped it meaning to clear it, typed the given words into its middle, and the two went out as one message):
             // the given words go in over whatever the box holds — all of it selected first (cmd+a, as Taobao's search box
             // took it at 18:39), so they replace it
-            if Self.replacesBox(text, task: task) {
+            // 232 (user 12-05, round 10 23:36: WeChat's search box held 「测试群」 from a run before, the tap put the caret
+            // in its middle and 「蓝海乐」 went in there: 「测试群 蓝海乐」; on 大藍 12-05 23:53 cmd+a selected it and the
+            // keyboard's words never went in, cmd+a with backspace took nothing): the first type after a tap on a field at
+            // the top goes by Lan Agent's keyboard, which empties the field first
+            clearsField = Self.clearsTopField(tap: lastTap, typedAfter: typedAfterTap, sends: returnSends) && keyboardType != nil
+            typedAfterTap = lastTap
+            defer { clearsField = false }
+            if Self.replacesBox(text, task: task), !clearsField {
                 try? await phone.key("cmd+a")
                 DebugLog.write("type: the box's text selected first; the given words replace whatever it held")
             }
-            if fastText || Pasteboard.prefersExact(text) || (Pasteboard.needed(text) && keyboardType != nil) {
+            if fastText || Pasteboard.prefersExact(text) || ((Pasteboard.needed(text) || clearsField) && keyboardType != nil) {
                 try await typeFast(text)
             } else { try await phone.type(text) }
         case "key":
