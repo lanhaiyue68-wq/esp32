@@ -1,3 +1,12 @@
+## 2026-12-06 Gemini 複查 233（ci-1205 037e64a＋4e33c1a）
+
+1. 大藍拇指弧線用了 iPad 的單位（最小彎 70–110、橫滑下垂 40–70），iPhone 只有約 300×602：左緣上滑終點甩到 x 0.346、橫滑結尾下垂約 0.1 屏高（使用者看到的「下滑」）。修：PadCurve.thumbEnd 加 `phone:`，彎度＝長度 10–18%、最多寬 3–6%；下垂最多高 1.5–3%。iPad 不變。
+2. goHomeNow：Esc 後用舊畫面判斷、判不到就馬上 flick；往左滑一頁用 attempt%2 算。修：Esc 只按一次，afterAction 等新畫面再 continue；用實際送出的 flick 次數算；「顯示較多/显示更多」只在有鍵盤或頂部搜尋框時才算搜尋畫面。
+3. 搜尋框清字：typedAfterTap 跨任務沒歸零、只看 y≤0.16（會清備忘錄／郵件標題）、英文字也強制走鍵盤、還沒打成功就記號、沒管選取文字。修：每次點擊與每次開跑歸零（markTap/clearRunMarks），打成功才 markTyped；該列要有 取消／搜索／search／Q 放大鏡；英文只在 Lan Agent 鍵盤開著時清；KeyboardLink.clearing 加 selected，先刪選取。
+4. liveBanner 把聊天列表第一列的「刚刚」當橫幅。修：时间 midY≤0.12，且同一行要有標題（minX 0.12–0.30）。
+5. 固定路線：學習端 L127 用全等，「主人蓝海乐」學不成 ⟦1⟧；第二輪 Gemini 再抓到重播端 fixedLabel 也是全等。修：兩端都用 sameChatName（先找全名、找不到才認備註；群只認全名）。
+- 未改（Gemini 說不用返工）：清框列高容差 0.035；某些 App 自己的搜尋結果頁可能多按一次 Esc。
+
 ## 2026-12-06 00:46 232 真機清單（pilot_check.py）
 
 - 第一次 12/16：開微信失敗是剛裝完 30 秒內 Pilot 輸入法還沒連上（keyboard bridge not picked up within 3 s），2 分鐘後正常；另 3 項是清單寫錯（已改）。
