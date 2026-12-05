@@ -1,7 +1,7 @@
 """night.py: the overnight stress run (user 12-04 23:15: 「按一夜的跑，明天早晨看效果…現在不要想著修，就一直跑，一直給難度上強度，
 強度越高越好」). Rounds back to back until --until (local time), each harder and bigger than the last:
 
-- 大藍 jobs through the server (goal only), levels 1→4 (one app → two apps → chains across apps → many-part); results go
+- 大藍 jobs through the server (goal only), levels 1→5 (one app → two apps → chains across apps → many-part → conditional/many-app); results go
   back to 测试群 / 企微测试群 / 蓝海乐 (大藍 sends them itself; 小藍 only when 大藍 can't — the gateway's rule);
 - what the testers would say in WeChat, given to 小藍's order line as heard (mockqiwei /qa): 「大蓝，…」 in 测试群, 「让大蓝…」 and
   「在测试群发：…」 in the 蓝海乐 private chat;
@@ -54,6 +54,14 @@ LEVELS = {
         'X上看OpenAI、Anthropic、Google DeepMind三个官方账号各自最新一条推文，各用一句话总结，只看不互动',
         '先看微信「测试群」最近10条消息，数一数小蓝发了几条、蓝海乐发了几条，再查首尔明天天气，一起告诉我',
         '小红书搜「弘大咖啡」前三篇笔记的标题和收藏数，再去抖音搜同样的词看第一个视频点赞数，说说哪边热度高'],
+    5: ['在京东搜「Switch 2」看第一个商品的价格，超过2500元就再去淘宝和拼多多搜同样的词，告诉我三家里最便宜的是哪家、多少钱；不超过就只报京东的，只看不买',
+        '在X上看Anthropic官方账号最近3条推文（置顶的不算），各是哪天发的，各用一句话总结，只看不互动',
+        '查首尔、东京明天的最高和最低气温，哪边温差大，再去小红书搜那座城市加「穿搭」，第一篇笔记的标题是什么',
+        '在App Store分别搜「微信」「企业微信」「QQ」，各自的评分和评分人数，按评分人数从多到少排',
+        '在抖音搜「弘大」，第一个视频的作者是谁，再去小红书搜这个作者名，有没有同名账号，有的话粉丝多少',
+        '这台iPhone的iOS版本、电量、剩余存储空间各是多少，再看微信一共占了多少存储空间',
+        '在X上搜「Anthropic」看最新一条推文讲了什么，再去App Store搜「Claude」看评分和开发者，合在一起告诉我，X只看不互动',
+        '淘宝和京东搜「戴森吹风机」，各自前三个商品里最便宜的是多少钱，哪边更便宜，只看不买'],
 }
 QUESTIONS = ['首尔明天最低气温几度？', '京东上「Switch 2」搜出来第一个商品多少钱？只看不买', 'X上OpenAI官方账号最新一条推文是什么时候发的？',
              '小红书搜「弘大咖啡」，第一篇笔记有多少收藏？', 'App Store里「抖音」的评分是多少？', '大蓝这台iPhone现在电量多少？',
@@ -119,7 +127,7 @@ def who_reported(since):
 
 def one_round(r, until):
     t0 = time.time()
-    level = min(4, 1 + (r - 1) // 2)
+    level = 5 if r >= 8 else min(4, 1 + (r - 1) // 2)
     pool = LEVELS[level] + (LEVELS[level - 1] if level > 1 else [])
     n_dalan, n_named, n_relay = min(3 + r, 10), min(1 + r // 3, 4), min(1 + r // 2, 4)
     n_sends, burst = min(9 + 3 * r, 36), min(3 + r // 2, 6)
