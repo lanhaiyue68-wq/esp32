@@ -159,6 +159,8 @@ extension Pointer: Gestures {}
     private var aheadRefusals = 0
     /// 12-05 round 7 #32: refusals of the given words typed again while the whole of them is in the box, not sent (per run).
     private var retypeRefusals = 0
+    /// 230: a fail with the given words whole in the box, not sent, refused once (per run).
+    private var heldFailRefused = false
     /// D144: refusals of a goal's message typed without the number it stands for (offPatternGoalMessage), per run.
     private var offPatternRefusals = 0
     /// D146: a second note with the same first line refused once (secondNoteHead), per run.
@@ -669,6 +671,7 @@ extension Pointer: Gestures {}
         (cutRefused, bracketRefused, calcNoteRefused, groupTitleRefused, lastGroupTitle) = ([], [], nil, false, nil)
         (setAgainRefused, aheadRefusals, offPatternRefusals, secondNoteRefused) = (false, 0, 0, false)
         retypeRefusals = 0
+        heldFailRefused = false
         (olderSwipeRefused, bottomRefused) = (0, false)
         // D207, the X reading run on 152 (q152y y03, y19): D174's cut notes waiting to be kept were never emptied either;
         // the last task's answer lines went into the next task's notes as "kept as first read", and y03 took the 5
@@ -4207,6 +4210,15 @@ extension Pointer: Gestures {}
                 }
             }
             if name == "done", !coversGoal, partFinished(act, shot: planned.shot) { return false }
+            // 230 (hell round 18:46 over the Duet server: the given words typed whole into 测试群's box — a long text shows
+            // only its last lines there — and the run failed 「输入框只显示了部分草稿，无法确认指定原文完整无误」 instead of
+            // sending them): a fail with the given words in the box, not sent, is refused once: send them
+            if name == "fail", !heldFailRefused, Self.givenWordsHeld(unsent, task: task) {
+                heldFailRefused = true
+                record(planned.shot, ["action": .str("refused"), "reason": .str(Self.heldFailReason)])
+                DebugLog.write("fail: refused once; the given words are in the box, not sent")
+                return false
+            }
             let failAgain = Self.failIsRepeat(refusedAt: failRefusedAt, lastActed: lastActed, free: freeFailRefusals)
             if name == "fail", itemFailsLeft > 0 || failAgain, presetPlan.isEmpty, Self.goalParts(task) >= 3 {
                 let why = act["reason"]?.str ?? ""
@@ -6792,6 +6804,16 @@ extension Pointer: Gestures {}
         let whole = typedKey(given)
         return (typedKey(held) == whole || nearlyVerbatim(held, given)) && whole.contains(typedKeyNow)
     }
+
+    /// 230: the words the goal gives to send are what this run typed and holds in the box, not sent.
+    static func givenWordsHeld(_ held: String?, task: String) -> Bool {
+        guard let given = verbatimText(task), let held, !held.isEmpty else { return false }
+        return typedKey(held) == typedKey(given) || nearlyVerbatim(held, given)
+    }
+
+    static let heldFailReason = "Not failed: the words to send are in the input box already, whole: this run typed them as "
+        + "given. A long text shows only its last lines in the box; the rest is there above them. Send it now: tap 发送 "
+        + "(or the keyboard's send key)."
 
     static let retypeReason = "Not typed: the words to send are in the input box already, whole. A long text shows only its "
         + "last lines in the box, so it looks cut short; it is not. Typing it, or a part of it, again puts it there twice. "

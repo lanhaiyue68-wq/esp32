@@ -217,6 +217,16 @@ import UIKit
         XCTAssertNotNil(WatchReport.navigationTitle(rows: plain))
     }
 
+    // 230 (hell round, 18:46: the given words whole in the box, the run failed as unable to check them)
+    func testGivenWordsInTheBoxAreSentNotGivenUp() {
+        let words = "【大蓝】在X上搜「Anthropic」看最新一条推文讲了什么 → 推文讲的是新模型"
+        let task = "在微信「测试群」里发这句话，原文照发：\(words)　只发这一句。"
+        XCTAssertTrue(AgentLoop.givenWordsHeld(words, task: task))
+        XCTAssertFalse(AgentLoop.givenWordsHeld(nil, task: task), "nothing typed")
+        XCTAssertFalse(AgentLoop.givenWordsHeld("蓝海乐", task: task), "a search typed")
+        XCTAssertFalse(AgentLoop.givenWordsHeld("好的", task: "在微信「测试群」里发：好的"), "no words given as they are")
+    }
+
     // 230 (hell round, 18:39: a reply sent as given reported 「部分失败」, the words it quoted holding 「未能核实」)
     func testWordsSentAsGivenAreNotTheRunsDoubt() {
         let task = "在微信「测试群」里发这句话，原文照发：【大蓝】京东¥3199 → 部分失败：（未能核实：2969 没在屏幕上读到）　只发这一句。"
