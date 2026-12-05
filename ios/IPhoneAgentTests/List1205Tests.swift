@@ -217,6 +217,14 @@ import UIKit
         XCTAssertNotNil(WatchReport.navigationTitle(rows: plain))
     }
 
+    // 230 (hell round, 18:39: a reply sent as given reported 「部分失败」, the words it quoted holding 「未能核实」)
+    func testWordsSentAsGivenAreNotTheRunsDoubt() {
+        let task = "在微信「测试群」里发这句话，原文照发：【大蓝】京东¥3199 → 部分失败：（未能核实：2969 没在屏幕上读到）　只发这一句。"
+        let answer = AgentLoop.sentAsGivenAnswer(task)
+        XCTAssertEqual(answer, "已按原文发到「测试群」")
+        XCTAssertFalse(CloudBridge.said(true, answer).hasPrefix("部分失败"))
+    }
+
     // 230 (hell round, 17:53: 「open WeChat」 after the run's own 「home」 refused as going round)
     func testAnAppOpenedAfterTheRunsOwnHomeIsNoCircle() {
         let open: JObject = ["action": .str("open"), "app": .str("WeChat")]

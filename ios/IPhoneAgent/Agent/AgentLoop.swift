@@ -2800,6 +2800,11 @@ extension Pointer: Gestures {}
     /// D115, s4 on 143: for 测试群's members Doubao opened 137测试群 (left by earlier rounds) and went on there; after
     /// the done check stopped it, Codex in the right 测试群（4人） kept taking the members for the wrong group's, back and
     /// forth 20 times until the steps ran out. Each step in a chat app now says where it is against the goal's group.
+    /// 230: the answer of a run that sent the words it was given, as they are.
+    static func sentAsGivenAnswer(_ task: String) -> String {
+        "已按原文发到" + (goalChatNames(task).first.map { "「\($0)」" } ?? "指定的聊天")
+    }
+
     /// 230 (12-05 hell round over the Duet server, 17:52 and 18:15: WeChat's own banner — 「企微测试群」, then
     /// 「虾笔刀陪跑学员元群」 — came down over the title of the chat open; the model took it for that title, judged itself in
     /// the wrong chat and left it — to the Home Screen once, onto the voice key at the bottom left the other time — and
@@ -4154,6 +4159,12 @@ extension Pointer: Gestures {}
                 }
                 act["answer"] = .str(Self.ungroundedAnswer(answer, loose))
                 DebugLog.write("done: \(loose) still on no screen read; told as not checked")
+            }
+            // 230 (hell round 18:39: a reply sent as given went to the server as 「部分失败：已在微信「测试群」发送指定原文：…」 —
+            // the words sent told of another run, 「未能核实」 among them, and CloudBridge.said took them for this run's
+            // doubt): the given words sent, the answer says so without them
+            if name == "done", endsTask, let given = Self.verbatimText(task), Self.wasSent(given, sentTexts, task: task) {
+                act["answer"] = .str(Self.sentAsGivenAnswer(task))
             }
             if name == "done", endsTask, verifiesDone, presetPlan.isEmpty, endAfterSend == nil {
                 if checksLeft > 0 {
