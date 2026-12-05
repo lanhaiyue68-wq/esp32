@@ -440,4 +440,4 @@ logs39 confirmed: maxCheckError=5%; applyProbe saved before verification; missin
 ## 2026-12-05 17:15 小藍點出微信後很久不切回（228）
 - 現象：17:01 使用者點出微信，Echo 頁在前，守候「有人手動操作」暫停到 17:12:36 才接著守、用網址叫回兩個視窗。
 - 原因：我的網關與模擬指令線在 16:25 隨工作階段結束而停；小藍一直重連，Echo 頁的「連接中／連不上」每幾秒變一次，畫面永遠不算靜止 30 秒。17:16 已重開網關、18970/18971、relay，兩條線都連上。
-- 待修（230，不放進 229）：Echo 自己頁面的變化（連線狀態、守候狀態字）不算手，同 219 處理自己晃游標的做法。
+- 已改（230 待編，commit 99d16c8）：新增 `EchoPage.changedAt`，指令線狀態／待執行數、守候狀態字、已讀數一變就記時間；`paneHandStillLong` 改用 `XiaoLanPanes.ownChange`：Echo 自己動作後 2 秒內，或 Echo 頁在畫面上（非 background）且頁面內容變後 2 秒內的畫面變化，都算 Echo 自己的（換基準圖、不重算 30 秒）。Echo 頁上會常變的只有兩行指令線狀態（StatusChips 只是 ok／不 ok）。單元測試 `List1205Tests.testEchosOwnPageRedrawnIsNoHand`。裝上 230 後要驗：守候中斷掉一條指令線、點出微信露出 Echo 頁，約 30 秒後自己叫回兩個視窗。

@@ -125,13 +125,16 @@ def who_reported(since):
     return by
 
 
+HELL = False  # --hell (user 12-05 「地獄級」): level 5 jobs only, every count at its most
+
+
 def one_round(r, until):
     t0 = time.time()
-    level = 5 if r >= 8 else min(4, 1 + (r - 1) // 2)
-    pool = LEVELS[level] + (LEVELS[level - 1] if level > 1 else [])
-    n_dalan, n_named, n_relay = min(3 + r, 10), min(1 + r // 3, 4), min(1 + r // 2, 4)
-    n_sends, burst = min(9 + 3 * r, 36), min(3 + r // 2, 6)
-    say(f'round {r}: level {level}, 大藍 {n_dalan} + 群点名 {n_named} + 接力 {n_relay}, 小藍 {n_sends} sends (burst {burst})')
+    level = 5 if HELL or r >= 8 else min(4, 1 + (r - 1) // 2)
+    pool = LEVELS[5] if HELL else LEVELS[level] + (LEVELS[level - 1] if level > 1 else [])
+    n_dalan, n_named, n_relay = (10, 4, 4) if HELL else (min(3 + r, 10), min(1 + r // 3, 4), min(1 + r // 2, 4))
+    n_sends, burst = (36, 6) if HELL else (min(9 + 3 * r, 36), min(3 + r // 2, 6))
+    say(f'round {r}{" (地狱级)" if HELL else ""}: level {level}, 大藍 {n_dalan} + 群点名 {n_named} + 接力 {n_relay}, 小藍 {n_sends} sends (burst {burst})')
     mine = {}  # task id → what it was
 
     while dalan_hot() and time.time() < until:
@@ -223,7 +226,10 @@ def main():
     p.add_argument('--until', default='09:00', help='local time to stop starting rounds')
     p.add_argument('--round-max', type=int, default=100)
     p.add_argument('--first', type=int, default=1, help='number of the first round (its level follows it)')
+    p.add_argument('--hell', action='store_true', help='地狱级: level 5 jobs only, every count at its most')
     a = p.parse_args()
+    global HELL
+    HELL = a.hell
     h, m = map(int, a.until.split(':'))
     end = datetime.now().replace(hour=h, minute=m, second=0, microsecond=0)
     if end <= datetime.now():
