@@ -2790,6 +2790,23 @@ extension Pointer: Gestures {}
         return last["changed"] == .bool(false) || said
     }
 
+    /// 231: where a notification banner shows at the top (the height of its title, by the 「现在」 on its right; its body
+    /// under it), nil when none: an app's own top lines have no 现在 there.
+    static func liveBanner(_ rows: [[CandidatePicker.Piece]]) -> Double? {
+        let top = rows.map { $0.filter { $0.box.midY <= 0.2 } }.filter { !$0.isEmpty }
+        guard let now = top.joined().first(where: { p in
+            ["现在", "now", "刚刚"].contains(AppNames.hans(p.text).filter { !$0.isWhitespace }.lowercased()) && p.box.minX >= 0.7
+        }), WatchReport.banner(rows: top) != nil else { return nil }
+        return Double(now.box.midY)
+    }
+
+    /// 231: the model means to open the banner itself (its thought says to tap the notice).
+    static func meansBanner(_ act: JObject) -> Bool {
+        let t = AppNames.hans((act["thought"]?.str ?? "") + " " + (act["thought_zh"]?.str ?? "")).lowercased()
+        return t.range(of: #"点(击|开)?(这条|该|顶部的?|上方的?)?(微信)?(通知|横幅)|(tap|open|click) (on )?(the|this) (wechat )?(banner|notification)"#,
+                       options: .regularExpression) != nil
+    }
+
     static func flicks(app: String?, _ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) -> Bool {
         guard let app else { return false }
         let name = AppNames.hans(app).lowercased().filter { !$0.isWhitespace }
@@ -7345,6 +7362,23 @@ extension Pointer: Gestures {}
             if let icon = Self.iconOverLabel(at: spot, rows: readRows) {
                 DebugLog.write(String(format: "tap: an app's name on the Home Screen; its icon above it (%.3f, %.3f)", icon.x, icon.y))
                 spot = icon
+            }
+            // 231 (user 12-05, hell round 10: 京东's search box, under WeChat's banners from 小藍's test messages, was tapped
+            // twice into 测试群; 「彈出微信消息，你可以讓他把那個微信消息直接上滑，給它關閉掉，這樣的話，你就不會擋住你那個
+            // 購物軟件的那上面的搜索框了」): a tap on the top band with a notification banner over it swipes the banner up
+            // and away first (twice at most), then taps
+            if spot.y <= 0.16, !Self.meansBanner(a) {
+                for _ in 0..<2 {
+                    guard let frame = await freshFrame() else { break }
+                    guard let y = Self.liveBanner(await CandidatePicker.rowsOffMain(in: frame, top: 0.02, bottom: 0.2)) else { break }
+                    DebugLog.write(String(format: "tap: a notification banner over the top (y %.3f); swiped up and away first", y))
+                    if let pointer = phone as? Pointer {
+                        try await pointer.flick(0.5, y, 0.5, max(0.02, y - 0.08))
+                    } else {
+                        try await phone.swipe(0.5, y, 0.5, max(0.02, y - 0.08), hold: false)
+                    }
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                }
             }
             lastTap = spot
             if let half = Self.textHalf(at: spot, in: readRows) { phone.aimLoosely(half.x, half.y) }

@@ -244,6 +244,22 @@ import UIKit
         XCTAssertFalse(AgentLoop.sameGoalApp("微信", "Safari"))
     }
 
+    // 231 (user 12-05, round 10: WeChat's banner over 京东's search box; 「讓他把那個微信消息直接上滑，給它關閉掉」)
+    func testABannerOverTheTopIsSeenByItsNow() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.008, width: w, height: 0.016))
+        }
+        let banner = [[piece("企微测试群", 0.19, 0.076, 0.2), piece("現在", 0.86, 0.076, 0.07)],
+                      [piece("范兆磊：【夜测10-15】压力测试 23:14:24", 0.19, 0.099, 0.7)],
+                      [piece("12.12低价热卖", 0.03, 0.138, 0.24), piece("京东物流", 0.33, 0.138, 0.15)]]
+        XCTAssertEqual(AgentLoop.liveBanner(banner) ?? 0, 0.076, accuracy: 0.001)
+        let jdTop = [[piece("戴森吹风机", 0.2, 0.09, 0.3), piece("搜索", 0.85, 0.09, 0.08)],
+                     [piece("综合", 0.2, 0.125, 0.08), piece("销量", 0.35, 0.125, 0.08)]]
+        XCTAssertNil(AgentLoop.liveBanner(jdTop), "京东's own search bar: no 现在")
+        XCTAssertFalse(AgentLoop.meansBanner(["thought": .str("京东已打开，顶部有微信通知横幅。我先点击顶部搜索框激活它")]))
+        XCTAssertTrue(AgentLoop.meansBanner(["thought": .str("点击顶部的微信通知横幅打开测试群")]))
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)
