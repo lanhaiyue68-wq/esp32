@@ -180,6 +180,20 @@ import UIKit
         XCTAssertEqual(AgentLoop.withoutBadge("Team Q"), "Team Q", "no member count before it: a name")
     }
 
+    // #32 (round 7, 13:13: the reply typed whole looked cut in the box; its second half typed after it, sent twice)
+    // #33 (round 7, 13:05: the chat's name typed in search again was refused as a message sent already)
+    func testGivenWordsAreNotTypedTwice() {
+        let words = "【大蓝】京东和淘宝分别搜「Switch 2」 → 淘宝便宜，全程只浏览未购买。"
+        let task = "在微信「蓝海乐」里发这句话，原文照发：\(words)　没有这个聊天就回答“找不到「蓝海乐」”，不要发给别人。"
+        XCTAssertTrue(AgentLoop.retypesGivenWords(AgentLoop.typedKey("淘宝便宜，全程只浏览未购买。"), held: words, task: task))
+        XCTAssertTrue(AgentLoop.retypesGivenWords(AgentLoop.typedKey(words), held: words, task: task))
+        XCTAssertFalse(AgentLoop.retypesGivenWords(AgentLoop.typedKey(words), held: nil, task: task), "nothing in the box yet")
+        XCTAssertFalse(AgentLoop.retypesGivenWords(AgentLoop.typedKey("蓝海乐"), held: "蓝海乐", task: task), "a search")
+        XCTAssertFalse(AgentLoop.retypesGivenWords(AgentLoop.typedKey("好的好的"), held: "好的好的", task: "在微信「测试群」里发：好的好的"),
+                       "no words given as they are")
+        XCTAssertEqual(AgentLoop.goalChatNames(task), ["蓝海乐"], "the chat looked for by its name")
+    }
+
     // #30 (round 7, 12:13: sent, the list's preview read with its … as one dot, reported not sent)
     func testAPreviewCutWithADotIsTheSentText() {
         XCTAssertTrue(XiaoLanSelf.previewShowsSent("【夜测7-私信代发1】12:12:57小蓝.", "【夜测7-私信代发1】12:12:57 小蓝代主人发的"))

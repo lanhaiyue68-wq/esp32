@@ -157,6 +157,8 @@ extension Pointer: Gestures {}
     private var setAgainRefused = false
     /// D141: refusals of text typed ahead of its items' results (typedAheadOfResults), per run.
     private var aheadRefusals = 0
+    /// 12-05 round 7 #32: refusals of the given words typed again while the whole of them is in the box, not sent (per run).
+    private var retypeRefusals = 0
     /// D144: refusals of a goal's message typed without the number it stands for (offPatternGoalMessage), per run.
     private var offPatternRefusals = 0
     /// D146: a second note with the same first line refused once (secondNoteHead), per run.
@@ -666,6 +668,7 @@ extension Pointer: Gestures {}
         // once (cut text, a bracket sum, a calculator note) was never refused again in any later task.
         (cutRefused, bracketRefused, calcNoteRefused, groupTitleRefused, lastGroupTitle) = ([], [], nil, false, nil)
         (setAgainRefused, aheadRefusals, offPatternRefusals, secondNoteRefused) = (false, 0, 0, false)
+        retypeRefusals = 0
         (olderSwipeRefused, bottomRefused) = (0, false)
         // D207, the X reading run on 152 (q152y y03, y19): D174's cut notes waiting to be kept were never emptied either;
         // the last task's answer lines went into the next task's notes as "kept as first read", and y03 took the 5
@@ -4291,7 +4294,20 @@ extension Pointer: Gestures {}
                 // "126回归比价完成" for 测试群 held it: refused 25 times as sent already, and the run failed. "More around
                 // it" holds for messages sent into a chat only; anything else typed with Return must be the same text.
                 let typedNow = Self.typedKey(act["text"]?.str ?? "")
-                let sentMatch = Self.sameMessage(typedNow, in: messageSent)
+                // 12-05 round 7 #32 (13:13 over the Duet server: a 200-character reply typed whole showed only its last
+                // lines in WeChat's box; taken for cut short, its second half was typed after it and the reply went out
+                // twice): the given words, or a part of them, typed again while they are in the box are refused, twice.
+                if name == "type", retypeRefusals < 2, Self.retypesGivenWords(typedNow, held: unsent, task: task) {
+                    retypeRefusals += 1
+                    record(planned.shot, ["action": .str("refused"), "reason": .str(Self.retypeReason)])
+                    DebugLog.write("type: refused; the given words are in the box already, not sent")
+                    return false
+                }
+                // 12-05 round 7 #33 (13:05 over the Duet server: 「蓝海乐」 typed in WeChat's search went with Return on an
+                // approval and counted a message; typed there again it was refused 3 times as sent already): a chat the
+                // goal names is looked for by its name, never a message, whichever way it went.
+                let goalChatTyped = Self.goalChatNames(task).map(Self.typedKey).contains(typedNow)
+                let sentMatch = goalChatTyped ? nil : Self.sameMessage(typedNow, in: messageSent)
                     ?? (Self.inChatApp(steps, task: task) ? Self.sameGoalMessage(typedNow, sent: messageSent, task: task) : nil)
                     // 133 over the cloud 11-14 (y3): “iPhone 17” searched in 微信's 搜一搜 counted as sent; typed again
                     // over the box's old words it was refused 16 times. What the goal says to search is a search.
@@ -6733,6 +6749,17 @@ extension Pointer: Gestures {}
         }) else { return nil }
         return AppPlaces.icon(above: CGPoint(x: label.box.midX, y: label.box.midY))
     }
+
+    /// #32: the given words (or a part of them) typed again while the whole of them is in the box, not sent.
+    static func retypesGivenWords(_ typedKeyNow: String, held: String?, task: String) -> Bool {
+        guard let given = verbatimText(task), let held, typedKeyNow.count >= 4 else { return false }
+        let whole = typedKey(given)
+        return (typedKey(held) == whole || nearlyVerbatim(held, given)) && whole.contains(typedKeyNow)
+    }
+
+    static let retypeReason = "Not typed: the words to send are in the input box already, whole. A long text shows only its "
+        + "last lines in the box, so it looks cut short; it is not. Typing it, or a part of it, again puts it there twice. "
+        + "Send it now: tap 发送 (or the keyboard's send key)."
 
     /// The goal without the words it gives to send as they are (what those words name is not where to go).
     static func withoutWordsToSend(_ task: String) -> String {
