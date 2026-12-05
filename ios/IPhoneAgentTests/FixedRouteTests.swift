@@ -525,15 +525,15 @@ import UIKit
         }
         let chatWithKeyboard = [[piece("测试群", 0.4, 0.075)],
                                 [piece("显示更多", 0.2, 0.42)],
-                                [piece("空白", 0.4, 0.92), piece("發送", 0.85, 0.92)]]
+                                [piece("空格", 0.4, 0.92), piece("換行", 0.85, 0.92)]]
         XCTAssertTrue(AppPlaces.inSearch(chatWithKeyboard), "inSearch still recognises it for Esc")
         XCTAssertFalse(AppPlaces.inSpotlight(chatWithKeyboard), "never destructive Cmd+A + Delete inside a chat")
         let spotlight = [[piece("最佳搜尋結果", 0.05, 0.14)],
                          [piece("WeChat", 0.2, 0.22)],
-                         [piece("空白", 0.4, 0.92), piece("搜尋", 0.85, 0.92)]]
+                         [piece("空格", 0.4, 0.92), piece("搜尋", 0.85, 0.92)]]
         XCTAssertTrue(AppPlaces.inSpotlight(spotlight), "true Spotlight header")
         let spotlightField = [[piece("QWeChat", 0.16, 0.58)],
-                              [piece("下一個", 0.85, 0.92), piece("空白", 0.4, 0.92)]]
+                              [piece("下一個", 0.85, 0.92), piece("空格", 0.4, 0.92)]]
         XCTAssertTrue(AppPlaces.inSpotlight(spotlightField), "true Spotlight bottom search field above keyboard")
     }
 }
