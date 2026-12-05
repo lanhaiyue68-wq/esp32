@@ -2800,6 +2800,23 @@ extension Pointer: Gestures {}
         return Double(now.box.midY)
     }
 
+    /// 231: banners are swiped away unless the run is WeChat's own watch (微信会话) or the goal is about a notification;
+    /// the phone's only (大藍): the iPad's watch reads its banners, and its pointer keeps off the edges.
+    private var keepsBannersAway: Bool {
+        !CommandChannel.onPad() && !task.contains("微信会话") && AppNames.hans(task).range(of: #"通知|横幅|notification|banner"#,
+                                                          options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
+    /// 231: a quick stroke up from the banner's title, as a thumb sends a notice away.
+    private func swipeBannerAway(_ y: Double, _ phone: Gestures) async throws {
+        if let pointer = phone as? Pointer {
+            try await pointer.flick(0.5, y, 0.5, max(0.02, y - 0.08))
+        } else {
+            try await phone.swipe(0.5, y, 0.5, max(0.02, y - 0.08), hold: false)
+        }
+        try? await Task.sleep(nanoseconds: 600_000_000)
+    }
+
     /// 231: the model means to open the banner itself (its thought says to tap the notice).
     static func meansBanner(_ act: JObject) -> Bool {
         let t = AppNames.hans((act["thought"]?.str ?? "") + " " + (act["thought_zh"]?.str ?? "")).lowercased()
@@ -6995,6 +7012,20 @@ extension Pointer: Gestures {}
                 readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
             }
         }
+        // 231 (user 12-05, round 10: 「有的時候就是你正在搜索的時候，他突然間彈出來就很尷尬…他不是說你在搜索之前就要查一下」):
+        // a notification banner, whenever a look finds one at the top, is swiped up and away before anything else is
+        // decided, and the screen read again (twice at most)
+        if keepsBannersAway, let phone {
+            for _ in 0..<2 {
+                guard let y = Self.liveBanner(readRows) else { break }
+                DebugLog.write(String(format: "look: a notification banner at the top (y %.3f); swiped up and away", y))
+                try? await swipeBannerAway(y, phone)
+                try? await screen?.requireFrame(after: nil)
+                guard let again = screen?.frame else { break }
+                readFrame = again  // the picture the model gets is this one too
+                readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
+            }
+        }
         // 12-05 list #7/#18: what this screen shows in numbers, kept for the run (a value told must be one read)
         seenNumbers.formUnion(Self.numberKeys(in: readRows.joined().map(\.text).joined(separator: " ")))
         seenPairs.formUnion(Self.hanPairs(readRows.joined().map(\.text).joined(separator: " ")))  // 231
@@ -7367,17 +7398,12 @@ extension Pointer: Gestures {}
             // twice into 测试群; 「彈出微信消息，你可以讓他把那個微信消息直接上滑，給它關閉掉，這樣的話，你就不會擋住你那個
             // 購物軟件的那上面的搜索框了」): a tap on the top band with a notification banner over it swipes the banner up
             // and away first (twice at most), then taps
-            if spot.y <= 0.16, !Self.meansBanner(a) {
+            if spot.y <= 0.16, !Self.meansBanner(a), keepsBannersAway {
                 for _ in 0..<2 {
                     guard let frame = await freshFrame() else { break }
                     guard let y = Self.liveBanner(await CandidatePicker.rowsOffMain(in: frame, top: 0.02, bottom: 0.2)) else { break }
                     DebugLog.write(String(format: "tap: a notification banner over the top (y %.3f); swiped up and away first", y))
-                    if let pointer = phone as? Pointer {
-                        try await pointer.flick(0.5, y, 0.5, max(0.02, y - 0.08))
-                    } else {
-                        try await phone.swipe(0.5, y, 0.5, max(0.02, y - 0.08), hold: false)
-                    }
-                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    try await swipeBannerAway(y, phone)
                 }
             }
             lastTap = spot
