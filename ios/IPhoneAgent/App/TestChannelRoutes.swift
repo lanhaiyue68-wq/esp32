@@ -222,7 +222,8 @@ extension AppModel {
                 case "swipe": try await pointer.swipe(number("x1"), number("y1"), number("x2"), number("y2"), hold: false)
                 case "home": try await pointer.goHome()
                 case "key": try await pointer.key(text("combo"))
-                case "type": reply["typed"] = .bool(await typeWithLanAgentKeyboard(text("text"), enter: body["enter"] as? Bool ?? false))
+                case "type": reply["typed"] = .bool(await typeWithLanAgentKeyboard(text("text"), enter: body["enter"] as? Bool ?? false,
+                                                                         clear: body["clear"] as? Bool ?? false))  // 232: clear
                 case "keyboard": reply["up"] = .bool(await showLanAgentKeyboard())
                 case "open": reply["opened"] = .bool(try await openApp(text("app")))
                 case "voicetest":
