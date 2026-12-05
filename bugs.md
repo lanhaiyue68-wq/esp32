@@ -2,8 +2,8 @@
 
 - 第一次 12/16：開微信失敗是剛裝完 30 秒內 Pilot 輸入法還沒連上（keyboard bridge not picked up within 3 s），2 分鐘後正常；另 3 項是清單寫錯（已改）。
 - 第二次 14/17：✅ App 資料庫格子回主畫面（231 退步已修）、✅ 微信搜尋框清舊字（框裡只剩「测试群」）、✅ 開／回 App Store、X、設定、京東。
-- ❌ 從微信聊天列表回主畫面停在多工切換畫面（21 s；231 的 23:48 也有）：flickhome 後 goHome 看畫面判成「a search screen」（微信列表頂端有搜尋框）→ Esc → 再 flick（多半已在主畫面）→「two flicks and still no Home Screen」→ 往左滑 → 多工切換。從聊天頁單次 flickhome 兩次都直接回主畫面；從列表的情況沒手動重現到。未修。下一個「開京東」因此花 56 s。
-- ❌ 打開字母清單：測試通道點 App 資料庫搜尋框沒點下去（seenOnly，游標在頂端看不到就不點），「先點取消」這條路仍沒在 232 真程式上測到（231 時用開發板指令測過）。
+- ❌ 從微信聊天列表回主畫面停在多工切換畫面（21 s；231 的 23:48 也有；兩次都是微信剛由「搜尋」打開。01:10–01:12 手動重試 5 次都 2.7 s 回主畫面，未重現）。233 修（9be3bcf）：搜尋畫面按 Esc 後先看畫面，是主畫面就停，不是才 flick：flickhome 後 goHome 看畫面判成「a search screen」（微信列表頂端有搜尋框）→ Esc → 再 flick（多半已在主畫面）→「two flicks and still no Home Screen」→ 往左滑 → 多工切換。從聊天頁單次 flickhome 兩次都直接回主畫面；從列表的情況沒手動重現到。未修。下一個「開京東」因此花 56 s。
+- ❌ 打開字母清單：測試通道點 App 資料庫搜尋框沒點下去（seenOnly）。改在資料庫往下拉打開清單後補測（01:14）：232 真程式「the App Library's list is open; 取消 first」→「on the App Library; back to the pages」→ 主畫面，8.4 s ✅。
 - 觀察：232 iPhone 橫向滑動結尾往下彎約 0.1 個螢幕高（40–70 單位÷h≈602），使用者可能會看到「下滑」；要縮小需使用者同意。
 - 剛裝完先等 Pilot 輸入法連上（status 或 log「keyboard on screen, full access true」）再開測。
 
