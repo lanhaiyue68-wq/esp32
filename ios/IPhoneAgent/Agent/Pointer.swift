@@ -2675,6 +2675,12 @@ import Foundation
                 if attempt == 0 { try await flickHome() }
                 return nil
             }
+            if let cancel = AppPlaces.libraryCancel(in: rows) {  // 231 hotfix: its list pulled open; 取消 closes it
+                log("home: the App Library's list is open; 取消 first")
+                try await tap(Double(cancel.x), Double(cancel.y))
+                try await Task.sleep(nanoseconds: 800_000_000)
+                continue
+            }
             if AppPlaces.inLibrary(rows) {  // past the last page: a flick here only opens the app switcher
                 log("home: on the App Library; back to the pages")
                 try await swipe(Self.leftMargin, 0.5, 0.85, 0.5, hold: false)

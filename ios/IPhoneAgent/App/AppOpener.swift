@@ -182,6 +182,16 @@ enum AppPlaces {
         return piece.box.midY < 0.15 && libraryTitles.contains { text.contains($0) }
     }
     static func inLibrary(_ rows: [[CandidatePicker.Piece]]) -> Bool { rows.flatMap { $0 }.contains(where: isLibraryField) }
+    /// 231 hotfix (user 12-05 23:41, round 10: 「有的時候滑的時候會突然間會下滑…就是現在這個界面」): a swipe that went down
+    /// pulled the App Library's list open (its field with 取消 to its right, a keyboard under it); a swipe there never
+    /// gets back to the pages, its 取消 does. Where that 取消 is, nil when the list is not open.
+    static func libraryCancel(in rows: [[CandidatePicker.Piece]]) -> CGPoint? {
+        let pieces = rows.flatMap { $0 }
+        guard let field = pieces.first(where: isLibraryField) else { return nil }
+        return pieces.first { p in
+            ["取消", "cancel"].contains(normalized(p.text)) && p.box.minX >= 0.7 && abs(p.box.midY - field.box.midY) <= 0.03
+        }.map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
+    }
     static func libraryField(in rows: [[CandidatePicker.Piece]]) -> CGPoint? {
         rows.flatMap { $0 }.first(where: isLibraryField).map { CGPoint(x: $0.box.midX, y: $0.box.midY) }
     }

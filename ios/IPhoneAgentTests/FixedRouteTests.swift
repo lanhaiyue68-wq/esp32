@@ -219,6 +219,20 @@ import UIKit
         XCTAssertTrue(pieces.contains { $0.0 != 0 } && pieces.contains { $0.1 != 0 })
     }
 
+    // 231 hotfix (user 12-05 23:41: a swipe that went down opened the App Library's list; only its 取消 gets out)
+    func testTheAppLibrarysListIsClosedByItsCancel() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.01, width: w, height: 0.02))
+        }
+        let list = [[piece("Q App資料庫", 0.1, 0.113, 0.4), piece("取消", 0.85, 0.113, 0.09)],
+                    [piece("小紅書", 0.22, 0.216, 0.13)], [piece("天氣", 0.22, 0.305, 0.08)]]
+        XCTAssertTrue(AppPlaces.inLibrary(list))
+        XCTAssertEqual(Double(AppPlaces.libraryCancel(in: list)?.x ?? 0), 0.895, accuracy: 0.001)
+        let grid = [[piece("App資料庫", 0.4, 0.113, 0.25)], [piece("社交", 0.23, 0.25, 0.07), piece("工具程式", 0.67, 0.25, 0.13)]]
+        XCTAssertTrue(AppPlaces.inLibrary(grid))
+        XCTAssertNil(AppPlaces.libraryCancel(in: grid), "the grid itself: swiped right as before")
+    }
+
     // 231 hotfix (round 10: stuck in the App Library, the swipe back to the pages rising 45° at its start)
     func testThePhonesSidewaysSwipeSetsOffSideways() {
         let mid: (ClosedRange<Double>) -> Double = { ($0.lowerBound + $0.upperBound) / 2 }
