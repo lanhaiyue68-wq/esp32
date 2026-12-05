@@ -1,5 +1,11 @@
 # 当前进度
 
+## 2026-12-06 00:30（韓國）232 已編譯放桌面
+
+- 使用者「可以，編譯」→ main `13f7287`「build 232 [pilot] [tests]」，run `47533703291`：兩個 App 編過，`Executed 1412 tests, with 0 failures`。
+- 桌面：`Pilot-build232-unsigned.ipa`（3,873,484 bytes，sha256 2a5c9232c8c8…，CFBundleVersion 232）、`XiaoLan-build232-unsigned.ipa`（4,685,294 bytes，sha256 914c46aac30a…）。231 舊檔（含一份 (1) 副本）已刪。
+- 裝好後先跑 `tools/pilot-check/pilot_check.py`（大藍 16 項），全過才跑地獄級第 11 輪。
+
 ## 2026-12-06 00:05（韓國）第 10 輪中止、232 修正推雲端
 
 - 第 10 輪（231）跑到 23:39 使用者叫停大藍（任務全取消、keepidle 擋新任務到 ~00:19）。大藍完成約 9 筆，主要問題是 App 資料庫出不去（231 退步）。
