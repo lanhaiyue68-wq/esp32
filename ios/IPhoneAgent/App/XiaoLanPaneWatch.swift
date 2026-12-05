@@ -685,7 +685,16 @@ extension AppModel {
         pointer.seenOnly = true  // 218: not seen after its move, not clicked (the Dock lies under both windows)
         do { try await pointer.tap(s.x, s.y, aim: false); return true } catch {
             DebugLog.write("watch: tap at (\(String(format: "%.3f, %.3f", s.x, s.y))) failed: \(error.localizedDescription)")
-            return false
+            // 230: not seen after its move and so not clicked — looked for as a window's top button is (219: drawn back
+            // toward the screen's middle, seen, on from there), and clicked only where it is then seen
+            guard error.localizedDescription == Pointer.unseenWithheld else { return false }
+            let aimed = Pointer.padAim(s)
+            let at = String(format: "%.3f, %.3f", aimed.x, aimed.y)
+            guard await panePulledBackOnto(aimed, half: (wide * Double(r.width), tall), blindOK: false, at: at) else { return false }
+            do { try await pointer.clickInPlace(); return true } catch {
+                DebugLog.write("watch: tap at (\(at)) failed: \(error.localizedDescription)")
+                return false
+            }
         }
     }
 

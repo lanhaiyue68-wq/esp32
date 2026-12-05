@@ -1303,7 +1303,12 @@ import Foundation
         let seenOnly = self.seenOnly && CommandChannel.onPad()  // 218
         // 227 (226, 12-04 05:05Z: a test channel tap not seen after a short move clicked anyway — 218's withhold is for
         // long unseen moves only — and opened a news story in 腾讯新闻): strict, no unseen click at any distance
-        let unseenUnits = self.seenStrict ? Int.max : CommandChannel.padUnseenUnits
+        // 230 (Echo 229 on the iPad, 12-05 08:57Z, the hell round: the pointer seen at (0.225, 0.231), then a hop of some
+        // 5,300 units down to WeChat's field, not seen there — clicked anyway: the units were counted as the tap began, 0
+        // just after a sighting. The click fell on Echo's own page under the windows, Echo came over WeChat and two orders
+        // failed): the units since the pointer was last seen are read at the check, this move's own included
+        let strict = self.seenStrict
+        func unseenUnits() -> Int { strict ? Int.max : CommandChannel.padUnseenUnits }
         defer { targetHalf = nil; tightHalf = nil; self.seenOnly = false; self.seenStrict = false }  // for one tap only
         if aim { targetHalf = nil }  // an aimed tap (after one that changed nothing) lands on the spot
         drawChain = false  // a tap ends a drawing run: its drift must not carry into the next stroke
@@ -1364,7 +1369,7 @@ import Foundation
                 log(String(format: "tap (%.3f, %.3f): hop %ld not seen on the target near the top or a border; from the corner after all", x, y, hops))
                 (before, began) = (screen?.frame, now())
             } else {
-                if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: unseenUnits) { try withholdUnseen(x, y) }  // 218, 227
+                if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: unseenUnits()) { try withholdUnseen(x, y) }  // 218, 227, 230
                 if arrival == .offTarget {
                     try await self.aim(x, y)
                     if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
@@ -1402,7 +1407,7 @@ import Foundation
             // trust", and clicked there six times: on 加入购物车, five more in the cart. Seen off target, the wiggle
             // search finds the pointer and corrects it before the click (2-4 s, only then).
             let arrival = try await arrive(x, y, before: before, began: began)
-            if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: unseenUnits) { try withholdUnseen(x, y) }  // 218, 227
+            if !Self.clicksUnseen(arrival, seenOnly: seenOnly, pad: true, unseenUnits: unseenUnits()) { try withholdUnseen(x, y) }  // 218, 227, 230
             if arrival == .offTarget {
                 try await self.aim(x, y)
                 if seenOnly, !aimSaw { try withholdUnseen(x, y) }  // 218
@@ -1856,13 +1861,14 @@ import Foundation
     /// 227: with seenOnly, no unseen click at any distance (the test channel's taps).
     var seenStrict = false
     static let seenOnlyOver = 300
+    static let unseenWithheld = "没看到游标停在要点的地方，没有点"
     static func clicksUnseen(_ arrival: Arrival, seenOnly: Bool, pad: Bool, unseenUnits: Int) -> Bool {
         !(pad && seenOnly && arrival == .unseen && unseenUnits > seenOnlyOver)
     }
     private func withholdUnseen(_ x: Double, _ y: Double) throws -> Never {
         lastClick = nil
         log(String(format: "tap (%.3f, %.3f): the pointer not seen there; nothing clicked", x, y))
-        throw DeviceError(message: "没看到游标停在要点的地方，没有点")
+        throw DeviceError(message: Self.unseenWithheld)
     }
     func aimLoosely(_ halfX: Double, _ halfY: Double) {
         guard UserDefaults.standard.object(forKey: "tapTargetToleranceV1") as? Bool ?? true else { return }

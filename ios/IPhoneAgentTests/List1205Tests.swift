@@ -201,6 +201,34 @@ import UIKit
         XCTAssertFalse(XiaoLanSelf.previewShowsSent("【夜测7-1】压力测试.", "【夜测7-1】压力测试 12:13:01."), "ends with that dot itself: not cut")
     }
 
+    // 230 (hell round, 17:52 / 18:15: WeChat's banner over the chat's title taken for it; both replies left the right chat)
+    private func frame(_ name: String) throws -> Data {
+        try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "jpg"), name))
+    }
+
+    func testABannerOverTheTitleIsSaidToBeOne() throws {
+        let over = CandidatePicker.rows(in: try frame("dalan229-banner-over-ceshiqun"), top: 0.055, bottom: 1)
+        let note = try XCTUnwrap(AgentLoop.bannerOverTitleNote(over), "「虾笔刀陪跑学员元群」 over 测试群")
+        XCTAssertTrue(note.contains("虾笔刀"), note)
+        let wecom = CandidatePicker.rows(in: try frame("dalan229-banner-wecomgroup"), top: 0.055, bottom: 1)
+        XCTAssertNotNil(AgentLoop.bannerOverTitleNote(wecom), "「企微测试群」 over another chat")
+        let plain = CandidatePicker.rows(in: try frame("dalan229-ceshiqun-title"), top: 0.055, bottom: 1)
+        XCTAssertNil(AgentLoop.bannerOverTitleNote(plain), "测试群's own title, no banner")
+        XCTAssertNotNil(WatchReport.navigationTitle(rows: plain))
+    }
+
+    // 230 (hell round, 17:53: 「open WeChat」 after the run's own 「home」 refused as going round)
+    func testAnAppOpenedAfterTheRunsOwnHomeIsNoCircle() {
+        let open: JObject = ["action": .str("open"), "app": .str("WeChat")]
+        let home: JObject = ["action": .str("home"), "act_s": .num(7.6)]
+        let loop: JObject = ["action": .str("loop"), "reason": .str("Refused")]
+        let tap: JObject = ["action": .str("tap"), "x": .num(449), "y": .num(924), "act_s": .num(3.1)]
+        XCTAssertTrue(AgentLoop.openAfterOwnHome(open, steps: [tap, home]))
+        XCTAssertTrue(AgentLoop.openAfterOwnHome(open, steps: [tap, home, loop]), "a refusal between does not count")
+        XCTAssertFalse(AgentLoop.openAfterOwnHome(open, steps: [home, tap]))
+        XCTAssertFalse(AgentLoop.openAfterOwnHome(home, steps: [tap, home]), "a home itself is still counted")
+    }
+
     // 230 (Echo 228, 08:01Z: Echo's own page in front, its order lines' state redrawn every few seconds, kept the hand's
     // pause 11 minutes)
     func testEchosOwnPageRedrawnIsNoHand() {

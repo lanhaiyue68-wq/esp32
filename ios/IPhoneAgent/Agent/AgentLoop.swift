@@ -2800,6 +2800,20 @@ extension Pointer: Gestures {}
     /// D115, s4 on 143: for 测试群's members Doubao opened 137测试群 (left by earlier rounds) and went on there; after
     /// the done check stopped it, Codex in the right 测试群（4人） kept taking the members for the wrong group's, back and
     /// forth 20 times until the steps ran out. Each step in a chat app now says where it is against the goal's group.
+    /// 230 (12-05 hell round over the Duet server, 17:52 and 18:15: WeChat's own banner — 「企微测试群」, then
+    /// 「虾笔刀陪跑学员元群」 — came down over the title of the chat open; the model took it for that title, judged itself in
+    /// the wrong chat and left it — to the Home Screen once, onto the voice key at the bottom left the other time — and
+    /// both replies failed): with no chat title read, a banner over the top is said to be one.
+    static func bannerOverTitleNote(_ rows: [[CandidatePicker.Piece]]) -> String? {
+        guard WatchReport.navigationTitle(rows: rows) == nil else { return nil }
+        // the banner's two lines lie by the top; a chat list's first row, lower down, looks the same
+        let top = rows.map { $0.filter { $0.box.midY <= 0.15 } }.filter { !$0.isEmpty }
+        guard let banner = WatchReport.banner(rows: top) else { return nil }
+        return "Banner: a notice of a message is over the top of the screen (“\(banner.title)”: \(banner.body.prefix(30))). "
+            + "It is not the title of the chat open now — that title is under it — and not where you are. Do not go back, "
+            + "leave or tap anything for it: wait a moment (it goes up by itself), then read the chat's own title."
+    }
+
     static func chatPlaceLine(_ title: String?, after last: String?, task: String, steps: [JObject]) -> String? {
         guard let title else { return nil }
         let named = namedGroups(withoutWordsToSend(task)).map(groupName).filter { $0.count >= 2 }
@@ -2941,6 +2955,7 @@ extension Pointer: Gestures {}
     /// left and reopened for 300 s, over USB 11-09). Counts this one. Another way off, or another app, is another move.
     func circling(_ act: JObject, on look: [UInt8]) -> Bool {
         guard ["home", "back", "open"].contains(act["action"]?.str ?? "") || Self.leaves(act) else { return false }
+        if Self.openAfterOwnHome(act, steps: steps) { return false }  // 230
         let move = Actions.key(act)
         if let i = departures.firstIndex(where: { Actions.key($0.move) == move && Vision.sameScreen($0.look, look) }) {
             departures[i].times += 1
@@ -2948,6 +2963,15 @@ extension Pointer: Gestures {}
         }
         departures.append((look, act, 1))
         return false
+    }
+
+    /// 230 (12-05 hell round, 17:53: the run went to the Home Screen itself from a chat it took for the wrong one; its
+    /// 「open WeChat」 there was refused as a third time round — the first open had not yet left the Home Screen — and the
+    /// run tapped WeChat's name under its icon, which opens nothing, till it failed): an app opened right after the run's
+    /// own 「home」 is a new start, not a circle (a 「home」 out of the same screen again is still counted).
+    static func openAfterOwnHome(_ act: JObject, steps: [JObject]) -> Bool {
+        guard act["action"]?.str == "open" else { return false }
+        return steps.last(where: { $0["act_s"] != nil })?["action"]?.str == "home"
     }
 
     /// True when this many waits in a row changed nothing.
@@ -6637,6 +6661,7 @@ extension Pointer: Gestures {}
         }
         if Self.inChatApp(steps, task: task) {  // D115
             let title = WatchReport.navigationTitle(rows: readRows)
+            if title == nil, let note = Self.bannerOverTitleNote(readRows) { prompt += "\n\n" + note }  // 230
             if let line = Self.chatPlaceLine(title, after: lastGroupTitle, task: task, steps: steps) { prompt += "\n\n" + line }
             if let title, Self.looksLikeGroup(title) { lastGroupTitle = title }
         }
