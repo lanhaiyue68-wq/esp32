@@ -232,7 +232,12 @@ def check_send(t):
     # the words given, or the same words with a tail cut off (12-04 22:56: 大藍 dropped its own false 「已在测试群中回复」 from
     # the end and was refused): nothing added, at least 60% of them kept
     same = said == want or (len(said) >= 0.6 * len(want) and want.startswith(said))
-    ok = req.get('action') == 'send_message' and dest == where.get('chat') and same
+    # 12-05 20:05: 大藍's WeChat shows the owner's chat under the remark 「主人蓝海乐」 (user: 「改成主人藍海樂」); a person's
+    # chat with a remark before its name is that chat, a group's name only whole (测试群 is not 企微测试群)
+    chat = where.get('chat') or ''
+    named = dest == chat or (bool(chat) and not chat.endswith('群') and not dest.endswith('群') and dest.endswith(chat)
+                             and len(dest) - len(chat) <= 4)
+    ok = req.get('action') == 'send_message' and named and same
     # 12-04 22:32: 大藍 typed 「蓝海乐」 into WeChat's search box and its own check took that for a message about to go
     # (no chat title on a search page); refused, the whole reply ended and 小藍 sent it. The chat's own name typed where
     # no chat is open is the search for it: let it go, not counted as the reply sent.

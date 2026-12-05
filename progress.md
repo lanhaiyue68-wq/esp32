@@ -1,5 +1,13 @@
 # 当前进度
 
+## 2026-12-05 20:30（韓國）230 已編譯放桌面；蓝海乐 備註改回「主人蓝海乐」
+
+- main `eaa26fc`「build 230 [pilot] [tests]」，ipa run `47510885171`：兩個 App 編過，`Executed 1392 tests, with 0 failures`。
+- 桌面：`Pilot-build230-unsigned.ipa`（3,807,101 bytes，sha256 3c352122…f935）、`XiaoLan-build230-unsigned.ipa`（4,614,673 bytes，sha256 518bad21…459c），與 CI ipa.sha256 一致；各 .app／.appex CFBundleVersion 230、MinimumOSVersion 17.0。已刪 229（含 `XiaoLan-build229-unsigned(1).ipa`，17:42 那份簽過名的）。
+- 使用者 20:0x「改回來吧，改成主人藍海樂」→ 派大藍改：備註「148测试备注」→「主人蓝海乐」（124 s 成功；trace 20261205-200158 最後一張資料頁大字「主人蓝海乐」、暱稱 蓝海乐）。
+- 接著大藍回報到「蓝海乐」被網關 check_send 擋（destination「主人蓝海乐」≠ chat「蓝海乐」），小藍代發。網關修：私聊名字前多 ≤4 字備註也算同一聊天，群名仍要完全一樣（gateway.py check_send）；20:20 重開網關＋relay。小藍守候 19:14 起是關的（指令線離線），代發那則重排為 `2e153110…`，等 230 裝好開守候就發。
+- 231（本機未提交）：FixedRoutes＋AgentLoop.followStep；sameChatName 也接受私聊前的備註字。等使用者裝 230 跑一輪，再推 ci-1205 測 231。
+
 ## 2026-12-05 19:50（韓國）地獄級第 8 輪結果＋230 編譯中（大藍＋小藍）
 
 - 第 8 輪（17:48–19:29，L5 地獄級，36 則每 6 則一批連發）：大藍做成 14/19、大藍自己在群裡回報 9/16、小藍發成 36/40、大藍中位 134 s、沒輪到 1。
