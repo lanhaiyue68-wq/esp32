@@ -2821,11 +2821,6 @@ extension Pointer: Gestures {}
         return nil
     }
 
-    /// 230: a note in the same answer after a move of another kind (its page not looked at yet).
-    static func noteBeforeItsLook(_ name: String, after earlier: [String]) -> Bool {
-        name == "note" && earlier.contains { $0 != "note" }
-    }
-
     /// 230: typing the words the goal gives to send: they replace whatever the box holds.
     static func replacesBox(_ text: String, task: String) -> Bool {
         guard let given = verbatimText(task) else { return false }
@@ -3983,11 +3978,7 @@ extension Pointer: Gestures {}
                 record(planned.shot, ["action": .str("send verification"), "reason": .str(Self.sendVerificationReason)])
                 return false
             }
-            // 230 (hell round 18:57 over the Duet server: 「tap 搜索」 and 「note 京东第一个商品…¥3688」 in one answer — the note
-            // written before the results it told of had shown, the page still loading): a note after another move of the
-            // same answer waits for a look at what that move brought
-            if i > 0, ["done", "fail"].contains(name) || (name == "tap" && acts[i - 1].act["action"]?.str != "tap")
-                || Self.noteBeforeItsLook(name, after: acts[..<i].map { $0.act["action"]?.str ?? "" }) {
+            if i > 0, ["done", "fail"].contains(name) || (name == "tap" && acts[i - 1].act["action"]?.str != "tap") {
                 // Inspect drawing/typing before a later UI tap or a terminal claim about its result.
                 timing.frameMs += try await settle()
                 steps[steps.count - 1]["changed"] = .bool(Vision.changed(seen, screen?.frame, ignore: spots))

@@ -217,15 +217,6 @@ import UIKit
         XCTAssertNotNil(WatchReport.navigationTitle(rows: plain))
     }
 
-    // 230 (hell round, 18:57: 「tap 搜索; note …¥3688」 in one answer, the results not shown yet)
-    func testANoteWaitsForALookAtWhatTheMoveBrought() {
-        XCTAssertTrue(AgentLoop.noteBeforeItsLook("note", after: ["tap"]))
-        XCTAssertTrue(AgentLoop.noteBeforeItsLook("note", after: ["note", "open"]))
-        XCTAssertFalse(AgentLoop.noteBeforeItsLook("note", after: ["note"]), "two notes off one screen")
-        XCTAssertFalse(AgentLoop.noteBeforeItsLook("note", after: []), "the answer's first")
-        XCTAssertFalse(AgentLoop.noteBeforeItsLook("tap", after: ["note"]))
-    }
-
     // 230 (hell round, 18:53: WeChat's empty text field 「可按住 轉成文字」 taken for voice mode, its voice icon tapped on)
     func testTheInputBarIsSaidAsItIs() throws {
         let text = CandidatePicker.rows(in: try frame("dalan229-bar-text-mode"), top: 0.055, bottom: 1)
