@@ -1,9 +1,16 @@
 # 当前进度
 
+## 2026-12-06 03:33（韓國）233 已編譯放桌面
+
+- 使用者「編譯」→ main `4065204`「build 233 [pilot] [tests]」，run `47551034959`：兩個 App 編過，`Executed 1417 tests, with 0 failures`。
+- 桌面：`Pilot-build233-unsigned.ipa`（3,878,332 bytes，sha256 293c3ea59ec5…，CFBundleVersion 233）、`XiaoLan-build233-unsigned.ipa`（4,689,572 bytes，sha256 9166004457c2…）。232 舊檔（含重簽的 (1) 副本）已刪。
+- 裝好先等 Pilot 輸入法連上（log「keyboard on screen, full access true」），再跑 `tools/pilot-check/pilot_check.py`；重點看回主畫面、搜尋框清字、弧線手感、橫幅。第 11 輪前重開網關（新版：主人＝主人蓝海乐）／relay／order line。
+
 ## 2026-12-06（韓國）233 候選：Gemini 複查 5 項＋重播備註名（ci-1205，未編譯）
 
 - 使用者轉來 Gemini 對 233（9be3bcf）的 5 點，逐條核對都成立，已修＋補測試：ci-1205 `037e64a`（5 項）、`4e33c1a`（Gemini 第二輪：重播 fixedLabel 也認備註名）。雲端 run `47547835229`（結果見 bugs.md 最上面）。
 - 版本號仍 232、main 仍 13f7287；使用者說「編譯」才出 233。
+- 大藍游標 L 形移動：使用者 12-06「先不改」（保持先橫後直）。
 - 單元測試測不到、要裝機驗：回主畫面 Esc 後重新看畫面＋flick 計數、英文字只在 Lan Agent 鍵盤開著時清框、大藍拇指弧線變小後的實際手感。
 
 ## 2026-12-06 00:30（韓國）232 已編譯放桌面
