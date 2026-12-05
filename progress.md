@@ -1,5 +1,13 @@
 # 当前进度
 
+## 2026-12-05 17:45（韓國）229 已編譯（大藍＋小藍，main 13a053c）
+
+- 使用者 17:2x 說「編譯」。這個專案兩個 App 共用 `CURRENT_PROJECT_VERSION`（Shared.xcconfig），大藍 157／158 是 11 月同一套編號，所以這次兩個都是 **229**（不是大藍 158）。
+- commit `13a053c`「build 229 [pilot] [tests]」，push build68 main（b167144 → 13a053c，含 228 之後 20 個提交：協同功能＋#1–#33）。ipa run `47497052631`：兩個 App 編譯打包成功；單元測試 `Executed 1360 tests, with 0 failures`，但 `BackgroundAudioTests.testStartReportsWhetherItPlaysAndStopIsIdempotent` 在模擬器上卡住 3.5 分鐘、被列為 failing → 步驟紅。此測試與其程式這次沒動，同程式（只差版號）的 run 47480943148 全過 → 判定 CI 機器偶發，沒重跑。
+- 桌面：`Pilot-build229-unsigned.ipa`（3,800,989 bytes，sha256 fb187b47…ab4d）、`XiaoLan-build229-unsigned.ipa`（4,608,351 bytes，sha256 a10139e9…8a81），與 CI ipa.sha256 一致；各 .appex 都是 CFBundleVersion 229、MinimumOSVersion 17.0。舊檔已刪：Pilot-build158、XiaoLan-build228（含 .sha256）、XiaoLan-build228-unsigned(1)（愛思簽過的 228）。
+- 17:16 重開網關、18970/18971、relay（16:25 隨工作階段結束而停，導致小藍手動暫停卡 11 分鐘，見 bugs.md）。
+- 下一步：使用者裝 229（大藍 iPhone、小藍 iPad；小藍重裝後要重開鍵盤「允許完整取用」）→ 我跑第 8 輪（`night.py --first 8`，L5）驗 #1–#33；230 待修：Echo 自己頁面的變化不算手。
+
 ## 2026-12-05 14:40（韓國）第 7 輪結果（12:52–14:32，L4）＋#32/#33；第 8 輪不跑（使用者同意），等「編譯」
 
 - 第 7 輪：大藍 12/18、大藍自己回報 10/15、小藍 34/34、中位 205 s、沒輪到 2、溫度 nominal。
