@@ -192,6 +192,16 @@ import UIKit
         XCTAssertFalse(AgentLoop.notSentButBoxEmpty("NO: the input box is empty but the answer names the wrong chat."), "not about the send")
     }
 
+    // 231 (round 9, 21:22: the planner left 「主人蓝海乐」 as "not the exact 蓝海乐" and failed)
+    func testAFriendsChatUnderARemarkIsTheChatTheGoalNames() {
+        let goal = "在微信「蓝海乐」里发这句话，原文照发：【大蓝】在App Store搜「小红书」，告诉我它的评分和评分人数 → 4.9分"
+        let line = AgentLoop.chatPlaceLine("主人蓝海乐", after: nil, task: goal, steps: [])
+        XCTAssertTrue(line?.contains("is 蓝海乐's") ?? false, line ?? "nil")
+        XCTAssertNil(AgentLoop.chatPlaceLine("蓝海乐", after: nil, task: goal, steps: []), "the name itself needs no line")
+        XCTAssertNil(AgentLoop.chatPlaceLine("我的蓝海乐粉丝群", after: nil, task: goal, steps: []), "a group is never a remark")
+        XCTAssertNil(AgentLoop.chatPlaceLine("文件传输助手", after: nil, task: goal, steps: []))
+    }
+
     func testAStepWithoutALabelNeedsItsScreenAsItWas() {
         let was = [UInt8](repeating: 100, count: 64)
         let tap = RouteBook.FixedStep(action: "tap", values: [449, 925], scene: was)

@@ -2881,7 +2881,6 @@ extension Pointer: Gestures {}
         return !text.isEmpty && typedKey(text) == typedKey(given)
     }
 
-    /// 230: the answer of a run that sent the words it was given, as they are.
     /// 231: an objection that the message was not sent, while it says the input box is empty.
     static func notSentButBoxEmpty(_ objection: String) -> Bool {
         let t = AppNames.hans(objection).lowercased()
@@ -2892,6 +2891,7 @@ extension Pointer: Gestures {}
         return notSent && empty
     }
 
+    /// 230: the answer of a run that sent the words it was given, as they are.
     static func sentAsGivenAnswer(_ task: String) -> String {
         "已按原文发到" + (goalChatNames(task).first.map { "「\($0)」" } ?? "指定的聊天")
     }
@@ -2912,6 +2912,14 @@ extension Pointer: Gestures {}
 
     static func chatPlaceLine(_ title: String?, after last: String?, task: String, steps: [JObject]) -> String? {
         guard let title else { return nil }
+        // 231 (round 9, 21:22: a reply for 蓝海乐 opened 「主人蓝海乐」 — 大藍's remark for that friend — and the planner
+        // left it, "not the exact requested 蓝海乐", searched for the bare name and failed 「找不到「蓝海乐」」)
+        if let person = goalChatNames(withoutWordsToSend(task)).first, !looksLikeGroup(person), !looksLikeGroup(title),
+           RouteBook.nameKey(AppNames.hans(title)) != RouteBook.nameKey(AppNames.hans(person)), sameChatName(title, person) {
+            return "Chat place: the chat open now, “\(title)”, is \(person)'s, the chat the goal names: WeChat shows a friend "
+                + "under the remark set for them, here a word before the name. Work here; there is no other chat named "
+                + "\(person) alone to look for."
+        }
         let named = namedGroups(withoutWordsToSend(task)).map(groupName).filter { $0.count >= 2 }
         guard !named.isEmpty else { return nil }
         let names = named.joined(separator: "、")
