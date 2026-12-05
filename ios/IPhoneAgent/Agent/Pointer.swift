@@ -2662,7 +2662,7 @@ import Foundation
         guard let screen else { try await flickHome(); return nil }
         // 233 (Gemini review 12-06): the page swipe counts the flicks really sent (a 取消, a keyboard closed or an Esc
         // is none); Esc is sent once, then the screen is looked at anew
-        var flicks = 0, escaped = false
+        var flicks = 0, escaped = false, emptied = false
         for attempt in 0..<6 {  // D21: two flicks, then a page swipe and a flick in turn
             if attempt == 5 {  // the last swipe's result is looked at, not followed by one more flick
                 if let shown = screen.frame {
@@ -2702,12 +2702,22 @@ import Foundation
                 // tapping away did nothing, five times, twice, with no flick home; the run then said 行事曆 was not on the
                 // phone. And with no keyboard up, Cmd+A and Delete could reach a note. Search with its keyboard is emptied
                 // once; anything else that reads as Search, or the same again, is left by the flick home.
-                if attempt == 0, await keyboardIsUp(rows, shown) {
-                    log("home: Search is open; emptying it and tapping away")
+                if !emptied, await keyboardIsUp(rows, shown) {
+                    // 233 (大藍 12-06 03:51, the checklist on 233: WeChat opened by Search, the flick home brought Search
+                    // back with 「WeChat」 in it, seen at the second look (past attempt 0): Esc, a flick, a page swipe, six
+                    // tries and still Search. Measured over USB 03:54–03:55: there the first Esc did nothing, a second
+                    // emptied it, a third closed it; Cmd+A, Delete and Esc closed it each time, 2 of 2): emptied, then Esc,
+                    // once in a way home, then a new look. No tap away: with the words still in, a result can be there.
+                    log("home: Search is open; emptying it, then Esc")
+                    emptied = true
                     try await key("cmd+a")
                     try await key("backspace")
-                    try await Task.sleep(nanoseconds: 400_000_000)
-                    try await tap(Self.searchBlank.x, Self.searchBlank.y)
+                    try await Task.sleep(nanoseconds: 300_000_000)
+                    let pressed = now()
+                    try await key("esc")
+                    try await Task.sleep(nanoseconds: 300_000_000)
+                    await screen.afterAction(since: pressed)
+                    continue
                 } else {
                     // D219, 157 over USB (11-22): six flicks never left Spotlight (its keyboard up), and the run gave up
                     // on 微信 after 31 s; Esc on the board's keyboard left it at once. Esc first, then the flick.
@@ -2735,13 +2745,17 @@ import Foundation
                 // With a keyboard up the flick opens the app switcher, and the next flick goes back to the app: four
                 // flicks ended a WeChat task nowhere. Measured over USB: a tap in the left margin closes it and touches
                 // nothing there (a drag only scrolled the chat); where that does not close it, a drag over the content.
-                log("home: a keyboard is up; closing it first")
-                try await tap(0.02, 0.3)
+                // 233 (大藍 12-06 03:53: on WeChat's search results the tap at (0.02, 0.3) was on 「测试群 (4)」's row and
+                // opened that chat; measured 03:57: a drag over the results closed the keyboard and opened nothing): the
+                // drag first; the tap in the left margin only where the drag left it up (a chat: the drag only scrolls)
+                log("home: a keyboard is up; closing it first (a drag over the content)")
+                try await swipe(0.5, 0.2, 0.5, 0.38, hold: false)
                 try await Task.sleep(nanoseconds: 500_000_000)
                 var stillUp = false
                 if let after = screen.frame { stillUp = await keyboardIsUp(await CandidatePicker.rowsOffMain(in: after, top: 0.02, bottom: 1), after) }
                 if stillUp {
-                    try await swipe(0.5, 0.2, 0.5, 0.38, hold: false)
+                    log("home: the keyboard is still up after the drag; a tap in the left margin")
+                    try await tap(0.02, 0.3)
                     try await Task.sleep(nanoseconds: 500_000_000)
                 }
                 try await flickHome()

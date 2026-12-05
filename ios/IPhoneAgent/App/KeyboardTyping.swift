@@ -57,7 +57,11 @@ extension AppModel {
         for attempt in 1...tries {
             guard let frame = await freshFrame() else { return keyboardBridge.onScreen() }
             let rows = await CandidatePicker.rowsOffMain(in: frame, top: 0.3, bottom: 1)
-            if CandidatePicker.keyboardMenuOpen(rows: rows) { return await useKeyboardMenu(rows, attempt) }
+            if CandidatePicker.keyboardMenuOpen(rows: rows) {
+                if await useKeyboardMenu(rows, attempt) { return true }
+                if await ourKeyboardShownNow() { return await lanAgentKeyboardUp(within: 6) }
+                continue  // 233: the pick did not take; the menu again
+            }
             // 187 (B35, Echo 186, 11-26: the iPad's 简体拼音 — keys read "1 q", a ".?123" key, a row of candidates over
             // it — was on screen and "no keyboard on screen to switch from" three times): its keys as the chat windows tell
             // them (one Latin letter with the digit over it, or a row of digits) count too.
@@ -89,7 +93,15 @@ extension AppModel {
             }
             guard let after = await freshFrame() else { continue }
             let menu = await CandidatePicker.rowsOffMain(in: after, top: 0.3, bottom: 1)
-            if CandidatePicker.keyboardMenuOpen(rows: menu) { return await useKeyboardMenu(menu, attempt) }
+            if CandidatePicker.keyboardMenuOpen(rows: menu) {
+                if await useKeyboardMenu(menu, attempt) { return true }
+                // 233 (大藍 12-06 03:45, the first type after installing 233: Pilot picked in the menu, the keyboard stayed
+                // 简体拼音 and the run gave up; picked again by hand at 03:47 it came up in 3.6 s): ours on screen (a slow
+                // first start) is waited for; else the menu again, up to `tries`
+                if await ourKeyboardShownNow() { return await lanAgentKeyboardUp(within: 6) }
+                DebugLog.write("keyboard: the pick did not take (try \(attempt)); the menu again")
+                continue
+            }
             DebugLog.write("keyboard: no keyboard menu after holding the globe key (try \(attempt))")  // next try: in place
         }
         DebugLog.write("keyboard: Lan Agent's keyboard did not come up after \(tries) tries (is it added in Settings › Keyboards?)")
@@ -144,6 +156,12 @@ extension AppModel {
         let up = await lanAgentKeyboardUp(within: 4)  // first start of the keyboard: up only after ~2-10 s (logs(11))
         DebugLog.write("keyboard: picked Lan Agent in the keyboard menu (try \(attempt)): \(up ? "on screen" : "not reported")")
         return up
+    }
+
+    /// 233: Lan Agent's keyboard drawn at the bottom (whether or not it has asked for its words yet).
+    private func ourKeyboardShownNow() async -> Bool {
+        guard let frame = await freshFrame() else { return false }
+        return CandidatePicker.ourKeyboardShown(rows: await CandidatePicker.rowsOffMain(in: frame, top: 0.55, bottom: 1))
     }
 
     private func lanAgentKeyboardUp(within seconds: Double) async -> Bool {

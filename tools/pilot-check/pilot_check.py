@@ -43,7 +43,7 @@ def field_is(text):  # the top search box holds exactly `text`
 G = lambda **kw: ('g', kw)
 CHECKS = [
     # name, steps, test
-    ('開微信', [G(do='open', app='微信')], has('通讯录', '通訊錄', '发现', '發現', '取消', '微信')),
+    ('開微信', [G(do='open', app='微信'), ('wechat_list', {})], has('通讯录', '通訊錄', '发现', '發現', '取消', '微信')),
     ('微信回主畫面', [G(do='home')], home),
     ('開京東', [G(do='open', app='京东')], has('购物车', '首页', '我的', '搜索')),
     ('京東回主畫面', [G(do='home')], home),
@@ -62,9 +62,10 @@ CHECKS = [
     ('字母清單回主畫面', [G(do='home')], home),
     # 微信搜尋框留著舊字：點下去再打字，框裡只能剩新字（232：clear）
     # 先在搜尋框打「蓝海乐」當舊字，再點框中間、打「测试群」（clear）：框裡只能剩「测试群」
-    ('微信搜尋框清舊字', [G(do='open', app='微信'), ('wechat_search', {}), G(do='type', text='蓝海乐'),
+    ('微信搜尋框清舊字', [G(do='open', app='微信'), ('wechat_list', {}), ('wechat_search', {}), G(do='type', text='蓝海乐'),
                     G(do='tap', x=0.3, y=0.098, aim=True), G(do='type', text='测试群', clear=True)], field_is('测试群')),
-    ('離開微信搜尋', [('tap_word', {'word': '取消', 'below': 0.15})], lambda ws: not any(t == '取消' and y < 0.15 for t, x, y in ws)),
+    # 233: left for WeChat's list (its tabs at the bottom), not only 「no 取消」 (03:52 passed with the search still up)
+    ('離開微信搜尋', [('wechat_leave_search', {})], lambda ws: any(t in ('通讯录', '通訊錄', '发现', '發現') and y > 0.85 for t, x, y in ws)),
     ('最後回主畫面', [G(do='home')], home),
 ]
 
@@ -87,6 +88,22 @@ async def special(kind, arg):
             if library_list(await ocr()):
                 break
         return 200, b'{}'
+    if kind == 'wechat_list':  # 233 (12-06): WeChat opened inside a chat (文件传输助手 with an IPA): back to its list by the
+        # edge swipe only, nothing in the chat read or touched; its search page (取消 at the top) is left as it is
+        for _ in range(2):
+            ws = await ocr()
+            if any(t in ('通讯录', '通訊錄', '发现', '發現') and y > 0.85 for t, x, y in ws) or any(t == '取消' and y < 0.15 for t, x, y in ws):
+                return 200, b'{"list": true}'
+            # 233 (03:50: the IPA's preview page took no edge swipe): its 「‹」 under the red time capsule (y 0.09, well
+            # below it), as a chat's and its search's
+            await lan_usb.call('POST', '/gesture', {'do': 'tap', 'x': 0.06, 'y': 0.095}, timeout=60)
+            await asyncio.sleep(1.0)
+        return 200, b'{"list": false}'
+    if kind == 'wechat_leave_search':  # 233: this WeChat's search has 「‹」 at its left, no 取消 (03:56)
+        ws = await ocr()
+        if any(t == '取消' and y < 0.15 for t, x, y in ws):
+            return await tap_word('取消', below=0.15)
+        return await lan_usb.call('POST', '/gesture', {'do': 'tap', 'x': 0.06, 'y': 0.1}, timeout=60)
     if kind == 'wechat_search':  # WeChat's search: from its list, its 搜尋 bar; already there, as it is
         ws = await ocr()
         if any(t == '取消' and y < 0.15 for t, x, y in ws):
