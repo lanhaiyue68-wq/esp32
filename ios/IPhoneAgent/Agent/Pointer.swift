@@ -2338,7 +2338,8 @@ import Foundation
                     // 202 (Echo 201 11-28 20:44: the ＋ panel's sideways drag went as one stroke in 0.29 s and the panel never
                     // turned to its page 2; the old walk, 20 units a move at ~0.12 s each, turned it): a sideways drag walks
                     // along its thumb's curve at the walk's pace — the path a Bezier curve, the pace a hand's
-                    for d in PadCurve.thumbPieces(from: from, toward: asked, end: to, step: Self.swipeStep) {
+                    for d in PadCurve.thumbPieces(from: from, toward: asked, end: to, step: Self.swipeStep,
+                                                  walk: !CommandChannel.onPad()) {  // 231: the phone's at the walk's pace
                         try await device.send("move \(d.0) \(d.1)")
                     }
                     (pos, stroked) = (to, true)

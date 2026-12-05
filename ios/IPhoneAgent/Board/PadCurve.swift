@@ -145,13 +145,18 @@ enum PadCurve {
     }
 
     /// The stroke's pieces (units) from `a` to the bent end `e`: it leaves toward `b` and turns as it goes.
-    static func thumbPieces(from a: (Int, Int), toward b: (Int, Int), end e: (Int, Int), step: Int) -> [(Int, Int)] {
+    /// 231 `walk` (the phone's held sideways drag, one `move` a piece): no piece longer than `step` — none of a stroke
+    /// command's 38 at most; the curve runs up to 1.2 × the line's pace at its start, the bend's up to 2 × at its end.
+    static func thumbPieces(from a: (Int, Int), toward b: (Int, Int), end e: (Int, Int), step: Int,
+                            walk: Bool = false) -> [(Int, Int)] {
         let p0 = (x: Double(a.0), y: Double(a.1)), asked = (x: Double(b.0 - a.0), y: Double(b.1 - a.1))
         let side = (x: Double(e.0 - b.0), y: Double(e.1 - b.1))
         let c1 = (x: p0.x + asked.x * 0.4, y: p0.y + asked.y * 0.4)
         let c2 = (x: p0.x + asked.x * 0.8 + side.x * 0.35, y: p0.y + asked.y * 0.8 + side.y * 0.35)
         let p3 = (x: Double(e.0), y: Double(e.1))
-        let n = min(38, max(4, Int((hypot(asked.x, asked.y) / Double(max(1, step))).rounded(.up))))
+        let n = walk
+            ? max(4, Int(((1.2 * hypot(asked.x, asked.y) + 2 * hypot(side.x, side.y)) / Double(max(1, step - 1))).rounded(.up)))
+            : min(38, max(4, Int((hypot(asked.x, asked.y) / Double(max(1, step))).rounded(.up))))
         var out: [(Int, Int)] = []
         var last = (0, 0)
         for i in 1...n {
