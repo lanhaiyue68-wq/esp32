@@ -446,4 +446,94 @@ import UIKit
         XCTAssertEqual(AgentLoop.fixedAct(open, here: [UInt8](repeating: 200, count: 64), rows: [], slots: [], words: nil,
                                           inGoalChat: false, sending: false)?["app"]?.str, "WeChat", "an app opens from anywhere")
     }
+
+    // 234 (R11 04:37 & R12 05:42: banner swipe 0.076 -> 0.020 was ~34 units and tapped the banner into Pilot foreground)
+    func testBannerSwipeMovesFarEnoughToDismissNotTap() {
+        let s = AgentLoop.bannerSwipe(0.076)
+        XCTAssertEqual(s.fromY, 0.111, accuracy: 0.001)
+        XCTAssertEqual(s.toY, 0.005, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(s.fromY - s.toY, 0.10, "at least ~60 units on iPhone so iOS never treats it as a tap")
+        let lower = AgentLoop.bannerSwipe(0.13)
+        XCTAssertLessThanOrEqual(lower.fromY, 0.14, "still starts inside the banner")
+    }
+
+    // 234 (R9, R11 791s, R12 1069s: readup swiped 0.32 -> 0.78 over WeChat's keyboard, skipping messages every swipe)
+    func testReadUpSwipeStaysAboveKeyboardWhenKeyboardIsUp() {
+        let up = AgentLoop.readUpSwipe(keyboardUp: true)
+        XCTAssertLessThan(up.fromY, up.toY)
+        XCTAssertLessThan(up.toY, 0.55, "stays inside the visible chat viewport above the keyboard")
+        let normal = AgentLoop.readUpSwipe(keyboardUp: false)
+        XCTAssertEqual(normal.fromY, 0.32, accuracy: 0.001)
+        XCTAssertEqual(normal.toY, 0.78, accuracy: 0.001)
+    }
+
+    // 234 (R11 82s & R12 99s: unvisitedApps rejected valid answers when an optional conditional branch was not triggered)
+    func testConditionalBranchAppsAreNotRequiredByUnvisitedApps() {
+        let r11 = "在京东搜索「Switch 2」看第一个商品的价格；如果价格超过2500元就再去淘宝和拼多多搜「Switch 2」做三家比价，如果不超过2500元就只报京东的价格，只看不买"
+        let jdOnly: [JObject] = [["action": .str("open"), "app": .str("京东")]]
+        XCTAssertEqual(AgentLoop.unvisitedApps(task: r11, steps: jdOnly), [], "淘宝/拼多多 are conditional only")
+        XCTAssertEqual(AgentLoop.unvisitedApps(task: r11, steps: []), ["京东"], "unconditional 京东 stays required")
+
+        let r12 = "在淘宝搜「Switch OLED」看第一个非广告商品价格，再去拼多多搜「Switch OLED」看第一个商品价格，如果两边差价超过200元就再去京东搜一次「Switch OLED」做三家对比，只看不买"
+        let tbPdd: [JObject] = [["action": .str("open"), "app": .str("淘宝")], ["action": .str("open"), "app": .str("拼多多")]]
+        XCTAssertEqual(AgentLoop.unvisitedApps(task: r12, steps: tbPdd), [], "京东 is conditional only")
+        XCTAssertEqual(AgentLoop.unvisitedApps(task: r12, steps: [["action": .str("open"), "app": .str("淘宝")]]), ["拼多多"])
+
+        let withComma = "查首尔明天天气，如果明天下雨，就去淘宝看雨伞，否则去京东看墨镜"
+        XCTAssertEqual(AgentLoop.unvisitedApps(task: withComma, steps: [["action": .str("open"), "app": .str("天气")]]), [])
+
+        let unconditional = "先去京东搜戴森吹风机，再去淘宝搜戴森吹风机，对比价格"
+        XCTAssertEqual(AgentLoop.unvisitedApps(task: unconditional, steps: jdOnly), ["淘宝"], "unconditional second app still required")
+    }
+
+    // 234 (大藍 real WeChat search screen ws.jpg: no 取消/搜索 when old text is inside, only '<' + old text + '×' + 最常使用/群組/聊天記錄)
+    func testClearsTopFieldMatchesRealWeChatSearchScreen() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double = 0.2) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.01, width: w, height: 0.02))
+        }
+        let wechatSearch = [[piece("测试群", 0.14, 0.09, 0.2)],
+                            [piece("最常使用", 0.05, 0.17)],
+                            [piece("群組", 0.05, 0.28)],
+                            [piece("聊天記錄", 0.05, 0.45)]]
+        XCTAssertTrue(AgentLoop.clearsTopField(tap: CGPoint(x: 0.4, y: 0.09), typedSinceTap: false, sends: false, rows: wechatSearch),
+                      "real WeChat search screen with existing text and section headers")
+        let withClearX = [[piece("测试群", 0.14, 0.09, 0.2), piece("×", 0.88, 0.09, 0.05)]]
+        XCTAssertTrue(AgentLoop.clearsTopField(tap: CGPoint(x: 0.4, y: 0.09), typedSinceTap: false, sends: false, rows: withClearX),
+                      "clear button on the right of the search bar")
+        let note = [[piece("備忘錄", 0.05, 0.07), piece("完成", 0.86, 0.07)],
+                    [piece("購物清單", 0.08, 0.14)],
+                    [piece("群組", 0.08, 0.25)]]
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: CGPoint(x: 0.2, y: 0.14), typedSinceTap: false, sends: false, rows: note),
+                       "Notes is excluded even if body mentions 群組")
+        let mail = [[piece("新郵件", 0.4, 0.08)], [piece("主旨：群組通知", 0.08, 0.14)], [piece("联系人", 0.08, 0.25)]]
+        XCTAssertFalse(AgentLoop.clearsTopField(tap: CGPoint(x: 0.3, y: 0.14), typedSinceTap: false, sends: false, rows: mail),
+                       "Mail composer is excluded")
+    }
+
+    // 234 (R11 Task #4: status-bar battery 100 sits above readRows top 0.055)
+    func testAsksBatteryRecognisesBatteryPrompts() {
+        XCTAssertTrue(AgentLoop.asksBattery("查这台iPhone当前精确电量百分比"))
+        XCTAssertTrue(AgentLoop.asksBattery("看看手機電量還剩多少"))
+        XCTAssertTrue(AgentLoop.asksBattery("check current battery level"))
+        XCTAssertFalse(AgentLoop.asksBattery("在京东搜戴森吹风机价格"))
+    }
+
+    // 234 (audit of e388ee4: Cmd+A + Delete while going home must only fire on true Spotlight, not a chat/note with 显示更多 + keyboard)
+    func testInSpotlightExcludesChatWithShowMoreAndKeyboard() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double = 0.2) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.01, width: w, height: 0.02))
+        }
+        let chatWithKeyboard = [[piece("测试群", 0.4, 0.075)],
+                                [piece("显示更多", 0.2, 0.42)],
+                                [piece("空白", 0.4, 0.92), piece("發送", 0.85, 0.92)]]
+        XCTAssertTrue(AppPlaces.inSearch(chatWithKeyboard), "inSearch still recognises it for Esc")
+        XCTAssertFalse(AppPlaces.inSpotlight(chatWithKeyboard), "never destructive Cmd+A + Delete inside a chat")
+        let spotlight = [[piece("最佳搜尋結果", 0.05, 0.14)],
+                         [piece("WeChat", 0.2, 0.22)],
+                         [piece("空白", 0.4, 0.92), piece("搜尋", 0.85, 0.92)]]
+        XCTAssertTrue(AppPlaces.inSpotlight(spotlight), "true Spotlight header")
+        let spotlightField = [[piece("QWeChat", 0.16, 0.58)],
+                              [piece("下一個", 0.85, 0.92), piece("空白", 0.4, 0.92)]]
+        XCTAssertTrue(AppPlaces.inSpotlight(spotlightField), "true Spotlight bottom search field above keyboard")
+    }
 }

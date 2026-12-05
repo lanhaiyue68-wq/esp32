@@ -201,12 +201,20 @@ enum AppPlaces {
                                 "在app中搜尋", "在app中搜索", "searchinapp", "搜尋appstore", "搜索appstore"]
     /// 233: words any page may show; Search's only with its keyboard or its field (inSearch).
     static let searchMoreWords = ["顯示較多", "显示更多", "showmore"]
-    static func inSearch(_ rows: [[CandidatePicker.Piece]]) -> Bool {
+    /// 234 (audit of e388ee4): true Home Screen Spotlight only (never an app/chat/note that happens to show 「显示更多」
+    /// while a keyboard is up). Only true Spotlight is safe to clear with Cmd+A + Delete while going home.
+    static func inSpotlight(_ rows: [[CandidatePicker.Piece]]) -> Bool {
         let pieces = rows.flatMap { $0 }
         if pieces.contains(where: { piece in
             let text = normalized(piece.text)
             return searchHeaders.contains { text.contains($0) }
         }) { return true }
+        return keyboardShown(rows) && pieces.contains { $0.text.hasPrefix("Q") && (0.5...0.65).contains($0.box.midY) && $0.box.midX < 0.5 }
+    }
+
+    static func inSearch(_ rows: [[CandidatePicker.Piece]]) -> Bool {
+        if inSpotlight(rows) { return true }
+        let pieces = rows.flatMap { $0 }
         // 233 (Gemini review 12-06): 显示更多 shows on many pages (a chat's, a web page's, App Store's); it is Search's
         // only with a keyboard up or a search field at the top
         if pieces.contains(where: { p in searchMoreWords.contains { normalized(p.text).contains($0) } }),
@@ -214,8 +222,7 @@ enum AppPlaces {
                let t = normalized(p.text)
                return p.box.midY < 0.15 && (p.text.hasPrefix("Q") || t.contains("搜尋") || t.contains("搜索") || t.contains("search"))
            }) { return true }
-        // No results yet: its field above a keyboard, its magnifier read as a Q ("Q瀏覽器").
-        return keyboardShown(rows) && pieces.contains { $0.text.hasPrefix("Q") && (0.5...0.65).contains($0.box.midY) && $0.box.midX < 0.5 }
+        return false
     }
 
     /// A Home Screen page: its Search pill, or names in the four icon columns. Apps have many short labels too (the
@@ -647,9 +654,11 @@ extension AppModel {
             if let frame = await freshFrame() { rows = await CandidatePicker.rowsOffMain(in: frame, top: 0.02, bottom: 0.7) }
         }
         if now() - waitedFrom >= 0.4 { DebugLog.write(String(format: "open %@: Search's results looked for %.1f s more", name, now() - waitedFrom)) }
+        var usedReturn = false
         if AppPlaces.returnOpens(rows) {
             // The keyboard's own Return: the board's Enter does nothing with it up.
             if await !keyboardBridge.type("", enter: true, within: 3) { try await pointer.key("enter") }
+            usedReturn = true
             DebugLog.write("open \(name): Return, Search says it opens")
         } else if let spot = AppPlaces.searchResult(name, in: rows) {
             try await pointer.tap(spot.x, spot.y)
@@ -660,8 +669,21 @@ extension AppModel {
         }
         try? await Task.sleep(nanoseconds: 900_000_000)
         if let after = await homeRows(top: 0.02), AppPlaces.inSearch(after) || AppPlaces.looksLikeHome(after) {
-            DebugLog.write("open \(name): Search is still up after opening; not opened")
-            return .unusable
+            // 234 (R11 18:39 & 18:42): when Return did not launch the app (e.g. keyboardBridge timed out and hardware
+            // Enter did nothing with system Pinyin up), fall back to tapping the Search result directly.
+            if usedReturn, AppPlaces.inSearch(after),
+               let spot = AppPlaces.searchResult(name, in: after) ?? AppPlaces.searchResult(name, in: rows) {
+                DebugLog.write("open \(name): Return did not open it; tapping its Search result directly")
+                try await pointer.tap(spot.x, spot.y)
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                if let afterTap = await homeRows(top: 0.02), AppPlaces.inSearch(afterTap) || AppPlaces.looksLikeHome(afterTap) {
+                    DebugLog.write("open \(name): Search is still up after tapping result; not opened")
+                    return .unusable
+                }
+            } else {
+                DebugLog.write("open \(name): Search is still up after opening; not opened")
+                return .unusable
+            }
         }
         await feed.settled(quiet: 0.8, least: 0.2, most: 4)
         return .opened

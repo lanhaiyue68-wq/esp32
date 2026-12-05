@@ -2702,7 +2702,7 @@ import Foundation
                 // tapping away did nothing, five times, twice, with no flick home; the run then said 行事曆 was not on the
                 // phone. And with no keyboard up, Cmd+A and Delete could reach a note. Search with its keyboard is emptied
                 // once; anything else that reads as Search, or the same again, is left by the flick home.
-                if !emptied, await keyboardIsUp(rows, shown) {
+                if !emptied, AppPlaces.inSpotlight(rows), await keyboardIsUp(rows, shown) {
                     // 233 (大藍 12-06 03:51, the checklist on 233: WeChat opened by Search, the flick home brought Search
                     // back with 「WeChat」 in it, seen at the second look (past attempt 0): Esc, a flick, a page swipe, six
                     // tries and still Search. Measured over USB 03:54–03:55: there the first Esc did nothing, a second

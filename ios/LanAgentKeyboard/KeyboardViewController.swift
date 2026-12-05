@@ -128,8 +128,11 @@ final class KeyboardViewController: UIInputViewController {
                 return
             }
             // A return alone (the iPhone watch's own return, a search's return): as before, at once.
+            // 234 (R11 19:37:27): clear the stale "已填入：..." label once Return sends so vision done-check never
+            // mistakes the keyboard's old status bar for an unsent draft.
             if job.text.isEmpty && job.enter {
                 self.textDocumentProxy.insertText("\n")
+                self.status.text = "\(Self.name) 輸入法：已送出"
                 self.exchange(KeyboardLink.line(.done(id: job.id, ok: true))) { _ in self.busy = false }
                 return
             }
@@ -170,6 +173,8 @@ final class KeyboardViewController: UIInputViewController {
                     if !sent {
                         if before?.hasSuffix("\n") == true { self.textDocumentProxy.deleteBackward() }
                         self.status.text = "\(Self.name)：發送鍵沒有送出（變成換行）"
+                    } else {
+                        self.status.text = "\(Self.name) 輸入法：已發送"
                     }
                     self.exchange(KeyboardLink.line(.done(id: job.id, ok: sent))) { _ in
                         self.busy = false

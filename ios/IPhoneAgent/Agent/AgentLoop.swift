@@ -592,6 +592,7 @@ extension Pointer: Gestures {}
     /// 232: this type goes into a search box at the top, emptied first (AppModel's keyboardType reads it).
     private(set) var clearsField = false
     private(set) var typedSinceTap = false  // 233: a type went in since the last tap (reset by every tap and every run)
+    private var readUpDone: [String: Int] = [:]  // 234: per-run readup misses per target (stops endless 40-screen loops)
     /// 233: a tap's spot kept for the type after it, which then goes into a field not yet typed into.
     func markTap(_ spot: CGPoint) { (lastTap, typedSinceTap) = (spot, false) }
     func markTyped() { typedSinceTap = true }
@@ -599,6 +600,7 @@ extension Pointer: Gestures {}
     func clearRunMarks() {
         (pasteHopOff, lastTap, typedInto, inkSeen, deadTaps, returnSent) = (false, nil, nil, nil, [], false)
         typedSinceTap = false  // 233 (Gemini review 12-06)
+        readUpDone = [:]
     }
     /// WeChat watch send: the target chat's row (0-1) when this frame is the chat list showing it once; nil otherwise.
     var rowTarget: ((Data) -> CGPoint?)?
@@ -1046,14 +1048,38 @@ extension Pointer: Gestures {}
                                   with: " ", options: .regularExpression)
     }
 
+    /// 234 (R11 82s & R12 99s): apps named only inside conditional branches (e.g. "如果价格超过2500元就再去淘宝和拼多多搜",
+    /// "如果两边差价超过200元就再去京东搜一次") are optional — when the condition is false, the run must not be refused
+    /// for never visiting them.
+    static func withoutConditionalApps(_ goal: String) -> String {
+        var s = goal
+        // Conditional conjunction + optional comma + action clause ("如果……，就再去淘宝…")
+        s = s.replacingOccurrences(
+            of: #"(?:如果|假如|假设|若是|要是|倘若|如若|若(?!干))[^。；;！!？?\n]{0,60}?[，,]?\s*(?:就|才|则|再去|改去|改为|需要|再)[^，,。；;！!？?\n]*"#,
+            with: " ", options: .regularExpression)
+        // Remaining single-clause conditional or fallback branch ("否则去京东…", "如果淘宝更便宜")
+        s = s.replacingOccurrences(
+            of: #"(?:如果|假如|假设|若是|要是|倘若|如若|否则|不然)[^，,。；;！!？?\n]*"#,
+            with: " ", options: .regularExpression)
+        // Numeric threshold condition without leading 如果 ("超过2500元就再去淘宝和拼多多搜…")
+        s = s.replacingOccurrences(
+            of: #"(?:超过|高于|大于|低于|小于|不到|不足|不超过|满|达不到)\s*\d[^，,。；;！!？?\n]{0,24}(?:就|才|则|再)[^，,。；;！!？?\n]*"#,
+            with: " ", options: .regularExpression)
+        // English conditional clause
+        s = s.replacingOccurrences(
+            of: #"\bif\b[^.,;!?\n]{0,80}"#,
+            with: " ", options: .regularExpression)
+        return s
+    }
+
     static func unvisitedApps(task: String, steps: [JObject]) -> [String] {
         if steps.contains(where: { $0["action"]?.str == "takeover" }) { return [] }  // the user did part of it by hand
         // 12-05 list #4 (12-04 10:48Z and 22:5x over the Duet server: a reply whose words named 天气 and 抖音 was refused
         // "never went into 天气" three times after it was sent): apps named in the words to send are no apps to go into.
         var task = task
         for words in messageParts(task) where !words.isEmpty { task = task.replacingOccurrences(of: words, with: " ") }
-        var goal = Self.withoutSettingUp(AppNames.hans(task).lowercased().replacingOccurrences(
-            of: #"(不要|不用|不必|别|勿|禁止)[^，,。；;！!？?\n]*"#, with: " ", options: .regularExpression))
+        var goal = Self.withoutConditionalApps(Self.withoutSettingUp(AppNames.hans(task).lowercased().replacingOccurrences(
+            of: #"(不要|不用|不必|别|勿|禁止)[^，,。；;！!？?\n]*"#, with: " ", options: .regularExpression)))
         // D140, 145's CI: 用Safari搜索“深圳天气” asked for 天气 to be opened, and App Store 搜索“高德地图” for 高德. Words
         // searched for are no app to go into.
         goal = goal.replacingOccurrences(of: #"((?:搜索|搜|查找)\s*[“"「])[^”"」]{1,40}([”"」])"#, with: "$1 $2",
@@ -2338,6 +2364,12 @@ extension Pointer: Gestures {}
     /// middle before it is the top.
     static let readUpX = Double(marginX) / 1000
 
+    /// 234 (R9, R11 791s, R12 1069s): when WeChat's keyboard stays up, the visible chat viewport is only y=0.12..0.55;
+    /// swiping 0.32->0.78 moved farther than the viewport and ended over the keyboard, skipping messages every swipe.
+    static func readUpSwipe(keyboardUp: Bool) -> (fromY: Double, toY: Double) {
+        keyboardUp ? (0.22, 0.48) : (0.32, 0.78)
+    }
+
     /// D27: a read up a chat, oldest first: each screen's rows not seen on the screens below it go before what came
     /// before (a screen further up shows older messages). `screens` are in the order read, newest first.
     static func readUpMerge(_ screens: [[String]]) -> [String] {
@@ -2822,26 +2854,58 @@ extension Pointer: Gestures {}
                                                           options: [.regularExpression, .caseInsensitive]) == nil
     }
 
+    /// 234 (R11 04:37 & R12 05:42): swiping y (0.076) -> max(0.02, y - 0.08) was only ~34 units on iPhone and iOS
+    /// often treated it as a tap on the banner, bringing Pilot to foreground. Start inside the banner body and flick
+    /// well past the top edge (~64 units).
+    static func bannerSwipe(_ y: Double) -> (fromY: Double, toY: Double) {
+        (min(0.14, y + 0.035), 0.005)
+    }
+
     /// 231: a quick stroke up from the banner's title, as a thumb sends a notice away.
     private func swipeBannerAway(_ y: Double, _ phone: Gestures) async throws {
+        let stroke = Self.bannerSwipe(y)
+        lastActed = now()
         if let pointer = phone as? Pointer {
-            try await pointer.flick(0.5, y, 0.5, max(0.02, y - 0.08))
+            try await pointer.flick(0.5, stroke.fromY, 0.5, stroke.toY)
         } else {
-            try await phone.swipe(0.5, y, 0.5, max(0.02, y - 0.08), hold: false)
+            try await phone.swipe(0.5, stroke.fromY, 0.5, stroke.toY, hold: false)
         }
+        lastActed = now()
         try? await Task.sleep(nanoseconds: 600_000_000)
+    }
+
+    /// 234 (R11 Task #4): status-bar battery percentage (y≈0.038) sits above readRows's top 0.055.
+    static func asksBattery(_ goal: String) -> Bool {
+        AppNames.hans(goal).lowercased().range(of: #"电量|电池|battery"#, options: .regularExpression) != nil
     }
 
     /// 232: a type is the first after a tap on a field at the top (a search box), outside a reply being sent.
     /// 233 (Gemini review 12-06): the field's row (as last seen) shows 取消, 搜索/搜尋/Search or a magnifier read as a Q at
     /// its left: a note's title, an event's or a mail's subject is no search box.
+    /// 234 (大藍 real WeChat search screen ws.jpg): top bar has '<' + old text + '×' with no 取消/搜索 when text is already
+    /// in the field, and search result section headers (最常使用/群組/聊天記錄) sit below; also recognise those.
     static func clearsTopField(tap: CGPoint?, typedSinceTap: Bool, sends: Bool, rows: [[CandidatePicker.Piece]]) -> Bool {
         guard let tap, !sends, !typedSinceTap, tap.y <= 0.16 else { return false }
-        return rows.joined().contains { p in
+        let pieces = rows.joined()
+        let rowCue = pieces.contains { p in
             guard abs(Double(p.box.midY) - Double(tap.y)) <= 0.035 else { return false }
             let t = AppNames.hans(p.text).filter { !$0.isWhitespace }.lowercased()
-            return ["取消", "cancel"].contains(t) || t.contains("搜索") || t.contains("search")
+            return ["取消", "cancel"].contains(t)
+                || (["×", "✕", "⊗", "x"].contains(t) && p.box.minX >= 0.72)
+                || t.contains("搜索") || t.contains("search")
                 || (t.hasPrefix("q") && t.count >= 2 && p.box.minX < 0.25 && p.box.midY <= 0.16)
+        }
+        if rowCue { return true }
+        let excluded = pieces.contains { p in
+            let t = AppNames.hans(p.text).filter { !$0.isWhitespace }.lowercased()
+            return t == "备忘录" || t == "新邮件" || t.hasPrefix("主旨") || t.hasPrefix("收件人") || t.hasPrefix("主题:") || t.hasPrefix("主题：")
+        }
+        guard !excluded else { return false }
+        let searchHeaders = ["最常使用", "联系人", "群组", "聊天记录", "搜索历史", "历史搜索", "热门搜索", "搜索发现", "综合", "销量"]
+        return pieces.contains { p in
+            guard p.box.midY > 0.12 && p.box.midY < 0.75 else { return false }
+            let t = AppNames.hans(p.text).filter { !$0.isWhitespace }.lowercased()
+            return searchHeaders.contains(t)
         }
     }
 
@@ -7062,6 +7126,13 @@ extension Pointer: Gestures {}
         }
         // 12-05 list #7/#18: what this screen shows in numbers, kept for the run (a value told must be one read)
         seenNumbers.formUnion(Self.numberKeys(in: readRows.joined().map(\.text).joined(separator: " ")))
+        // 234 (R11 Task #4): status-bar battery percentage (y≈0.038) sits above readRows's top 0.055; read top-right
+        // status bar into seenNumbers only when the task asks about battery.
+        if let shown = readFrame, Self.asksBattery(task) {
+            let statusRows = await CandidatePicker.rowsOffMain(in: shown, top: 0.01, bottom: 0.065)
+            let batteryText = statusRows.joined().filter { $0.box.minX >= 0.72 }.map(\.text).joined(separator: " ")
+            seenNumbers.formUnion(Self.numberKeys(in: batteryText))
+        }
         seenPairs.formUnion(Self.hanPairs(readRows.joined().map(\.text).joined(separator: " ")))  // 231
         // 231: a fixed route being followed gives this step, not the model
         if following != nil {
@@ -7481,8 +7552,28 @@ extension Pointer: Gestures {}
             // D27, user 11-15 (客户场景: 微信群或个人聊天记录爬楼): reading back through a chat was a swipe and a model call a
             // screen. Up to readUpScreens screens are scrolled and read on the phone, the text only, until the words
             // given or the top (nothing moves), and what was read goes into the notes oldest first.
-            let targets = Self.readUpTargets(a["until"]?.str ?? "")  // D133
-            var screens: [[String]] = [], last: [String] = [], top = false, still = 0
+            let until = a["until"]?.str ?? ""
+            let readKey = AppNames.hans(until).filter { !$0.isWhitespace }.lowercased()
+            // 234 (R9, R11 791s, R12 1069s): stop endless repeated readup loops when this target was already searched
+            // twice without a hit (or already hit the top of the chat).
+            if (readUpDone[readKey] ?? 0) >= 2 {
+                DebugLog.write("readup: already searched for \(until.isEmpty ? "(top)" : until) repeatedly; refusing repeat loop")
+                notes.append("往上读「\(until)」已经到顶或重复查过，没有找到更早的匹配消息，请直接根据已读到的记录回答或说明未找到，不要再调用 readup。")
+                break
+            }
+            // 234: if the keyboard is up, dismiss it first with a gentle drag down on the upper chat area so swipes
+            // don't skip over hidden messages or land on keyboard keys.
+            var kbUp = await keyboardNowUp()
+            if kbUp {
+                try? await phone.swipe(0.5, 0.25, 0.5, 0.42, hold: false)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                kbUp = await keyboardNowUp()
+                DebugLog.write("readup: keyboard was up; after dismiss drag keyboardUp=\(kbUp)")
+            }
+            let stroke = Self.readUpSwipe(keyboardUp: kbUp)
+            let readBottom = kbUp ? 0.55 : 0.88
+            let targets = Self.readUpTargets(until)  // D133
+            var screens: [[String]] = [], last: [String] = [], top = false, still = 0, found = false
             var chat: String?, untitled = 0  // D172
             for i in 0..<Self.readUpScreens {
                 guard let frame = await freshFrame() else { break }
@@ -7495,7 +7586,7 @@ extension Pointer: Gestures {}
                     break
                 }
                 untitled = title == nil ? untitled + 1 : 0
-                let rows = await CandidatePicker.rowsOffMain(in: frame, top: 0.1, bottom: 0.88).map(Self.readUpLine)
+                let rows = await CandidatePicker.rowsOffMain(in: frame, top: 0.1, bottom: readBottom).map(Self.readUpLine)
                 // D143, s6 on 145: "一直读到11月14日" stopped after 5 screens at 11月17日凌晨 as "the top": nothing moved
                 // once, while WeChat was loading older messages (or the swipe was lost). The top is the same screen after
                 // two more swipes, each after a wait.
@@ -7504,18 +7595,19 @@ extension Pointer: Gestures {}
                     still += 1
                     try await Task.sleep(nanoseconds: 1_500_000_000)
                     let x = still == 1 ? 0.5 : Self.readUpX  // D164
-                    try await phone.swipe(x, 0.32, x, 0.78, hold: true)
+                    try await phone.swipe(x, stroke.fromY, x, stroke.toY, hold: true)
                     await screen?.settled()
                     continue
                 }
                 still = 0
                 screens.append(rows)
                 last = rows
-                if rows.contains(where: { Self.readUpHits($0, targets) }) { break }  // 231
-                try await phone.swipe(Self.readUpX, 0.32, Self.readUpX, 0.78, hold: true)  // D164
+                if rows.contains(where: { Self.readUpHits($0, targets) }) { found = true; break }  // 231
+                try await phone.swipe(Self.readUpX, stroke.fromY, Self.readUpX, stroke.toY, hold: true)  // D164
                 await screen?.settled()
             }
-            notes.append(Self.readUpNote(Self.readUpMerge(screens), screens: screens.count, until: a["until"]?.str ?? "", top: top))
+            if !found { readUpDone[readKey] = top ? 2 : (readUpDone[readKey] ?? 0) + 1 }
+            notes.append(Self.readUpNote(Self.readUpMerge(screens), screens: screens.count, until: until, top: top))
         case "path":
             let pts = a["smooth"]?.bool == true ? smoothCurve(points(a)) : points(a)
             try await phone.drag(pts.map { CGPoint(x: $0.x / 1000, y: $0.y / 1000) }, hold: true)

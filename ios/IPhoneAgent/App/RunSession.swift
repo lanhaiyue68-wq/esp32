@@ -276,7 +276,11 @@ extension AppModel {
         live.end((outcome.mood, last.map(StepText.line) ?? ""))
         runs.reload()
         let summary = String(localized: "\(moveCount) steps · \(seconds.durationText)")
-        switch watching ? Outcome.running : outcome {  // WeChat watch: no notification per check
+        // 234 (R11 04:37 & R12 05:42): cloud runs finish back-to-back; posting a local banner at the end of one task
+        // dropped it straight over the top of the next task's screen, and dismissing it could tap the banner and pull
+        // Pilot to the foreground. Treat cloud runs like watching: no per-task local banner or openReview.
+        let silent = watching || cloud.current != nil
+        switch silent ? Outcome.running : outcome {
         case .done:
             Haptics.success()
             let answer = last?["answer"]?.str ?? agent.task
@@ -289,7 +293,7 @@ extension AppModel {
         if let intent = currentIntent {
             intents.record(intent.id, RunStat(run: runID, ok: outcome == .done, seconds: seconds))
         }
-        if !watching && (outcome != .stopped || UIApplication.shared.applicationState == .active) { openReview(run: runID) }
+        if !silent && (outcome != .stopped || UIApplication.shared.applicationState == .active) { openReview(run: runID) }
         moodReset?.cancel()
         moodReset = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
