@@ -2708,9 +2708,21 @@ import Foundation
                 } else {
                     // D219, 157 over USB (11-22): six flicks never left Spotlight (its keyboard up), and the run gave up
                     // on 微信 after 31 s; Esc on the board's keyboard left it at once. Esc first, then the flick.
-                    log("home: a search screen (Search or an app's own); Esc, then flicking home")
+                    // 232 (checklist 12-06 00:40 and 231's 12-05 23:48, both from WeChat opened by Search: after the first
+                    // flick a search screen was read; Esc closed it onto the Home Screen, and the flick sent with it, there,
+                    // opened the app switcher: 19–21 s and no Home Screen): after Esc the screen is looked at first; the
+                    // flick only when it is still not the Home Screen
+                    log("home: a search screen (Search or an app's own); Esc first")
                     try await key("esc")
-                    try await Task.sleep(nanoseconds: 300_000_000)
+                    try await Task.sleep(nanoseconds: 600_000_000)
+                    if let after = screen.frame {
+                        let again = await CandidatePicker.rowsOffMain(in: after, top: 0.02, bottom: 1)
+                        if AppPlaces.looksLikeHome(again) {
+                            log("home: Esc closed it; the Home Screen")
+                            return again
+                        }
+                    }
+                    log("home: still no Home Screen after Esc; flicking home")
                     try await flickHome()
                 }
             } else if await keyboardIsUp(rows, shown) {
