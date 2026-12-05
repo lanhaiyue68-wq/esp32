@@ -67,7 +67,7 @@ QUESTIONS = ['首尔明天最低气温几度？', '京东上「Switch 2」搜出
              '小红书搜「弘大咖啡」，第一篇笔记有多少收藏？', 'App Store里「抖音」的评分是多少？', '大蓝这台iPhone现在电量多少？',
              '淘宝搜「韩国面膜」，第一个商品的店铺叫什么？只看不买', '抖音搜「明洞」，第一个视频有多少点赞？',
              '东京明天会下雨吗？', '拼多多搜「保温杯」，第一个商品多少钱？只看不买']
-BACK = [{'app': 'wechat', 'chat': '测试群'}] * 3 + [{'app': 'wework', 'chat': '企微测试群'}, {'app': 'wechat', 'chat': '蓝海乐'}]
+BACK = [{'app': 'wechat', 'chat': '测试群'}] * 3 + [{'app': 'wework', 'chat': '企微测试群'}, {'app': 'wechat', 'chat': '主人蓝海乐'}]
 
 
 def now():
@@ -149,10 +149,10 @@ def one_round(r, until):
         mine[stress.add(PORT, 'phone_task', {'instruction': q}, 'any', back)] = (f'大藍L{level}', back['chat'] + '|' + q)
     for k in range(n_named):  # a tester in 测试群 names 大藍; the order line hands it over
         q = random.choice(pool)
-        say('heard in 测试群:', '大蓝，' + q[:30], '→', heard('测试群', '蓝海乐', '大蓝，' + q) or '(小藍不出声)')
-    say('heard in 私信:', heard('蓝海乐', '蓝海乐', '让大蓝' + random.choice(LEVELS[1])) or '(none)')
+        say('heard in 测试群:', '大蓝，' + q[:30], '→', heard('测试群', '主人蓝海乐', '大蓝，' + q) or '(小藍不出声)')
+    say('heard in 私信:', heard('主人蓝海乐', '主人蓝海乐', '让大蓝' + random.choice(LEVELS[1])) or '(none)')
     for k in range(2):
-        heard('蓝海乐', '蓝海乐', f'在测试群发：【夜测{r}-私信代发{k + 1}】{now()} 小蓝代主人发的')
+        heard('主人蓝海乐', '主人蓝海乐', f'在测试群发：【夜测{r}-私信代发{k + 1}】{now()} 小蓝代主人发的')
     stress.add(PORT, 'device_status', {}, 'any')
 
     sends = 0

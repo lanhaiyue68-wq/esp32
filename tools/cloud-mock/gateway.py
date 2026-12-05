@@ -99,10 +99,17 @@ def pick(d):
 
 
 NAMES = {'home_iphone_01': '大蓝', 'ipad_xiaolan_01': '小蓝'}
-# 12-06 (user: 「貓和老鼠頭像的那個個微的號是改成主人藍海樂」「(哆啦A夢那位) 也叫蓝海乐」): on 大藍's WeChat the owner is
-# the friend under the remark 「主人蓝海乐」, and another friend is named 蓝海乐 itself. 大藍 is sent to the remark (only the
-# owner has it) and only that chat is approved; 小藍's names stay as they are (its sends keep the chat given).
-ON_DALAN = {'蓝海乐': '主人蓝海乐'}
+# 12-06 (user: 「貓和老鼠頭像的那個個微的號是改成主人藍海樂」「(哆啦A夢那位) 也叫蓝海乐」「小藍這邊他也是的」): on both
+# 大藍's and 小藍's WeChat the owner is the friend under the remark 「主人蓝海乐」, and another friend is named 蓝海乐 itself.
+# A WeChat send meant for the owner goes to the remark (only the owner has it); only that chat is approved.
+OWNER_NAMES = {'蓝海乐': '主人蓝海乐'}
+
+
+def on_phone(where):
+    """The chat as the devices' WeChat shows it (OWNER_NAMES); WeCom's names as given."""
+    if not where or where.get('app', 'wechat') != 'wechat':
+        return where
+    return {**where, 'chat': OWNER_NAMES.get(where.get('chat'), where.get('chat'))}
 TRUST_FIRST, PINNED = set(), {}  # --trust-first-key home_iphone_01: its own key, pinned on its first beat
 REPLY = {}  # --reply-to wechat:蓝海乐 → {'app': 'wechat', 'chat': '蓝海乐'}: a query's result back to the owner's WeChat
 
@@ -140,12 +147,13 @@ def new_task(tid, kind, inp, target, **extra):
 
 
 def by_xiaolan(rid, where, text, of):
+    where = on_phone(where)  # 12-06
     new_task(rid, 'wechat_send', {**where, 'text': text}, 'ipad_xiaolan_01', reply_of=of)
     queue.append(rid)
     log('reply_home', {'task_id': rid, 'of': of, 'by': '小蓝', 'chat': where.get('chat'), 'text': text[:80]})
 
 
-SEND_CHATS = ('测试群', '企微测试群', '蓝海乐')
+SEND_CHATS = ('测试群', '企微测试群', '主人蓝海乐', '蓝海乐')  # 蓝海乐: the owner, sent to 主人蓝海乐
 FOR_XIAOLAN = re.compile(r'^(?:大[蓝藍][，,\s]*)?(?:你)?(?:去|帮我)?(?:让|叫|请|喊|找|通知|交给)\s*小[蓝藍]\s*(?:去|帮我|帮忙|给我|来)?\s*[，,:：]?\s*')
 SEND_ORDER = re.compile(r'^(?:去|到)?在?\s*(?:(微信|个微|企微|企业微信)(?:的|里|上)?\s*)?[「“"]?([^「」“”"\s]+?)[」”"]?\s*(?:里面|里|上)?\s*'
                         r'(?:发|说)(?:一下|一句|一条|个)?\s*[:：,，]?\s*(.+)$', re.S)
@@ -158,9 +166,12 @@ def handoff_job(text):
         return None
     rest = text.strip()[m.end():].strip()
     o = SEND_ORDER.match(rest)
-    if o and o.group(2) in SEND_CHATS:
-        app = 'wework' if o.group(1) in ('企微', '企业微信') or o.group(2) == '企微测试群' else 'wechat'
-        return 'wechat_send', {'app': app, 'chat': o.group(2), 'text': o.group(3).strip()}
+    # 12-06: 「在企微测试群发」 read 企微 as the app and 测试群 as the chat (WeCom has no 测试群): the two together are the name
+    name = (o.group(1) or '') + o.group(2) if o and (o.group(1) or '') + o.group(2) in SEND_CHATS else (o.group(2) if o else '')
+    if o and name in SEND_CHATS:
+        app = 'wework' if o.group(1) in ('企微', '企业微信') or name == '企微测试群' else 'wechat'
+        chat = name if app == 'wework' else OWNER_NAMES.get(name, name)  # 12-06
+        return 'wechat_send', {'app': app, 'chat': chat, 'text': o.group(3).strip()}
     if re.search(r'状态|电量|在线|还在吗', rest):
         return 'device_status', {}
     return None
@@ -210,7 +221,7 @@ def reply_home(t, d):
     # not in goes straight to 小藍.
     if d == PRIMARY and member(d, 'wechat', chat) is not False and online(d):
         rid = 'reply-' + t['task_id']
-        chat_here = ON_DALAN.get(chat, chat)  # 12-06: the name on 大藍's own WeChat
+        chat_here = OWNER_NAMES.get(chat, chat)  # 12-06: the name on 大藍's own WeChat (a 企微 group's too)
         # the goal only, not how (user 12-04: the server gives jobs and watches; the phone works out the way itself)
         # 12-05 round 7: twice the words were taken for a job (a failed one finished in 淘宝 for eight minutes, a done one
         # done again); only sending them is this job
@@ -239,7 +250,7 @@ def check_send(t):
     same = said == want or (len(said) >= 0.6 * len(want) and want.startswith(said))
     # 12-05 20:05: 大藍's WeChat shows the owner's chat under the remark 「主人蓝海乐」 (user: 「改成主人藍海樂」); a person's
     # chat with a remark before its name is that chat, a group's name only whole (测试群 is not 企微测试群)
-    chat = t.get('reply_chat') or where.get('chat') or ''  # 12-06: 大藍's own name for it (ON_DALAN)
+    chat = t.get('reply_chat') or where.get('chat') or ''  # 12-06: 大藍's own name for it (OWNER_NAMES)
     named = dest == chat or (bool(chat) and not chat.endswith('群') and not dest.endswith('群') and dest.endswith(chat)
                              and len(dest) - len(chat) <= 4)
     ok = req.get('action') == 'send_message' and named and same
@@ -358,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
                 job = handoff_job(str(body.get('text') or ''))
                 if not job or not where.get('chat'):
                     log('handoff_refused', {'from': parts[3], 'text': str(body.get('text') or '')[:80]})
-                    return self.reply(422, {'error': '小蓝只能在测试群、企微测试群、蓝海乐里发消息，或报告自己的状态'})
+                    return self.reply(422, {'error': '小蓝只能在测试群、企微测试群、主人蓝海乐里发消息，或报告自己的状态'})
                 kind, inp = job
                 tid = str(uuid.uuid4())
                 t = new_task(tid, kind, inp, 'ipad_xiaolan_01', reply_to=where)
