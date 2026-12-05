@@ -99,6 +99,10 @@ def pick(d):
 
 
 NAMES = {'home_iphone_01': '大蓝', 'ipad_xiaolan_01': '小蓝'}
+# 12-06 (user: 「貓和老鼠頭像的那個個微的號是改成主人藍海樂」「(哆啦A夢那位) 也叫蓝海乐」): on 大藍's WeChat the owner is
+# the friend under the remark 「主人蓝海乐」, and another friend is named 蓝海乐 itself. 大藍 is sent to the remark (only the
+# owner has it) and only that chat is approved; 小藍's names stay as they are (its sends keep the chat given).
+ON_DALAN = {'蓝海乐': '主人蓝海乐'}
 TRUST_FIRST, PINNED = set(), {}  # --trust-first-key home_iphone_01: its own key, pinned on its first beat
 REPLY = {}  # --reply-to wechat:蓝海乐 → {'app': 'wechat', 'chat': '蓝海乐'}: a query's result back to the owner's WeChat
 
@@ -206,14 +210,15 @@ def reply_home(t, d):
     # not in goes straight to 小藍.
     if d == PRIMARY and member(d, 'wechat', chat) is not False and online(d):
         rid = 'reply-' + t['task_id']
+        chat_here = ON_DALAN.get(chat, chat)  # 12-06: the name on 大藍's own WeChat
         # the goal only, not how (user 12-04: the server gives jobs and watches; the phone works out the way itself)
         # 12-05 round 7: twice the words were taken for a job (a failed one finished in 淘宝 for eight minutes, a done one
         # done again); only sending them is this job
-        say = (f'在微信「{chat}」里发这句话，原文照发：{text}　只发这一句：句子里说的事别的任务已经做过了，不要再去做、不要去查，'
-               f'也不要改字。没有这个聊天就回答“找不到「{chat}」”，不要发给别人。')
+        say = (f'在微信「{chat_here}」里发这句话，原文照发：{text}　只发这一句：句子里说的事别的任务已经做过了，不要再去做、不要去查，'
+               f'也不要改字。没有这个聊天就回答“找不到「{chat_here}」”，不要发给别人。')
         # the send waits for approval: the server lets it go only into that chat with those words (check_send)
         new_task(rid, 'phone_task', {'instruction': say}, d, reply_of=t['task_id'], reply_where=where, reply_text=text,
-                 requires_approval_before_external_action=True)
+                 reply_chat=chat_here, requires_approval_before_external_action=True)
         queue.insert(0, rid)  # 大藍's next job: the reply to what it just found
         log('reply_home', {'task_id': rid, 'of': t['task_id'], 'by': '大蓝', 'chat': chat, 'app': app, 'text': text[:80]})
         return
@@ -234,7 +239,7 @@ def check_send(t):
     same = said == want or (len(said) >= 0.6 * len(want) and want.startswith(said))
     # 12-05 20:05: 大藍's WeChat shows the owner's chat under the remark 「主人蓝海乐」 (user: 「改成主人藍海樂」); a person's
     # chat with a remark before its name is that chat, a group's name only whole (测试群 is not 企微测试群)
-    chat = where.get('chat') or ''
+    chat = t.get('reply_chat') or where.get('chat') or ''  # 12-06: 大藍's own name for it (ON_DALAN)
     named = dest == chat or (bool(chat) and not chat.endswith('群') and not dest.endswith('群') and dest.endswith(chat)
                              and len(dest) - len(chat) <= 4)
     ok = req.get('action') == 'send_message' and named and same
