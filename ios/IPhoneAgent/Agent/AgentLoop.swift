@@ -3167,9 +3167,9 @@ extension Pointer: Gestures {}
         + "the method now: reload, go back, or another way to the same result. A website that stays blank is not reachable "
         + "from here: type another search site in the address bar (www.baidu.com, cn.bing.com)."
     static let circleReason = "Refused: you already left this same screen this way twice and came back to it. Leaving does "
-        + "not make it go away. Deal with what is on it: a sheet or permission prompt belongs to the app, answer it with the "
-        + "smallest choice (不允許, 不分享, 稍後, 關閉, Not Now), then go on. If what the goal asks for is already done or on "
-        + "this screen, finish: answer done."
+        + "not make it go away. Deal with what is on it: if a permission prompt offers 「使用 App 期間允許」 / 「Allow While Using App」, "
+        + "always tap that; for other sheets/prompts (share contacts, notifications, welcome), answer with the smallest choice "
+        + "(不允許, 不分享, 稍後, 關閉, Not Now), then go on. If what the goal asks for is already done or on this screen, finish: answer done."
     /// The app a name for a part of it stands for (美团外卖 → 美团, 视频号 → 微信); nil when it is no such part.
     static func hostApp(_ name: String) -> String? {
         let n = AppNames.hans(name).filter { !$0.isWhitespace }
@@ -7130,6 +7130,20 @@ extension Pointer: Gestures {}
             try? await screen?.requireFrame(after: nil)
             if let again = screen?.frame {
                 readFrame = again  // the picture the model gets is this one too
+                readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
+            }
+        }
+        // 235 (user 12-06: 「大藍遇到這種選擇的時候都要允許，使用app期間允許」): automatically grant iOS location /
+        // "Allow While Using App" permission alerts at once so the model never picks 允許一次 or 不允許.
+        if let allow = CandidatePicker.allowWhileUsing(rows: readRows), let phone {
+            lastActed = now()
+            try? await phone.tap(Double(allow.x), Double(allow.y), aim: true)
+            lastActed = now()
+            DebugLog.write("look: iOS permission prompt asked for location/access; tapped 使用 App 期間允許")
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            try? await screen?.requireFrame(after: nil)
+            if let again = screen?.frame {
+                readFrame = again
                 readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
             }
         }

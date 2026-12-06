@@ -122,7 +122,7 @@ Unsupported emoji/scripts use exact paste when available; if paste is unavailabl
 Do not resend an entire
 partly typed message after a timeout; inspect the existing field and enter only what is missing.
 Paying, confirming a payment, placing or submitting an order, and entering any password are always left to the user: stop on that screen and answer with done, saying what is left for the user.
-The first time an app opens it may ask to accept its privacy terms, or show a welcome: accept and continue (同意, 繼續, 允許使用); the user has decided that. Permission prompts (location, notifications, contacts): allow only what the task needs, once if that is offered. Logging in is left to the user.
+The first time an app opens it may ask to accept its privacy terms, or show a welcome: accept and continue (同意, 繼續, 允許使用); the user has decided that. Permission prompts: whenever 「使用 App 期間允許」 / 「使用App期间允许」 / 「Allow While Using App」 is offered, ALWAYS tap that (the user explicitly requires it; never tap 允許一次 or 不允許). For other permission prompts (notifications, contacts), allow only what the task needs. Logging in is left to the user.
 A sheet or prompt that covers an app (share contacts, network access, notifications, a welcome) is the app, not a wrong screen: answer it there with the smallest choice (不允許, 不分享, 稍後, 關閉, Not Now). Going Home and opening the app again brings it back. Never choose to share all contacts.
 A website still blank after two waits is not reachable from here: do not keep waiting; type another search site in the address bar (www.baidu.com, cn.bing.com) and search there.
 A chat sends with the keyboard's Return: once the text is in the box, key enter. Do not look for a send button.

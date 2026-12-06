@@ -255,6 +255,19 @@ enum CandidatePicker {
         return CGPoint(x: p.box.midX, y: p.box.midY)
     }
 
+    /// 235 (user 12-06: 「大藍遇到這種選擇的時候都要允許，使用app期間允許」): iOS location/permission alert's
+    /// "使用 App 期間允許" / "Allow While Using App" button, verified by a sibling alert button ("允許一次" / "不允許")
+    /// so Settings › Location Services rows ("使用 App 期間") are never matched.
+    static func allowWhileUsing(rows: [[Piece]]) -> CGPoint? {
+        let pieces = rows.flatMap { $0 }
+        let allowWords = ["使用app期间允许", "使用应用期间允许", "使用应用程序期间允许", "allowwhileusingapp"]
+        let siblingWords = ["允许一次", "allowonce", "不允许", "dontallow", "don'tallow", "don’tallow"]
+        let norm: (Piece) -> String = { AppNames.hans($0.text).filter { !$0.isWhitespace }.lowercased() }
+        guard let button = pieces.first(where: { (0.30...0.85).contains($0.box.midY) && allowWords.contains(norm($0)) }),
+              pieces.contains(where: { (0.30...0.90).contains($0.box.midY) && siblingWords.contains(norm($0)) }) else { return nil }
+        return CGPoint(x: button.box.midX, y: button.box.midY)
+    }
+
     /// How often the whole `text` shows above the keyboard. A paste must add the whole text, not just its prefix.
     static func count(_ text: String, in jpeg: Data) -> Int {
         shows(text, in: jpeg)

@@ -607,4 +607,25 @@ import UIKit
         XCTAssertEqual(AgentLoop.ungroundedNumbers("小红书：2.32 GB", seen: ["2.321"], goal: "小红书占多少储存空间"), [])
         XCTAssertEqual(AgentLoop.ungroundedNumbers("京东最低价¥888", seen: ["309"], goal: "查价格"), ["888"], "still catches fabricated numbers")
     }
+
+    // 235 (user 12-06: 「大藍遇到這種選擇的時候都要允許，使用app期間允許」)
+    func testAllowWhileUsingMatchesLocationDialogAndIgnoresSettingsList() {
+        func piece(_ t: String, _ x: Double, _ y: Double, _ w: Double = 0.5) -> CandidatePicker.Piece {
+            CandidatePicker.Piece(text: t, box: CGRect(x: x, y: y - 0.015, width: w, height: 0.03))
+        }
+        let zhHant = [[piece("允許「地圖」使用你的位置？", 0.2, 0.35)],
+                      [piece("允許一次", 0.35, 0.58, 0.3)],
+                      [piece("使用 App 期間允許", 0.25, 0.64, 0.5)],
+                      [piece("不允許", 0.38, 0.70, 0.24)]]
+        XCTAssertEqual(CandidatePicker.allowWhileUsing(rows: zhHant)?.y ?? 0, 0.64, accuracy: 0.001)
+        let zhHans = [[piece("使用App期间允许", 0.25, 0.62, 0.5)], [piece("允许一次", 0.35, 0.56, 0.3)]]
+        XCTAssertEqual(CandidatePicker.allowWhileUsing(rows: zhHans)?.y ?? 0, 0.62, accuracy: 0.001)
+        let english = [[piece("Allow While Using App", 0.25, 0.63, 0.5)], [piece("Don’t Allow", 0.35, 0.69, 0.3)]]
+        XCTAssertEqual(CandidatePicker.allowWhileUsing(rows: english)?.y ?? 0, 0.63, accuracy: 0.001)
+        let settings = [[piece("允許取用位置", 0.1, 0.22)],
+                        [piece("永不", 0.1, 0.30)],
+                        [piece("下次或在我分享時詢問", 0.1, 0.36)],
+                        [piece("使用 App 期間", 0.1, 0.42)]]
+        XCTAssertNil(CandidatePicker.allowWhileUsing(rows: settings), "Settings list has no 允許 button or alert sibling")
+    }
 }
