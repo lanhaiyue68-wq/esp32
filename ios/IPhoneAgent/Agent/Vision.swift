@@ -13,6 +13,34 @@ enum Vision {
     /// Top share of the frame never compared: the status bar, where the Dynamic Island shows our Live Activity.
     static let topMask = 0.06
 
+    /// 235 (user 12-06: iOS 27 hides SpringBoard permission alerts like 「要允許『JD』使用你的位置嗎？」 from ReplayKit,
+    /// leaving only a dimmed screen): no app can dim the iOS status bar — on any normal frame (even pure dark mode),
+    /// the red recording pill or battery/signal icons in y=0.012..0.058 reach RGB >= 230. When a hidden SpringBoard
+    /// modal alert covers the screen, both the status bar max RGB and full-frame max RGB drop to ~188-198 (<= 212).
+    static func hasHiddenSystemAlert(_ jpeg: Data) -> Bool {
+        guard let img = image(jpeg), img.width >= 60, img.height >= 120 else { return false }
+        let w = 120, h = Int((Double(w) * Double(img.height) / Double(img.width)).rounded())
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        rgba.withUnsafeMutableBytes { buf in
+            let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            ctx.interpolationQuality = .low
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var statusMax = 0, fullMax = 0
+        let statusTop = Int(0.012 * Double(h)), statusBot = Int(0.058 * Double(h))
+        for y in 0..<h {
+            for x in 0..<w {
+                let o = (y * w + x) * 4
+                let m = max(Int(rgba[o]), max(Int(rgba[o + 1]), Int(rgba[o + 2])))
+                if m > fullMax { fullMax = m }
+                if y >= statusTop && y <= statusBot && m > statusMax { statusMax = m }
+            }
+        }
+        return statusMax >= 80 && statusMax <= 212 && fullMax <= 215
+    }
+
     /// A grayscale bitmap (PIL "L" weights), row-major.
     struct Gray {
         let w: Int, h: Int

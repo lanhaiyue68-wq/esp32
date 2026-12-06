@@ -289,7 +289,10 @@ def reply_done(t, d):
     # runs on a weak model, and every later result for 蓝海乐 went to 小藍); a miss only hands this one reply to 小藍.
     MISSES[f'{d}|wechat|{chat}'] = MISSES.get(f'{d}|wechat|{chat}', 0) + 1
     if any(w in ans for w in NOT_THERE):
-        learn(d, 'wechat', chat, False)
+        # 12-06: if 大藍 was already confirmed in this chat (True), require 2 consecutive 「找不到」 before cooling it down
+        # for 1 hour (a single mis-tap into Apple Messages must not kick 大藍 out of 测试群 for an hour).
+        if MEMBERS.get(f'{d}|wechat|{chat}') is not True or MISSES.get(f'{d}|wechat|{chat}', 0) >= 2:
+            learn(d, 'wechat', chat, False)
     by_xiaolan('reply2-' + t['reply_of'], where, text, t['reply_of'])
 
 

@@ -89,6 +89,12 @@ extension RouteBook {
                                        label: (Data, CGPoint) -> (text: String, centre: CGPoint)?) -> [FixedStep]? {
         guard steps.last?["action"]?.str == "done",
               !steps.contains(where: { stuckMarks.contains($0["action"]?.str ?? "") }) else { return nil }
+        // 235 (R234 13:20 reply-86087da0: tapped Dock iMessage, searched 测试群, answered 找不到「测试群」, and learned
+        // that broken run as a fixed route): never learn a route whose final answer reports not-found or failure.
+        let answer = AppNames.hans(steps.last?["answer"]?.str ?? "")
+        if ["找不到", "没有找到", "没找到", "搜索不到", "未能", "无法", "失败"].contains(where: { answer.contains($0) }) {
+            return nil
+        }
         let detours = detourSteps(steps, shots: shots)
         let unsafe = unsafeLabels.filter { !["发送", "send"].contains($0) }
         var out: [FixedStep] = []
@@ -136,6 +142,12 @@ extension RouteBook {
                             step.offsetY = values[1] - Int((found.centre.y * 1000).rounded())
                         }
                     }
+                }
+                // 235 (R234 13:20): never learn an unlabelled Dock tap (y >= 850, e.g. green iMessage icon under WeChat)
+                // as the opening step of a WeChat fixed route.
+                if out.isEmpty, name == "tap", step.anchor == nil, values[1] >= 850,
+                   shape.contains("微信") || shape.lowercased().contains("wechat") {
+                    return nil
                 }
             }
             out.append(step)

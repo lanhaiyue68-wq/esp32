@@ -38,7 +38,7 @@ import UIKit
         }
         let icon = AgentLoop.iconOverLabel(at: CGPoint(x: 0.38, y: 0.178), rows: rows)
         XCTAssertEqual(Double(icon?.x ?? 0), 0.38, accuracy: 0.01)
-        XCTAssertEqual(Double(icon?.y ?? 0), 0.138, accuracy: 0.01, "0.04 above the name: the icon (measured 0.125, 12-04)")
+        XCTAssertEqual(Double(icon?.y ?? 0), 0.122, accuracy: 0.01, "0.056 above the name: the icon centre (measured 0.125, 12-04; WeChat 0.703, 12-06)")
         XCTAssertNil(AgentLoop.iconOverLabel(at: CGPoint(x: 0.38, y: 0.125), rows: rows), "on the icon already")
         let chat = [[CandidatePicker.Piece(text: "抖音", box: CGRect(x: 0.33, y: 0.17, width: 0.1, height: 0.016))]]
         XCTAssertNil(AgentLoop.iconOverLabel(at: CGPoint(x: 0.38, y: 0.178), rows: chat), "not the Home Screen")

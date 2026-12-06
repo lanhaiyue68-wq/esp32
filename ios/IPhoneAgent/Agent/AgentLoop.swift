@@ -175,6 +175,8 @@ extension Pointer: Gestures {}
     private var heldFailRefused = false
     /// 234 (R12 #07 ef736fd5): a fail blaming the gray cursor disk covering text, refused once (per run).
     private var cursorFailRefused = false
+    /// 235 (user 12-06): last time a hidden iOS 27 system alert was tapped (prevents endless loops on unknown layouts).
+    private var hiddenAlertTriedAt = 0.0
     /// D144: refusals of a goal's message typed without the number it stands for (offPatternGoalMessage), per run.
     private var offPatternRefusals = 0
     /// D146: a second note with the same first line refused once (secondNoteHead), per run.
@@ -712,6 +714,7 @@ extension Pointer: Gestures {}
         retypeRefusals = 0
         heldFailRefused = false
         cursorFailRefused = false
+        hiddenAlertTriedAt = 0
         (olderSwipeRefused, bottomRefused) = (0, false)
         // D207, the X reading run on 152 (q152y y03, y19): D174's cut notes waiting to be kept were never emptied either;
         // the last task's answer lines went into the next task's notes as "kept as first read", and y03 took the 5
@@ -4912,8 +4915,8 @@ extension Pointer: Gestures {}
                     return false
                 }
                 if name == "type", let sent = sentMatch,
-                   keyboardGuard || Self.samePlace(sentPlaces[sent] ?? [], titleNow)
-                    || Self.inChatApp(steps, task: task) && Self.notAGoalGroup(titleNow, task: task, steps: steps) {
+                   keyboardGuard || (Self.inChatApp(steps, task: task) && (Self.samePlace(sentPlaces[sent] ?? [], titleNow)
+                    || Self.notAGoalGroup(titleNow, task: task, steps: steps))) {
                     record(planned.shot, ["action": .str("blocked"), "reason": .str(Self.sentAgainReason)])  // never typed
                     return false
                 }
@@ -7143,6 +7146,24 @@ extension Pointer: Gestures {}
             try? await Task.sleep(nanoseconds: 600_000_000)
             try? await screen?.requireFrame(after: nil)
             if let again = screen?.frame {
+                readFrame = again
+                readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
+            }
+        }
+        // 235 (user 12-06): iOS 27 redacts SpringBoard location alerts from ReplayKit, dimming the entire screen
+        // including the status bar (RGB <= 212 vs 255). Tap measured 「使用 App 期間允許」 at (0.50, 0.757) and verify
+        // the screen brightens back; cooldown prevents looping if a different alert layout stays dimmed.
+        if !CommandChannel.onPad(), let shown = readFrame, Vision.hasHiddenSystemAlert(shown),
+           now() - hiddenAlertTriedAt > 12, let phone {
+            hiddenAlertTriedAt = now()
+            lastActed = now()
+            try? await phone.tap(0.50, 0.757, aim: true)
+            lastActed = now()
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await screen?.requireFrame(after: nil)
+            if let again = screen?.frame {
+                let cleared = !Vision.hasHiddenSystemAlert(again)
+                DebugLog.write("look: hidden iOS system alert dimmed status bar; tapped 使用 App 期間允許 (0.50, 0.757), cleared=\(cleared)")
                 readFrame = again
                 readRows = await CandidatePicker.rowsOffMain(in: again, top: 0.055, bottom: 1)
             }

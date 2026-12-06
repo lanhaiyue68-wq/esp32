@@ -628,4 +628,55 @@ import UIKit
                         [piece("使用 App 期間", 0.1, 0.42)]]
         XCTAssertNil(CandidatePicker.allowWhileUsing(rows: settings), "Settings list has no 允許 button or alert sibling")
     }
+
+    // 235 (R234 13:20 reply-86087da0: tapped Dock iMessage (617,905), answered 找不到「测试群」, poisoned fixed route)
+    func testFixedRouteRejectsNotFoundAnswerAndUnlabelledDockTap() {
+        let s = RouteBook.shape(replyGoal("测试群", "【大蓝】好的"))
+        let shot = solid(0.9)
+        var notFoundRun = replyRun("【大蓝】好的")
+        notFoundRun[notFoundRun.count - 1] = ["action": .str("done"), "answer": .str("找不到「测试群」")]
+        XCTAssertNil(RouteBook.fixedRoute(steps: notFoundRun, shots: [2: shot, 4: shot], shape: s.shape, slots: s.slots,
+                                          words: s.words) { _, _ in nil },
+                     "a run answering 找不到 must never be learned as a fixed route")
+
+        let dockRun: [JObject] = [
+            ["action": .str("tap"), "x": .num(617), "y": .num(905), "changed": .bool(true)],
+            ["action": .str("tap"), "x": .num(235), "y": .num(937), "changed": .bool(true)],
+            ["action": .str("type"), "text": .str("测试群")],
+            ["action": .str("key"), "combo": .str("enter")],
+            ["action": .str("done"), "answer": .str("已发")],
+        ]
+        XCTAssertNil(RouteBook.fixedRoute(steps: dockRun, shots: [0: shot, 1: shot], shape: s.shape, slots: s.slots,
+                                          words: s.words) { _, _ in nil },
+                     "an unlabelled Dock tap (y >= 850) must never be learned as step 1 of a WeChat fixed route")
+    }
+
+    // 235 (user 12-06: iOS 27 redacts SpringBoard location alert from ReplayKit, dimming status bar RGB 255 -> ~188)
+    func testHasHiddenSystemAlertDetectsDimmedStatusBarOnly() {
+        func frame(bodyWhite: CGFloat, pillRed: CGFloat) -> Data {
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+            let size = CGSize(width: 240, height: 520)
+            return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor(white: bodyWhite, alpha: 1).setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                UIColor(red: pillRed, green: 0.15, blue: 0.15, alpha: 1).setFill()
+                ctx.fill(CGRect(x: 16, y: 10, width: 44, height: 14))
+            }.jpegData(compressionQuality: 0.9)!
+        }
+        // Normal dark-mode app: dark body, bright red ReplayKit pill (255) -> NOT a hidden alert
+        XCTAssertFalse(Vision.hasHiddenSystemAlert(frame(bodyWhite: 0.08, pillRed: 1.0)))
+        // Hidden SpringBoard alert over app: dimmed body + dimmed red pill (~188/255 = 0.74) -> TRUE
+        XCTAssertTrue(Vision.hasHiddenSystemAlert(frame(bodyWhite: 0.50, pillRed: 0.74)))
+        // Pitch-black screen (no visible status bar): NOT a hidden alert
+        XCTAssertFalse(Vision.hasHiddenSystemAlert(solid(0.0)))
+        // Bright white screen: NOT a hidden alert
+        XCTAssertFalse(Vision.hasHiddenSystemAlert(solid(1.0)))
+    }
+
+    // 235 (R234 13:21 1796531129604.jpg: WeChat label at y=0.763, icon center at y=0.703)
+    func testIconAboveWeChatLabelHitsCenterOfIcon() {
+        let icon = AppPlaces.icon(above: CGPoint(x: 0.617, y: 0.763))
+        XCTAssertEqual(icon.x, 0.617, accuracy: 0.001)
+        XCTAssertEqual(icon.y, 0.707, accuracy: 0.002, "centered inside WeChat icon (0.668..0.738), not bottom rim")
+    }
 }

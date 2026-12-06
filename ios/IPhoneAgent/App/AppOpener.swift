@@ -171,8 +171,9 @@ enum AppPlaces {
         return CGPoint(x: under.box.midX, y: under.box.midY)
     }
 
-    /// The icon above a Home Screen label: its centre sits about 0.04 of the screen higher.
-    static func icon(above label: CGPoint) -> CGPoint { CGPoint(x: label.x, y: max(0.05, label.y - 0.04)) }
+    /// The icon above a Home Screen label: its centre sits about 0.056 of the screen higher (measured on iPhone 13 mini:
+    /// row 1 label 0.178 → icon 0.125 = 0.053; row 6 WeChat label 0.763 → icon 0.703 = 0.060; 0.04 landed on the bottom rim).
+    static func icon(above label: CGPoint) -> CGPoint { CGPoint(x: label.x, y: max(0.05, label.y - 0.056)) }
 
     /// The App Library (past the last Home Screen page), by the search field at its top. build104 live 11-08: the page
     /// scan swiped into it and looked for icon labels it does not show (美團 sat in its corner), then gave up.

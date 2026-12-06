@@ -86,7 +86,7 @@ import XCTest
         XCTAssertEqual(spot?.x ?? 0, 0.35, accuracy: 0.001, "spaces do not matter, 微信读书 is another app, the status bar is skipped")
         XCTAssertEqual(spot?.y ?? 0, 0.41, accuracy: 0.001)
         XCTAssertNil(AppPlaces.label("Claude", in: rows))
-        XCTAssertEqual(AppPlaces.icon(above: CGPoint(x: 0.5, y: 0.3)).y, 0.26, accuracy: 0.001)
+        XCTAssertEqual(AppPlaces.icon(above: CGPoint(x: 0.5, y: 0.3)).y, 0.244, accuracy: 0.001)
         XCTAssertEqual(AppPlaces.icon(above: CGPoint(x: 0.5, y: 0.06)).y, 0.05, accuracy: 0.001)
     }
 
