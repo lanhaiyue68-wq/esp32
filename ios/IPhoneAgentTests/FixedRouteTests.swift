@@ -536,4 +536,75 @@ import UIKit
                               [piece("下一個", 0.85, 0.92), piece("空格", 0.4, 0.92)]]
         XCTAssertTrue(AppPlaces.inSpotlight(spotlightField), "true Spotlight bottom search field above keyboard")
     }
+
+    // 234 (R11 20:12Z & R12 21:43Z: single Codex timeout rested account 1 for 2 min, killing 13 tasks on overdue Doubao)
+    @MainActor
+    func testPlusWakesTransientTimeoutAccountWhenFallbackIsOverdue() async throws {
+        @MainActor final class DeadFallback: ChatModel {
+            let model = "doubao-test"
+            func chat(system: String, text: String, image: Data?, maxTokens: Int, temperature: Double) async throws -> ChatResult {
+                throw LLMError(message: #"LLM HTTP 403: {"error":{"code":"AccountOverdueError","message":"overdue"}}"#)
+            }
+        }
+        let rest = PlusRest()
+        let tokens = ChatGPTPlus.Tokens(idToken: "i", accessToken: "a", refreshToken: "r", accountID: "x")
+        var calls = 0
+        let plus = PlusChat(model: "m", fallback: DeadFallback(), tokens: { tokens }, save: { _ in },
+                            ask: { _, _, _, _, _ in
+                                calls += 1
+                                if calls == 1 { throw URLError(.timedOut) }
+                                return (ChatGPTPlus.Answer(text: "ok", model: "m", firstTokenMs: 1, totalMs: 2, quota: [:]), tokens)
+                            }, rest: rest)
+        let reply = try await plus.chat(system: "s", text: "t", image: nil, maxTokens: 1, temperature: 0)
+        XCTAssertEqual(reply.text, "ok")
+        XCTAssertEqual(calls, 2)
+        XCTAssertFalse(rest.resting)
+
+        let hard = PlusRest()
+        hard.failed("換取登入憑證失敗 HTTP 401")
+        XCTAssertTrue(hard.hardLocked)
+        hard.wakeForDeadFallback()
+        XCTAssertTrue(hard.resting, "401 auth failure stays locked")
+
+        let rate = PlusRest()
+        rate.failed("HTTP 429：usage limit")
+        XCTAssertTrue(rate.hardLocked)
+        rate.wakeForDeadFallback()
+        XCTAssertTrue(rate.resting, "429 quota lock stays locked")
+    }
+
+    // 234 (R12 21:46Z: per-prompt policy refusal poisoned Codex account 1 for 2 min)
+    @MainActor
+    func testPlusPromptRefusalDoesNotRestAccount() async throws {
+        let rest = PlusRest()
+        let tokens = ChatGPTPlus.Tokens(idToken: "i", accessToken: "a", refreshToken: "r", accountID: "x")
+        let plus = PlusChat(model: "m", fallback: FakeModel { _ in "fallback" }, tokens: { tokens }, save: { _ in },
+                            ask: { _, _, _, _, _ in
+                                throw ChatGPTPlus.Failure(message: "模型回報錯誤：Invalid prompt: your prompt was flagged as potentially violating our usage policy.")
+                            }, rest: rest)
+        do {
+            _ = try await plus.chat(system: "s", text: "t", image: nil, maxTokens: 1, temperature: 0)
+            XCTFail("expected prompt refusal to throw")
+        } catch {
+            XCTAssertTrue(PlusChat.isPromptRefusal(error.localizedDescription))
+        }
+        XCTAssertFalse(rest.resting, "per-prompt policy refusal must never put the account to rest")
+        XCTAssertEqual(rest.failures, 0)
+    }
+
+    // 234 (R12 #07 ef736fd5: model failed asking the user to move the gray cursor disk off Xiaohongshu's card)
+    func testBlamesCursorDetectsCursorFailReasons() {
+        XCTAssertTrue(AgentLoop.blamesCursor("目前无法可靠记录前两篇笔记的完整标题及点赞数；请先移开遮挡屏幕的灰色光标后继续。"))
+        XCTAssertTrue(AgentLoop.blamesCursor("the cursor disk covers the price"))
+        XCTAssertFalse(AgentLoop.blamesCursor("没有找到对应商品"))
+        XCTAssertTrue(AgentLoop.cursorNote(CGPoint(x: 0.276, y: 0.907)).contains("swipe slightly"))
+    }
+
+    // 234 (R12 #06 e4008e13: 2.32 GB OCR dropped dot; R12 #09: ¥309 * 0.9 = ¥278.1)
+    func testUngroundedNumbersAllowsDiscountAndDroppedDecimalPoint() {
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("¥278.1（京东最低价¥309打9折）", seen: ["309"], goal: "算一下打9折后是多少钱"), [])
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("小红书：2.32 GB", seen: ["232"], goal: "小红书占多少储存空间"), [])
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("小红书：2.32 GB", seen: ["2.321"], goal: "小红书占多少储存空间"), [])
+        XCTAssertEqual(AgentLoop.ungroundedNumbers("京东最低价¥888", seen: ["309"], goal: "查价格"), ["888"], "still catches fabricated numbers")
+    }
 }

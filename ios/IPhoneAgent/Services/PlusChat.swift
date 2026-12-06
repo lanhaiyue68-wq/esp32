@@ -90,16 +90,23 @@ import Foundation
         do {
             return try await chatOnce(system: system, text: text, image: image, maxTokens: maxTokens, temperature: temperature)
         } catch let closed where !Task.isCancelled && ModelRequestFailure.isAccountClosed(closed) {
-            // D47, 136 over the cloud 11-16 (z5, z6): one dropped connection put Codex to rest for a minute; Doubao, whose
-            // account was overdue, planned meanwhile and two runs of 50 things ended. Doubao's answer shows the network is
-            // up: an account resting only for the network is asked again at once.
-            let waking = accounts.filter { $0.rest.offlineOnly && $0.tokens() != nil }
+            // D47 + 234 (R11 20:12Z & R12 21:43Z): fallback (Doubao) is overdue/closed, and one single timeout on Codex
+            // Account 1 had put it to rest for 2 min with offlineOnly == false, killing 13 consecutive tasks in 1 s.
+            // Wake any signed-in Codex account resting only from a transient error (not a hard 429/401/model lock).
+            let waking = accounts.filter { $0.rest.resting && !$0.rest.hardLocked && $0.tokens() != nil }
             guard !waking.isEmpty else { throw closed }
-            waking.forEach { $0.rest.wake() }
+            waking.forEach { $0.rest.wakeForDeadFallback() }
             DebugLog.write("plus planner: \(fallback.model)'s account cannot be used (\(closed.localizedDescription.prefix(60))); "
-                           + "the network is up, so Codex is asked again")
+                           + "waking transiently resting Codex account(s) to retry")
             return try await chatOnce(system: system, text: text, image: image, maxTokens: maxTokens, temperature: temperature)
         }
+    }
+
+    /// 234 (R12 21:46Z): OpenAI content-policy refusal ("Invalid prompt: your prompt was flagged as potentially
+    /// violating our usage policy") is about one specific request/screenshot, never the account. Do not rest the account.
+    nonisolated static func isPromptRefusal(_ message: String) -> Bool {
+        let m = message.lowercased()
+        return m.contains("invalid prompt") || m.contains("usage policy") || m.contains("content_policy")
     }
 
     private func chatOnce(system: String, text: String, image: Data?, maxTokens: Int, temperature: Double) async throws -> ChatResult {
@@ -144,6 +151,12 @@ import Foundation
             } catch {
                 if Task.isCancelled { throw CancellationError() }  // a stopped run says nothing about Plus
                 let message = error.localizedDescription
+                // 234 (R12 21:46Z): a per-prompt policy flag is never an account outage; do not put the account to rest
+                // and poison the next 2 minutes of unrelated tasks.
+                if Self.isPromptRefusal(message) {
+                    DebugLog.write("plus planner\(named ? " (account \(account.name))" : ""): prompt refused (\(message.prefix(120))); account stays active")
+                    throw error
+                }
                 let down = ModelRequestFailure.isNetworkDown(error)
                 // Said once below, when no account is left: account 1's quota said alone while account 2 answers
                 // would be wrong.
@@ -222,6 +235,14 @@ import Foundation
     private(set) var offlineOnly = false
     /// The network is back (another model answered): the rest for it is over.
     func wake() { if offlineOnly { until = 0 } }
+    /// 234: hard account lock (rate-limit 429, auth 401/closed, unsupported model) vs a transient timeout/5xx/drop.
+    var hardLocked: Bool {
+        let m = lastError
+        return m.contains("HTTP 429") || ModelRequestFailure.accountClosed(m)
+            || (m.contains("HTTP 400") && m.contains("model") && m.contains("not supported"))
+    }
+    /// 234: wake a transiently resting account when no usable fallback exists (fallback is overdue/closed).
+    func wakeForDeadFallback() { if !hardLocked { until = 0 } }
 
     /// 131 over the cloud 11-13 (user: "账号1有问题，这种情况你让他自动切2"): account 1 answered "the 'gpt-6.1-terra' model
     /// is not supported when using Codex with a ChatGPT account" and was asked again every 2-10 minutes before account 2;

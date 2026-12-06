@@ -173,6 +173,8 @@ extension Pointer: Gestures {}
     private var retypeRefusals = 0
     /// 230: a fail with the given words whole in the box, not sent, refused once (per run).
     private var heldFailRefused = false
+    /// 234 (R12 #07 ef736fd5): a fail blaming the gray cursor disk covering text, refused once (per run).
+    private var cursorFailRefused = false
     /// D144: refusals of a goal's message typed without the number it stands for (offPatternGoalMessage), per run.
     private var offPatternRefusals = 0
     /// D146: a second note with the same first line refused once (secondNoteHead), per run.
@@ -423,10 +425,22 @@ extension Pointer: Gestures {}
         + "（原因：要密码），接着做下一项。"
 
     /// Where the gray cursor disk is on this screen (0-1000), so what it covers is not read as a badge.
+    /// 234 (R12 #07 ef736fd5): also tell the model to swipe or tap an empty margin if the disk hides needed text,
+    /// instead of calling fail asking the user to move it.
     static func cursorNote(_ at: CGPoint) -> String {
         "The gray cursor disk is at x \(Int((at.x * 1000).rounded())), y \(Int((at.y * 1000).rounded())): "
-            + "it is not a badge or a count; what is under it is hidden."
+            + "it is not a badge or a count; what is under it is hidden. "
+            + "If it hides text or a number you need to read, swipe slightly or tap an empty margin to move it aside — "
+            + "never fail or ask the user to move the cursor."
     }
+
+    /// 234 (R12 #07 ef736fd5): fail reason blaming the gray AssistiveTouch cursor disk for covering text.
+    static func blamesCursor(_ reason: String) -> Bool {
+        let r = AppNames.hans(reason).lowercased()
+        return r.range(of: #"(灰色)?光标|指针遮挡|cursor\s*(disk|cover|block|obscur)"#, options: .regularExpression) != nil
+    }
+    static let cursorFailReason = "Refused once: do not fail because the gray cursor disk hides text. "
+        + "Swipe slightly or tap an empty margin (e.g. x 960, y 500) to move the cursor aside, then read the screen."
 
     /// D148, x4 on 145 (rerun): item 6 (淘宝, add the cheapest chair) was added at step 115; the note said only "购物车：第1次
     /// 看到加购成功的提示…", nothing was noted as 第6项, and stuck replans planned 6 again four times: about 200 steps going
@@ -697,6 +711,7 @@ extension Pointer: Gestures {}
         (setAgainRefused, aheadRefusals, offPatternRefusals, secondNoteRefused) = (false, 0, 0, false)
         retypeRefusals = 0
         heldFailRefused = false
+        cursorFailRefused = false
         (olderSwipeRefused, bottomRefused) = (0, false)
         // D207, the X reading run on 152 (q152y y03, y19): D174's cut notes waiting to be kept were never emptied either;
         // the last task's answer lines went into the next task's notes as "kept as first read", and y03 took the 5
@@ -4707,6 +4722,12 @@ extension Pointer: Gestures {}
                 DebugLog.write("fail: refused once; the given words are in the box, not sent")
                 return false
             }
+            if name == "fail", !cursorFailRefused, Self.blamesCursor(act["reason"]?.str ?? "") {
+                cursorFailRefused = true
+                record(planned.shot, ["action": .str("refused"), "reason": .str(Self.cursorFailReason)])
+                DebugLog.write("fail: refused once; model blamed the gray cursor disk instead of moving it aside")
+                return false
+            }
             let failAgain = Self.failIsRepeat(refusedAt: failRefusedAt, lastActed: lastActed, free: freeFailRefusals)
             if name == "fail", itemFailsLeft > 0 || failAgain, presetPlan.isEmpty, Self.goalParts(task) >= 3 {
                 let why = act["reason"]?.str ?? ""
@@ -6589,7 +6610,9 @@ extension Pointer: Gestures {}
     /// read off a screen saying the 16th. The model's word is not the result: something else looks. What it says, or nil when
     /// nothing is wrong or the check itself failed (a check must not stop the work).
     private func wrongClaim(_ answer: String, frame: Data?) async -> String? {
-        guard let model = doneChecker ?? planner ?? actor else { return nil }
+        // 234: when the actor's account is closed (e.g. Doubao 403 overdue), don't call dead Doubao for done-check either.
+        let checker = (actorClosed && doneChecker === actor) ? planner : doneChecker
+        guard let model = checker ?? planner ?? actor else { return nil }
         let prompt = checkPrompt(answer)
         do {
             let reply = try await model.chat(system: Self.doneCheck, text: prompt, image: frame, maxTokens: 120, temperature: 0).text
@@ -7402,9 +7425,16 @@ extension Pointer: Gestures {}
             if n.value == n.value.rounded() && n.value < 10 { continue }
             if (1900...2100).contains(n.value) && n.value == n.value.rounded() { continue }
             if (!n.after.isEmpty && "年月日号號周週".contains(n.after)) || (!n.before.isEmpty && "第前周週".contains(n.before)) { continue }
-            if readWithStrayDigit(n.key, seen: given) { continue }  // 231
+            if readWithStrayDigit(n.key, seen: given) { continue }  // 231 + 234
             if known.contains(where: { a in
-                known.contains { b in abs(abs(a - b) - n.value) < 0.011 || abs(a + b - n.value) < 0.011 }
+                known.contains { b in
+                    abs(abs(a - b) - n.value) < 0.011 || abs(a + b - n.value) < 0.011
+                        // 234: allow basic derived discount / product / quotient from grounded values in the answer
+                        // (e.g. ¥309 打9折 = 278.1)
+                        || abs(a * b - n.value) < 0.055
+                        || (b >= 1 && b <= 9.9 && abs(a * (b / 10) - n.value) < 0.055)
+                        || (b > 0 && abs(a / b - n.value) < 0.055)
+                }
             }) { continue }
             out.append(n.key)
         }
@@ -7414,7 +7444,14 @@ extension Pointer: Gestures {}
     /// 231 (round 9, 20:42: 拼多多's 「抢券后¥2969」, white on a red tag, was read 「抢券后¥29695」; the right ¥2969 was told
     /// 「未能核实」): a number of three digits or more that a number read holds whole, with one stray digit before or after
     /// it, was read, not made up.
+    /// 234 (R12 #06 e4008e13: 「小红书：2.32 GB」 marked 未能核实): also accept a decimal whose decimal point OCR dropped
+    /// (e.g. "2.32" read as "232", >= 3 digits) or with one stray trailing digit (e.g. "2.321").
     static func readWithStrayDigit(_ key: String, seen: Set<String>) -> Bool {
+        if key.contains(".") {
+            let digits = key.replacingOccurrences(of: ".", with: "")
+            guard digits.count >= 3, digits.allSatisfy(\.isNumber) else { return false }
+            return seen.contains(digits) || seen.contains { $0.count == key.count + 1 && $0.hasPrefix(key) }
+        }
         guard key.count >= 3, key.allSatisfy(\.isNumber) else { return false }
         return seen.contains { $0.count == key.count + 1 && $0.allSatisfy(\.isNumber) && ($0.hasPrefix(key) || $0.hasSuffix(key)) }
     }
