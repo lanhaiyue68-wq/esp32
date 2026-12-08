@@ -149,3 +149,18 @@ App 端：伺服器網址填 `http://<電腦的區網 IP>:8787`，設備金鑰�
 - 本機總網關 `tools/cloud-mock/gateway.py`（同一套 API）派單規則：指名的只給那台；`any` 先給大藍（在線、閒、能做），否則給能做的小藍，都不行就排隊；微信的事只給小藍（Duet 發布會 05：小藍主守微信）；`--reply-to wechat:蓝海乐` 時查詢的結果由小藍發回主人微信；給出 20 秒後設備心跳裡不再有它（回覆遺失、App 重啟）就重派或記為遺失。
 - 接入：大藍在 App「設定 › 云端任务」填網關網址＋密鑰；小藍 228 經自己的兩條指令線（本機 18971 個微、18970 企微）由 `xiaolan_relay.py` 接進網關，不用編譯。
 - 壓測：`tools/cloud-mock/stress.py sim`（假裝置驗派單規則）、`stress.py load --n 20 --chat 测试群 --wework-chat 企微测试群`（真裝置）。訊息只發到給定的群。
+
+## 9. 每天回傳、指令清單、連線帶身分、任務證據（build 237 起；伺服器 lan-kernel 2026-12-08 起）
+
+使用者 12-08：「就沒有往服務器里面回傳的嗎？比如說我們每天學習的資料」。伺服器端程式在 `lan-kernel/app/intake.py`。
+
+- **心跳回覆多兩欄**：`registry_version`（指令清單版本）、`collect`（`{learning, logs, frames, every_h, frames_per_day}`，伺服器要這台回傳什麼）。伺服器沒給 `collect` 就什麼都不傳。心跳多帶 `registry_version`（這台手上的清單版本）。
+- **指令清單** `GET /api/v1/kernel/registry`：全系統唯一一份（`kernel/03_rules/command_registry.json`＋現行暗號），版本＝檔案版本號＋內容標記。裝置版本不同時抓一次存到 Documents/`command-registry.json`。
+- **學習回傳** `POST /api/v1/devices/{id}/learning`：`{family: pilot|echo, install, app_build, stores_raw: {<檔名>: <檔案原文>}}`，六份學習檔（同 `tools/learnpack`）以磁碟上的原文送出（64 位數字不經通用 JSON 解析，逐位不變）。伺服器按「裝置＋安裝」保存並留 30 天歷史，同一家族合併（同鍵取 `updated` 較新）；回 `{kept, offer, revision}`。
+  - `offer > 0` 時 `GET …/learning/pack?install=` 取回這台缺的或較舊的項目（`stores_raw`），寫進 Application Support/`learning-inbox/`，再 `POST …/learning/ack {install, revision}`。**下次開 App 時**（讀學習檔之前）用各檔自己的型別合併；合併前的檔案留在 `learning-inbox/before-merge/`；型別不合的包改名 `.rejected`、學習檔不動。
+  - 裝置上自己刪掉的項目不會被推回來（伺服器記得給過）；重裝（新的 `install`）會全部拿回來。
+- **日誌** `POST /api/v1/devices/{id}/logs {log}`（debug.log 末 800 KB，伺服器留最新 14 份）；**失敗畫面** `POST …/frames {name, jpeg_base64}`（小藍 Documents/ledger 的失敗截圖，每天最多 `frames_per_day` 張，經 ShotPrivacy 遮蔽，伺服器留最新 200 張）。
+- **群收錄知識**（第 6 節）現在伺服器真的保存：JSON 原件＋一頁 Markdown 進知識庫搜尋。
+- **小藍收訊橋帶身分**：`robotInfo/get`、QA 回調、指令線 WebSocket 都帶 `Authorization: Bearer <設備密鑰>`，但只在網址主機＝云端任务填的伺服器主機時才帶，其他 ChatTool 位址不帶。伺服器 `LAN_BRIDGE_AUTH=soft`（沒帶也放行但記錄）→ 全部裝置升到 237 後改 `required`。
+- **任務單** `POST /api/v1/tasks` 可帶 `acceptance`（做到什麼算完成）；手機任務預設 `want_screenshot`，完成事件的截圖存成證據（`GET /api/v1/tasks/{id}/evidence/{name}`），完成時記 `acceptance_check`（結束狀態、有無回報、有無畫面）。
+- 電腦端（Claude Code／Codex 共用）：`D:\AIProjects\agent-toolbox\lan-kernel\kernel.py registry|status|tasks|evidence|dispatch`。

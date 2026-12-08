@@ -18,6 +18,20 @@ import UIKit
 extension AppModel {
     func connectCloud() {
         cloud.capabilities = { [weak self] in self?.cloudCapabilities() ?? [:] }
+        // 237: the daily round (CloudSync) goes over the bridge's own connection, and 小藍's message bridge carries
+        // the same device key to the same server (ChatToolLink.identity).
+        if !MockMode.on {
+            cloudSync.send = { [weak self] method, path, body in
+                guard let self else { throw URLError(.cancelled) }
+                return try await self.cloud.send(method, path, body)
+            }
+            cloudSync.device = { [weak self] in self?.cloud.device ?? "" }
+            cloudSync.mask = { await ShotPrivacy.masked($0) }
+            cloud.afterBeat = { [weak self] reply in self?.cloudSync.heard(reply) }
+        }
+        let me: () -> (key: String, server: String) = { [weak self] in (self?.cloud.token ?? "", self?.cloud.server ?? "") }
+        chatTool.identity = me
+        weworkTool.identity = me
         #if XIAOLAN
         connectXiaoLanCloud()
         Task { [weak self] in await self?.cloud.loop() }

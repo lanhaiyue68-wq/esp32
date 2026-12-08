@@ -99,6 +99,8 @@ import Foundation
         var beat: [String: Any] = ["device_id": device, "capabilities": capabilities(), "timestamp": Self.stamp(), "kinds": kinds(),
                                    "app_build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"]
         if let current { beat["running_task_id"] = current.id }
+        // 237: which version of the kernel's command list this device has (CloudSync.takeList)
+        if let list = defaults.string(forKey: CloudSync.registryKey) { beat["registry_version"] = list }
         let reply: [String: Any]
         do {
             let (code, data) = try await send("POST", "/api/v1/devices/\(Self.escaped(device))/heartbeat", beat)
@@ -118,8 +120,14 @@ import Foundation
             await follow()
         } else if let task = Self.task(from: reply["task"]) {
             await take(task)
+        } else {
+            afterBeat(reply)  // 237: nothing to do for the cloud: the daily round, if the kernel asks for one
         }
     }
+
+    /// 237: the heartbeat's answer when no task is held or handed over (CloudSyncRunner.heard: the command list's
+    /// version, what the kernel wants sent back). Returns at once.
+    var afterBeat: ([String: Any]) -> Void = { _ in }
 
     /// Build 116 over the cloud 11-10: after about 34 minutes of tasks back to back, on the charger, the phone reached
     /// "critical": iOS held the app 14 times for 5-16 s, sharing broke once, and a 93-second task took 226. A task that

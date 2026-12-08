@@ -68,6 +68,29 @@ import Foundation
 
     init(app: XiaoLanOrders.App = .wechat) { self.app = app }
 
+    /// 237 (the kernel 12-08: 小藍's message bridge says who it is, like everything else that reaches the gateway):
+    /// the device's own key and the server it is paired with (CloudBridge's). The key goes with the robot settings,
+    /// the QA callback and the command line only when they are on the paired server's host; a ChatTool address
+    /// anywhere else never sees it.
+    var identity: () -> (key: String, server: String) = { ("", "") }
+
+    /// The Authorization value for a request to `url`, nil when it is not the paired server's host or there is no key.
+    nonisolated static func bearer(for url: URL, key: String, pairedServer: String) -> String? {
+        var paired = pairedServer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !paired.isEmpty, !paired.contains("://") { paired = "https://" + paired }
+        guard !key.isEmpty, let host = url.host?.lowercased(), !host.isEmpty,
+              let theirs = URLComponents(string: paired)?.host?.lowercased(), theirs == host else { return nil }
+        return "Bearer " + key
+    }
+
+    private func signed(_ request: URLRequest) -> URLRequest {
+        let me = identity()
+        guard let url = request.url, let value = Self.bearer(for: url, key: me.key, pairedServer: me.server) else { return request }
+        var out = request
+        out.setValue(value, forHTTPHeaderField: "Authorization")
+        return out
+    }
+
     /// The server's host, for checking where an order's own callback (跟圈) may post.
     var host: String? { url?.host }
 
@@ -352,6 +375,7 @@ import Foundation
         guard let url = Self.configURL(server, robot: robot) else { return }
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
+        request = signed(request)  // 237
         // 189 (N18, Echo 189, 11-27 12:51 首爾: 小藍 started with the network not up yet, 「似乎已断开与互联网的连接」; the
         // socket came back 7 s later but the robot settings were never asked again, so no line went to the QA callback
         // and nothing was answered until the watch was started again): not loaded, asked again 2, 4, 8 … 30 s later.
@@ -383,6 +407,7 @@ import Foundation
         request.timeoutInterval = 15
         request.setValue("application/json;charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
+        request = signed(request)  // 237: only when the callback is on the paired server's host
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -692,7 +717,7 @@ import Foundation
         var wait: UInt64 = 2
         while !Task.isCancelled, let url = self.url {
             state = .connecting
-            let t = URLSession.shared.webSocketTask(with: url)
+            let t = URLSession.shared.webSocketTask(with: signed(URLRequest(url: url)))  // 237
             task = t
             t.resume()
             let beat = Task { [weak self] in

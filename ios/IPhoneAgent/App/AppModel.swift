@@ -125,6 +125,12 @@ import UIKit
     @Published var watchHandled = 0
     @Published var watchRead = 0 { didSet { if watchRead != oldValue { EchoPage.changed() } } }  // messages read since the watch started (ReadLog keeps them)
     var watchJob: Task<Void, Never>?
+    /// 237: the daily round to the kernel (CloudSync.swift): what was learned, the log, the pictures of what failed.
+    let cloudSync = CloudSyncRunner(
+        support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0],
+        documents: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
+        frames: OrderLedger.folder, logFile: DebugLog.url,
+        build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")
     /// ChatTool on the computer (ChatToolLink.swift), connected while watching with it switched on.
     let chatTool = ChatToolLink()
     /// 小藍 iPad 版: the WeCom engine's orders (智企微行 protocol), connected while watching with it switched on.
@@ -175,6 +181,9 @@ import UIKit
         ProbeMotion.onePiece = CommandChannel.onPad()  // 169: on an iPad one curved move, not x then y
         agent = AgentLoop(phone: made, screen: feed, actor: nil, planner: nil, trace: traces)
         if !MockMode.on {
+            // 237: what the kernel handed back (another device's learning, or this one's from before a reinstall)
+            // goes into the store files before they are read
+            CloudSync.applyInbox(support: support)
             let memory = ExperienceStore(file: support.appendingPathComponent("experience-v1.json"))
             memory.enabled = UserDefaults.standard.object(forKey: ExperienceStore.enabledKey) as? Bool ?? true
             agent.experience = memory
