@@ -1,5 +1,15 @@
 # 当前进度
 
+## 2026-12-08 18:50（韓國）236 候選：半屏不關、放大後照紅點讀（只改本機，未推、未編譯）
+
+- 使用者 12-08：小藍在群裡點返回時點到主人的橫幅 → 主人聊天浮成半屏 → 235 按 ✕ 關掉不讀，紅點也跟著沒了，主人兩則沒回（iPad log 09:09:08Z、09:09:23Z）。使用者：「該回回嘛，半屏就半屏的回」。
+- 改法（只動個微）：半屏標題列讀得到聊天名 → 點右上 ⤢（視窗橫向 0.932、和 ✕ 同一列）變整頁 → 設 `markTapped`，下一輪當「紅點點進去、數字不明」讀（讀過的接著讀、沒讀過取最新一則）→ 照規則回。放大沒成、或 20 秒內第二次 → 退回按 ✕，並把那個聊天記成「剛離開」，列表那行不是最後讀到的就重開。送訊途中遇到半屏仍先 ✕（要先送對聊天），同樣記「剛離開」。
+- 檔案：`ios/IPhoneAgent/App/XiaoLanPanes.swift`（sheetTitle、sheetExpand）、`XiaoLanPaneWatch.swift`（paneSheetOpen、paneSheetNoteLeft、sheetOpened）、`ios/IPhoneAgentTests/Build236Tests.swift`。tree-sitter 語法 0 錯（`PYTHONPATH=D:\AIProjects\agent-toolbox\pylibs\treesitter`）；沒跑雲端測試。
+- **12-08 17:41（iPad 時間）真機驗過**（守候關著、測試通道）：微信停在测试群 → 使用者用主人號私聊 → 橫幅出現、點它 → 主人蓝海乐浮成半屏（✕ 在視窗 0.079、⤢ 在 0.929、同一列 y 0.282）→ 點 ⤢ → 變成一般整頁（標題主人蓝海乐、有返回鍵、有輸入框、沒有半屏）→ 按返回直接回列表，主人那列沒有紅點。和程式的假設一致。真畫面存成 `Fixtures/echo235-sheet-owner.jpg`（測試用）；放大後那頁有私人內容，沒存進 repo。企微半屏沒見過，維持按 ✕。
+- **236 同批：守候設定頁的「模式／暗號」在伺服器代回時不再是灰的**（使用者 12-08 問兩次）。小藍永遠是伺服器代回，本機的模式和暗號（天王盖地虎）不起作用所以被鎖；改成直接讀寫伺服器的設定：模式＝接茬模式（`/api/v1/kernel/policy` chime_in_enabled），暗號＝主人指令暗號（`/api/v1/kernel/codewords` default_codewords，按「保存暗号」才送）。用「指令連線」的伺服器位址＋設備密鑰；小藍的已用測試通道填好（`https://aipiaoke.xyz/duet`、`ipad_xiaolan_01`，雲端任務仍關閉）。新檔 `Services/ServerReplyRules.swift`，改 `UI/WatchView.swift`。伺服器 `app/server.py` 已加收 default_codewords（備份 `data/server.py.bak-before-default-codewords-api-20261208`），用小藍密鑰實測讀寫都 200。**App 這頁沒編譯過、沒在真機看過**，裝好 236 要點一次確認。
+- 另見 09:14:57Z「聊天信息（6）」頁被當成半屏、連按三次 ✕ 沒關掉（原因沒查，當時使用者的手也在 iPad 上）。
+- 小藍 App「插嘴模式」是灰的＝伺服器代回時由伺服器的接茬模式決定（`WatchView.swift` `.disabled(serverReplies)`），不是壞掉。
+
 ## 2026-12-06 04:00（韓國）233 清單＋234 候選（ci-1205 e388ee4，未編譯）
 
 - 233 清單補跑後只剩字母清單（測試工具點不到）沒過；找出 3 個真問題已修在 e388ee4：回主畫面遇到留字的搜尋畫面、收鍵盤點到搜尋結果、裝完第一次換鍵盤沒重試。細節見 bugs.md 最上面。雲端 run 47557003721。

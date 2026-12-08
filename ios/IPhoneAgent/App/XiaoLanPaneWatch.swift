@@ -98,6 +98,8 @@ struct PaneWatchState {
     /// 215: every reading of the list line opened again for since something new was last read there (the latest alone
     /// did not end it when two readings took turns).
     var missedOpened: [String: [String]] = [:]
+    /// 236: when a sheet's ⤢ was last clicked on each side (once in 20 s: one that did nothing ends at the ✕).
+    var sheetOpened: [Int: Double] = [:]
     /// 189 (N16): texts typed by 小藍 so far (an order failed with this unchanged typed nothing), and the orders
     /// already sent once more.
     var typed = 0
@@ -1662,7 +1664,11 @@ extension AppModel {
                 return
             }
             if let px = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(px) {
+                // 236 (user 12-08: 「該回回嘛，半屏就半屏的回」): the sheet's chat is not closed unread — its opening took
+                // its red mark away, so its lines were lost; it is made the window's page and read as a chat its mark opened
+                if await paneSheetOpen(look, close: close, under: title, &state) { return }
                 DebugLog.write("watch: \(title): another chat open over it as a sheet (a banner clicked?); closed by its ✕, nothing read")
+                if let app = state.apps[look.side] { paneSheetNoteLeft(look, close: close, app: app, &state) }
                 _ = await paneSeenTap(XiaoLanPanes.onScreen(close, in: look.rect), half: (0.015, 0.012))
                 return
             }
@@ -1918,6 +1924,48 @@ extension AppModel {
             return (name: name, at: CGPoint(x: 0.5, y: row.box.midY))
         }
         return nil
+    }
+
+    /// 236 (user 12-08; Echo 235 12-08 09:09Z, see XiaoLanPanes.sheetTitle): a chat open as a sheet over the window (a
+    /// banner clicked) is made the window's whole page by its ⤢ and left to the next pass, which reads it as a chat its
+    /// red mark opened (the number unknown: what came after the last line read there, or its newest line) and answers
+    /// by the rules. Only WeChat's sheet has been seen (echo216-sheet-wechat-1/2), and only one whose header names a
+    /// chat is clicked at its right. true: the ⤢ was gone for, the window is looked at afresh; false: not this way —
+    /// closed by its ✕ as before.
+    private func paneSheetOpen(_ look: PaneLook, close: CGPoint, under: String, _ state: inout PaneWatchState) async -> Bool {
+        guard state.apps[look.side] == .wechat, now() - (state.sheetOpened[look.side] ?? -Double.infinity) > 20,
+              let name = XiaoLanPanes.sheetTitle(look.rows, close: close),
+              let px = WatchOCR.Pixels(look.crop), let expand = XiaoLanPanes.sheetExpand(px, close: close) else { return false }
+        let chat = WatchOCR.titled(name).name
+        guard !chat.isEmpty, !XiaoLanPanes.notChats.contains(XiaoLanPanes.listName(chat)) else { return false }
+        state.sheetOpened[look.side] = now()
+        DebugLog.write("watch: \(under): 「\(name)」 open over it as a sheet (a banner clicked); its ⤢ clicked, to be read as a chat its mark opened")
+        guard await paneSeenTap(XiaoLanPanes.onScreen(expand, in: look.rect), half: (0.015, 0.012)) else {
+            DebugLog.write("watch: \(under): the sheet's ⤢ was not clicked (the pointer not seen on it); looked at again")
+            return true
+        }
+        let page = await paneLook(look.side, after: now(), tries: 6, until: { l in
+            WatchOCR.Pixels(l.crop).flatMap({ XiaoLanPanes.sheetClose($0) }) == nil
+        })
+        if let page, case .chat(let shown) = page.view, WatchOCR.Pixels(page.crop).flatMap({ XiaoLanPanes.sheetClose($0) }) == nil,
+           WatchChatOpen.sameChat(WatchOCR.titled(shown).name, listName: chat) {
+            state.markTapped[look.side] = now()  // 184 (C13): read on the next pass as a chat its mark opened
+            state.quietSince[look.side] = nil
+            DebugLog.write("watch: 「\(shown)」 is the window's page now")
+        } else {
+            DebugLog.write("watch: \(under): the sheet's ⤢ did not make 「\(name)」 the window's page; looked at again")
+        }
+        return true
+    }
+
+    /// 236: a sheet closed by its ✕ unread took its chat's red mark with it: the chat is noted as just left, so its list
+    /// line that is not the last line read there opens it again (paneMissedLine) and its lines are read then.
+    private func paneSheetNoteLeft(_ look: PaneLook, close: CGPoint, app: XiaoLanOrders.App, _ state: inout PaneWatchState) {
+        guard let name = XiaoLanPanes.sheetTitle(look.rows, close: close) else { return }
+        let chat = WatchOCR.titled(name).name
+        guard !chat.isEmpty else { return }
+        state.leftAt["\(app.rawValue)|\(chat)"] = now()
+        DebugLog.write("watch: \(app.rawValue): the sheet closed was 「\(name)」's; its list line is looked at for what was not read")
     }
 
     /// 189 (speed): the input field of a chat whose line now waits for its QA reply (screen fractions), for the pointer
@@ -2650,6 +2698,7 @@ extension AppModel {
                         _ = await paneTap(cancel, in: look.rect, wide: 0.1, tall: 0.012)
                     } else {
                         DebugLog.write("watch: \(app.rawValue): a sheet over the window on the way back to the list (a banner clicked?); closed by its ✕")
+                        paneSheetNoteLeft(look, close: close, app: app, &state)  // 236: an order goes first; its chat is read after
                         _ = await paneSeenTap(XiaoLanPanes.onScreen(close, in: look.rect), half: (0.015, 0.012))
                     }
                 } else if case .chat = look.view {  // another chat: back to the list first
@@ -2760,6 +2809,7 @@ extension AppModel {
         }
         if let spx = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(spx) {
             DebugLog.write("watch: \(app.rawValue): another chat open over \(chat) as a sheet; closed by its ✕")
+            paneSheetNoteLeft(look, close: close, app: app, &state)  // 236: this send goes first; the sheet's chat is read after
             _ = await paneSeenTap(XiaoLanPanes.onScreen(close, in: look.rect), half: (0.015, 0.012))
             // 12-05 list #10 (12-04 rounds over the Duet server: three sends lost this way, each answered 「已关掉，这次没有
             // 发」): the chat under the sheet is this one (its title stays); looked at again, it alone and no sheet left,

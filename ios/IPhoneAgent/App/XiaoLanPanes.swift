@@ -1441,6 +1441,47 @@ enum EchoPage {
         return nil
     }
 
+    /// 236 (user 12-08: 「彈出窗…點到那個彈窗…把主人那個給他點掉了，我只能再重新發…該回回嘛，半屏就半屏的回」; Echo 235,
+    /// 12-08 09:09Z: the back's click fell on the owner's banner twice, each sheet closed by its ✕ unread, the chat's red
+    /// mark gone with the sheet's opening, two of the owner's messages never answered): the chat a sheet shows is named
+    /// in its header, on the ✕'s line, between the ✕ and the buttons at its right (echo216-sheet-wechat-1: 「企微测试群
+    /// (7)」 across the window's middle, the ✕ at 0.077, a square at 0.83, ⤢ at 0.932). nil with no words there across
+    /// the middle: no chat's sheet to go by.
+    static func sheetTitle(_ rows: [[Piece]], close: CGPoint) -> String? {
+        let onLine = rows.joined().filter { abs(Double($0.box.midY) - Double(close.y)) < 0.018 }
+        let line = onLine.filter { Double($0.box.minX) > 0.12 && Double($0.box.maxX) < 0.82 }.sorted { $0.box.minX < $1.box.minX }
+        // words at the header's ends (「取消」, 「完成」) are another kind of sheet's: a chat's has only its two marks there
+        let ends = onLine.filter { !(Double($0.box.minX) > 0.12 && Double($0.box.maxX) < 0.82) }
+        guard !ends.contains(where: { $0.text.trimmingCharacters(in: .whitespaces).count >= 2 }),
+              line.contains(where: { abs(Double($0.box.midX) - 0.5) < 0.2 }) else { return nil }
+        let text = line.map(\.text).joined().trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
+    /// 236: the sheet's ⤢ (its chat made the window's whole page), on the ✕'s line at the window's right
+    /// (echo216-sheet-wechat-1: 0.932 across). Clicked on the iPad 12-08 17:41 首爾 (echo235-sheet-owner, at 0.929):
+    /// 主人蓝海乐's sheet over 测试群 became a chat's page like any other — its title, a back arrow, its field — and
+    /// that page's back went straight to the list.
+    /// nil unless the header shows both marks — the ✕ at its left and the ⤢ at its right, black strokes (2–27) on the
+    /// light header (237) in the three real sheets kept — so a page that only looks like a sheet is never clicked at
+    /// its right edge (聊天信息's switches sit there; Echo 235 12-08 09:14Z took something over that page for a sheet).
+    static func sheetExpand(_ px: WatchOCR.Pixels, close: CGPoint) -> CGPoint? {
+        func stroke(_ x: Double) -> Bool {
+            var dy = -0.010
+            while dy <= 0.0101 {
+                var dx = -0.022
+                while dx <= 0.0221 {
+                    let c = px.rgb(x + dx, Double(close.y) + dy)
+                    if Double(c.0 + c.1 + c.2) / 3 < 80 { return true }
+                    dx += 0.004
+                }
+                dy += 0.002
+            }
+            return false
+        }
+        return stroke(0.077) && stroke(0.932) ? CGPoint(x: 0.932, y: close.y) : nil
+    }
+
     /// 202 (Echo 201 11-28 22:13: WeCom's 「此消息删除后将无法撤回 / 删除消息 / 撤回消息 / 取消」 — a long-press menu's 删除 hit by
     /// the next click — taken for another chat's sheet and its 「✕」 spot clicked a dozen times, on the line over 删除消息):
     /// a sheet of choices asking to delete, recall, clear, quit or dissolve: its 取消 (the lowest), nil for any other.
