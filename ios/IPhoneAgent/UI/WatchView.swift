@@ -194,15 +194,36 @@ struct WatchView: View {
         }
     }
 
+    /// 236: the server writes the replies — 小藍 always (WatchSettings.serverReplies), whatever the switch under
+    /// 「Computer (ChatTool)」 says (off on a new iPad, where this page then showed the iPad's own mode and passphrase,
+    /// which decide nothing there).
+    private var serverDecides: Bool {
+        #if XIAOLAN
+        return true
+        #else
+        return serverReplies
+        #endif
+    }
+    private var modeBinding: Binding<Bool> {
+        serverDecides ? Binding(get: { serverRules?.interject ?? false }, set: { setServerInterject($0) }) : $interject
+    }
+    private var wordsBinding: Binding<String> { serverDecides ? $serverWords : $passphrases }
+    /// The server's codewords as typed differ from the ones it has, and are not none: the save button shows.
+    private var wordsChanged: Bool {
+        guard serverDecides, let rules = serverRules else { return false }
+        let typed = WatchSettings.lines(serverWords)
+        return !typed.isEmpty && typed != rules.codewords
+    }
+
     private var triggers: some View {
         Section {
             // 236 (user 12-08: 「插嘴模式…為什么在這個小藍里面顯示的還是灰的點不了」): the server writes the replies, so the
             // mode shown and changed is the server's (its 接茬模式), not this iPad's own, which decides nothing then
-            Picker("Mode", selection: serverReplies ? Binding(get: { serverRules?.interject ?? false }, set: { setServerInterject($0) }) : $interject) {
+            Picker("Mode", selection: modeBinding) {
                 Text("Reply only when triggered").tag(false)
                 Text("Interject").tag(true)
             }
-            .disabled(serverReplies && serverRules == nil)
+            .disabled(serverDecides && serverRules == nil)
             // 198 (user 11-28: 「我在微信裡的名字…是灰的填不了」): the server replies, but whether a line @s this account is
             // still told by these names (its atMe), so they stay editable
             TextField("My name in WeChat, as people @ me (one per line)", text: $myNames, axis: .vertical)
@@ -210,21 +231,21 @@ struct WatchView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Whitelist: who may trigger a reply, one per line (empty: anyone)", text: $senders, axis: .vertical)
                 .lineLimit(2...6)
-                .disabled(serverReplies)
+                .disabled(serverDecides)
             // 236 (user 12-08: 「那個暗號也沒法改，他默認的就是天王蓋地虎」): the server's command codeword (9527), not this
             // iPad's own passphrase; saved by its button, so a half-typed one is never sent
-            TextField("Passphrases, one per line (“@我” means when you @ this account)", text: serverReplies ? $serverWords : $passphrases, axis: .vertical)
+            TextField("Passphrases, one per line (“@我” means when you @ this account)", text: wordsBinding, axis: .vertical)
                 .lineLimit(1...4)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .disabled(serverReplies && serverRules == nil)
-            if serverReplies, let rules = serverRules, !WatchSettings.lines(serverWords).isEmpty, WatchSettings.lines(serverWords) != rules.codewords {
+                .disabled(serverDecides && serverRules == nil)
+            if wordsChanged {
                 Button { saveServerWords() } label: { Text(verbatim: savingWords ? "正在保存…" : "保存暗号") }
                     .disabled(savingWords)
             }
         } header: {
             Text("When to Reply")
         } footer: {
-            if serverReplies {
+            if serverDecides {
                 Text(verbatim: serverRules == nil ? serverRulesNote
                      : "回复由服务器决定，模式和暗号是服务器上的设置：模式＝接茬模式；暗号＝主人下指令时放在最前面的那个词（例如「9527 开启接茬模式」）。在微信里用暗号改的也是这同一份。\(serverRulesNote.isEmpty ? "" : "\n" + serverRulesNote)")
             } else {
@@ -233,12 +254,12 @@ struct WatchView: View {
                      : "Only a whitelisted person who @mentions you or says a passphrase gets a reply. Everything else is only read and kept, so the agent learns the chat.")
             }
         }
-        .task(id: serverReplies) { await loadServerRules() }
+        .task(id: serverDecides) { await loadServerRules() }
     }
 
     /// 236: the server's mode and codewords, read over this device's key (指令連線).
     private func loadServerRules() async {
-        guard serverReplies else { return }
+        guard serverDecides else { return }
         let base = app.cloud.server.trimmingCharacters(in: .whitespaces), token = app.cloud.token
         guard !base.isEmpty, !token.isEmpty else {
             serverRulesNote = "要在这里改模式和暗号，先在「指令连线」里填好服务器地址和这台设备的密钥。"
