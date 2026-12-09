@@ -26,7 +26,7 @@ import Foundation
     static func pick(_ lines: [WatchReport.Line], history: [WatchReport.Line]?, opened: Opened, firstSinceLaunch: Bool = false,
                      seen: Set<String> = [], isEcho: (WatchReport.Line) -> Bool = { _ in false },
                      avatarTops: [Double]? = nil, previewY: Double? = nil, justRead: Bool = false, stale: Bool = false,
-                     justSent: Bool = false) -> Pick {
+                     justSent: Bool = false, afterSend: Bool = false) -> Pick {
         let mineAt = lines.lastIndex { $0.mine }
         let afterMine = mineAt.map { $0 + 1 } ?? 0
         let start = anchor(lines, history: history ?? [])
@@ -122,8 +122,84 @@ import Foundation
             // the history (not sure); a lone 「1」 above my two old replies — never read before, OCR had given it no
             // words — was taken for new and answered): found not surely, what is new comes after my last line too
             let from = start.sure ? start.index : max(start.index, afterMine)
-            return Pick(lines: after(from, sure: start.sure), anchored: true, why: "after the last line read")
+            let rest = after(from, sure: start.sure)
+            // 241 (Echo 240 on the iPad, 12-09 23:05 首爾, 企微测试群: 大藍's line came in a second after the chat was
+            // opened for an order, 【协二8】 went out under it, and it was never reported; 12-10 02:42 and 02:53 the same,
+            // twice of two, with a four-row line among the last two lines read, and reported when every line was a
+            // short one): one of the last two lines read is read another way than before — a long one does it — so
+            // the place is 「not sure」 and only what lies under my newest line can be new; that line is the one just
+            // sent, at the window's foot, and what came in while it was typed lies over it: kept as read, lost for
+            // good. 218's rule was only for a place not found at all. `afterSend` — the read made right after a send,
+            // from the history as it was before it (a later read has my line in its history: there the same rule would
+            // take a line answered already for new) — and the place not sure: theirs right over the line just sent,
+            // under where the reading ended by the lines' places (cameInWhileTyping).
+            if !start.sure, afterSend {
+                let came = cameInWhileTyping(lines, history: history ?? [], isEcho: isEcho)
+                if !came.isEmpty {
+                    return Pick(lines: came + rest, anchored: false,
+                                why: "the last line read not surely found: theirs right over the line just sent, come in while it was typed")
+                }
+            }
+            return Pick(lines: rest, anchored: true, why: "after the last line read")
         }
+    }
+
+    /// 241: two readings of the same words, whichever side each was read on: the same; one within the other (three
+    /// characters or more — a row of it); as long as each other with a character in ten read another way (one at the
+    /// least, no digit: XiaoLanSelf.readBefore's measure); or alike (six or more, XiaoLanMediaFind.likeness 0.75, the
+    /// digits of both the same).
+    static func sameWords(_ a: String, _ b: String) -> Bool {
+        let p = Array(XiaoLanSelf.plain(a)), q = Array(XiaoLanSelf.plain(b))
+        guard !p.isEmpty, !q.isEmpty else { return false }
+        if p == q { return true }
+        let n = min(p.count, q.count)
+        guard n >= 3 else { return false }
+        let (short, long) = p.count <= q.count ? (String(p), String(q)) : (String(q), String(p))
+        if long.contains(short) { return true }
+        if p.count == q.count {
+            let differ = zip(p, q).filter { $0 != $1 }
+            if differ.count <= max(1, n / 10), !differ.contains(where: { $0.isNumber || $1.isNumber }) { return true }
+        }
+        // alike only with the same digits in both: 「【…长4】收到请忽略」 and 「【…长2】收到请忽略」 are two lines
+        return n >= 6 && p.filter(\.isNumber) == q.filter(\.isNumber) && XiaoLanMediaFind.likeness(short, long) >= 0.75
+    }
+
+    /// 241: the lines of theirs right over my newest line — the one just sent — that came in after the last read; for
+    /// the read made right after the send only (the history is the one from before it).
+    /// Where that read ended is told by place, not by words: the newest of the history's last eight lines found over
+    /// my newest line (three characters or more, as `anchor` has it; no 「[视频] 0:03」, whose words another video has
+    /// too), and as many lines under it as the history had after it — those are the old ones, read another way now. From my newest line up to there: theirs, till a line
+    /// of mine or a line with the words of the line found or of one after it (`sameWords`: an old line in two rows
+    /// now, or read on the other side, is no news; a message with no words of its own — 「[图片]」 — is told by its
+    /// place alone, as XiaoLanSelf.readBefore has it). The same sentence said again in an older part of the chat does
+    /// not make a line old: its place does. None when the line found shows again under itself in other words (219: the
+    /// one found may be an older copy of the same sentence). A quote's head and a voice note's words are left out, as
+    /// 218's rule leaves them.
+    static func cameInWhileTyping(_ lines: [WatchReport.Line], history: [WatchReport.Line],
+                                  isEcho: (WatchReport.Line) -> Bool = { _ in false }) -> [WatchReport.Line] {
+        guard let mineAt = lines.lastIndex(where: { $0.mine }), mineAt > 0, !history.isEmpty else { return [] }
+        func key(_ l: WatchReport.Line) -> String { XiaoLanSelf.plain(l.text) + (l.mine ? "|me" : "") }
+        for k in stride(from: history.count - 1, through: max(0, history.count - 8), by: -1)
+        where XiaoLanSelf.plain(history[k].text).count >= 3 && !WatchOCR.mediaLine(history[k].text) {
+            let found = history[k], want = key(found)
+            guard let i = lines[..<mineAt].lastIndex(where: { key($0) == want }) else { continue }
+            if lines[(i + 1)..<mineAt].contains(where: { $0.mine == found.mine && sameWords($0.text, found.text) }) { return [] }
+            let old = history[k...]
+            let floor = i + 1 + (history.count - 1 - k)
+            var came: [WatchReport.Line] = []
+            var j = mineAt - 1
+            while j >= floor {
+                let l = lines[j]
+                if l.mine { break }
+                let media = WatchOCR.mediaLine(l.text)
+                if !media, old.contains(where: { sameWords($0.text, l.text) }) { break }
+                // (「[视频] 0:03」 has a colon as a quote's 「name：」 has: a media line is no quote's head)
+                if !isEcho(l), media || !XiaoLanMediaFind.quoteHead(l.text) { came.insert(l, at: 0) }
+                j -= 1
+            }
+            return came
+        }
+        return []
     }
 
     /// 218 (Echo 217, 12-02 21:04, WeChat: a picture read and answered, three more came in as the chat was left — no red

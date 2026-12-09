@@ -2214,7 +2214,7 @@ extension AppModel {
     /// `lastTry` (188, B45): a window opened by its red mark that still cannot be read reports its preview's line.
     private func paneRead(_ app: XiaoLanOrders.App, _ look: PaneLook, title: String, fromMark: Bool, markSender: String? = nil,
                           markPreview: String? = nil, markCount: Int? = nil, lastTry: Bool = true, missed: Bool = false,
-                          justRead: Bool = false, _ state: inout PaneWatchState) -> Int {
+                          justRead: Bool = false, afterSend: Bool = false, _ state: inout PaneWatchState) -> Int {
         // 187: under a sheet of another chat the title is this chat's, the lines are the other's: not read.
         if let px = WatchOCR.Pixels(look.crop), XiaoLanPanes.sheetClose(px) != nil {
             DebugLog.write("watch: \(app.rawValue): \(title): another chat open over it as a sheet; not read")
@@ -2330,7 +2330,9 @@ extension AppModel {
                                      seen: state.seen[key] ?? [], isEcho: { XiaoLanMediaFind.isEcho($0.text, of: echoList) },
                                      avatarTops: avatarTops, previewY: previewY, justRead: justRead, stale: stale,
                                      // 218: a message was sent to this chat by this watch in the last 20 s
-                                     justSent: state.sent.contains { $0.app == app && now() - $0.at < 20 && WatchChatOpen.sameChat($0.chat, listName: name) })
+                                     justSent: state.sent.contains { $0.app == app && now() - $0.at < 20 && WatchChatOpen.sameChat($0.chat, listName: name) },
+                                     // 241: the read made right after a send, from the history before it
+                                     afterSend: afterSend)
         var fresh = pick.lines
         // 195 (N86, WeCom 11-28 01:09 and 01:16: its mark said 2, only 「2」 came, its lone 「1」 neither read nor read off its
         // bubble, though both were on the window — the cause not found off the iPad): fewer new than its mark, what was
@@ -3309,7 +3311,7 @@ extension AppModel {
             // those lines — above or under my line, never read — were never answered): the screen is read as a pass reads
             // it, from the history before the send, so what came in meanwhile is reported now (my line is mine).
             if case .chat(let t) = a.view, state.history[key] != nil, !state.loaded.contains(key),
-               paneRead(app, a, title: t, fromMark: false, &state) >= 0 {
+               paneRead(app, a, title: t, fromMark: false, afterSend: true, &state) >= 0 {
                 PaneHistory.save(state.history)
                 return (true, "", a)
             }
