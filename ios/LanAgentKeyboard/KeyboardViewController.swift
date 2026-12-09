@@ -153,8 +153,11 @@ final class KeyboardViewController: UIInputViewController {
             DispatchQueue.main.asyncAfter(deadline: .now() + KeyboardLink.returnDelay) {
                 // 238 (KeyboardLink.Job.strict): the text shows nowhere in this keyboard's field (a keyboard not on
                 // the field in front, or its field not clicked): no return, and Lan Agent is told nothing was typed
-                if job.strict == true, KeyboardLink.fieldBlank(before: self.textDocumentProxy.documentContextBeforeInput,
-                                                               after: self.textDocumentProxy.documentContextAfterInput) {
+                // (and the field says it has no text at all: iOS may hand no words around the caret at a sentence's
+                // end, in a field that does hold them — such a field is as before)
+                if job.strict == true, !self.textDocumentProxy.hasText,
+                   KeyboardLink.fieldBlank(before: self.textDocumentProxy.documentContextBeforeInput,
+                                           after: self.textDocumentProxy.documentContextAfterInput) {
                     self.status.text = "\(Self.name)：字沒有進輸入框（請點一下輸入框）"
                     self.exchange(KeyboardLink.doneBlank(job.id)) { _ in self.busy = false }
                     return
