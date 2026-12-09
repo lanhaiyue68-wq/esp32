@@ -131,6 +131,8 @@ struct PaneWatchState {
 @MainActor private var paneHeldTurn = 0
 /// 188: each window's last full read and its grey grid, for a window unchanged since then (paneLooks(reuse:)).
 @MainActor private var paneLookCache: [Int: (sig: [UInt8], look: AppModel.PaneLook, at: Double)] = [:]
+/// 241: the window last said to lie under the other's shadow (its word in the log once a change).
+@MainActor private var paneShadowSaid: Int?
 
 extension AppModel {
     /// A window seen once: where it is, its picture and words, what it shows.
@@ -624,10 +626,17 @@ extension AppModel {
             }
             rects = [open ? chat : CGRect(x: 0, y: 0, width: at, height: 1)]
         }
+        // 241: the window under the other's shadow is read with the shadow taken off (XiaoLanPanes.shadowedWindow)
+        let dark = XiaoLanPanes.shadowedWindow(px, rects)
+        if dark != paneShadowSaid {
+            paneShadowSaid = dark
+            if let dark { DebugLog.write("watch: window \(dark) lies under the other's shadow; read with the shadow taken off") }
+        }
         var looks: [PaneLook] = []
         for (i, r) in rects.enumerated() {
             if let only, only != (rects.count == 1 ? 2 : i) { continue }
-            guard let crop = XiaoLanPanes.crop(frame, r) else { continue }
+            let clear = dark == i ? XiaoLanPanes.cropUnshadowed(px, r, innerLeft: i == 1) : nil
+            guard let crop = clear ?? XiaoLanPanes.crop(frame, r) else { continue }
             let side = rects.count == 1 ? 2 : i
             // 188 (大藍's watch compares the screen before it reads it): the main loop's window that has not changed
             // since its last read (no point of a 48×96 grey grid moved by more than 10) is not read again, at most for 3 s
@@ -750,8 +759,19 @@ extension AppModel {
         if let pace = Pointer.lastPace, now() - pace.at < 10 {
             DebugLog.write(String(format: "watch: tap at (%@): the move before took %.2f of its pace", at, pace.ratio))
         }
+        let before = feed.frame  // 241: the screen before the draw back — what the draw back moves is the pointer
         do { try await pointer.moveBy(Double(back.x), Double(back.y)) } catch { return false }
-        guard var from = await pointer.seenStill(Double(s.x + back.x), Double(s.y + back.y), window: 0.35) else {
+        var drawn = await pointer.seenStill(Double(s.x + back.x), Double(s.y + back.y), window: 0.35)
+        // 241 (Vision.movedPointerAnywhere; 12-09 22:49: the move before had left the pointer six tenths of the screen
+        // short, and it was looked for only around where it was reckoned): not seen there — the one red pointer anywhere
+        // on the screen that the draw back moved, at rest; on from there as from any place it is seen. No move is added:
+        // the hops after are the same ones, from where it is.
+        if drawn == nil, let before, let after = feed.frame, let far = Vision.movedPointerAnywhere(before, after),
+           let rest = await pointer.seenStill(Double(far.x), Double(far.y), window: 0.05) {
+            DebugLog.write(String(format: "watch: tap at (%@): pointer not seen where it was reckoned; the draw back moved one at (%.3f, %.3f), far from there", at, rest.x, rest.y))
+            drawn = rest
+        }
+        guard var from = drawn else {
             DebugLog.write("watch: tap at (\(at)): pointer not seen; drawn back toward the screen's middle, not seen there either")
             return false
         }

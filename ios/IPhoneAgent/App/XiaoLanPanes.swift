@@ -459,11 +459,132 @@ enum EchoPage {
     /// One window's picture, as its own frame.
     static func crop(_ jpeg: Data, _ r: CGRect) -> Data? {
         guard let image = UIImage(data: jpeg)?.cgImage else { return nil }
-        let full = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        let rect = CGRect(x: r.minX * full.width, y: r.minY * full.height, width: r.width * full.width,
-                          height: r.height * full.height).integral.intersection(full)
+        let rect = pixelRect(r, w: image.width, h: image.height)
         guard !rect.isEmpty, let part = image.cropping(to: rect) else { return nil }
         return UIImage(cgImage: part).jpegData(compressionQuality: 0.92)
+    }
+
+    /// The pixels `r` (fractions of a frame `w` by `h`) takes in, as crop cuts them.
+    static func pixelRect(_ r: CGRect, w: Int, h: Int) -> CGRect {
+        let full = CGRect(x: 0, y: 0, width: w, height: h)
+        return CGRect(x: r.minX * full.width, y: r.minY * full.height, width: r.width * full.width,
+                      height: r.height * full.height).integral.intersection(full)
+    }
+
+    // MARK: The other window's shadow
+
+    /// 241 (Echo 240 on the iPad, 12-09 23:13 首爾, the night's wave, 企微测试群): of two windows side by side the one in
+    /// front darkens the other along the edge they share — 0.85 of its light left at the edge, 0.90 at 30 px, 0.95 at
+    /// 70 px, all of it from 190 px (of a 960-wide frame), the same all the way down and on either window: measured on
+    /// 39 pairs of frames a moment apart, the same picture once under the shadow and once clear (198's 「split's
+    /// shadow」, 214's 「247 down to 243」 are the same one). WeChat in front, WeCom's left is under it — the others'
+    /// avatars, their names, where their white bubbles begin: the white read 243–244 where 247 tells a bubble of theirs
+    /// (WatchOCR.kind), so every line of a message was a grey note, a message five lines tall 「a picture」 by 211's
+    /// rule, clicked, 「not opened」, 11 s with the model, and reported twice — as a picture, then, the pointer left on
+    /// it, as words with a part missing; a shorter one is no message at all till WeCom comes to the front.
+    /// The light left by distance from the edge, every 10 px of a 960-wide frame.
+    static let shadowLights: [Double] = [0.848, 0.864, 0.878, 0.895, 0.907, 0.923, 0.934, 0.945, 0.953, 0.964,
+                                         0.972, 0.978, 0.982, 0.988, 0.990, 0.994, 0.996, 0.996, 0.996, 1.0]
+    static let shadowReach = 190.0
+    static func shadowLight(at d: Double) -> Double {
+        guard d >= 0, d < shadowReach else { return 1 }
+        let i = Int(d / 10)
+        let part = d / 10 - Double(i)
+        return shadowLights[i] + (shadowLights[i + 1] - shadowLights[i]) * part
+    }
+
+    /// 241: of two windows side by side, the one under the other's shadow — 0 the left one (along its right edge), 1
+    /// the right one (along its left edge). Nil: neither is told, or both (a frame caught as they change places), or
+    /// there are not two; the windows are then read as they are, as before 241.
+    static func shadowedWindow(_ px: WatchOCR.Pixels, _ rects: [CGRect]) -> Int? {
+        guard rects.count == 2 else { return nil }
+        let left = shadowAlong(px, rects[0], innerLeft: false)
+        let right = shadowAlong(px, rects[1], innerLeft: true)
+        if left == right { return nil }
+        return left ? 0 : 1
+    }
+
+    /// 241: the shadow lies along this window's inner edge (`innerLeft`: its left one). Row by row, every 4 px from
+    /// 0.1 to 0.8 down the window, where both its margins are a bright grey or white (a chat's or a list's own
+    /// background): the inner one, 2 px in, has 0.84–0.87 of the outer one's light and is 2–5 lighter 10 px in — the
+    /// middle of forty rows or more. On 10,878 windows of 5,442 frames kept from 12-09 and the days before: 0.85–0.86
+    /// and 3 lighter on every window under a shadow (5,425 of them), 1.00 on the others; the seventy between — windows
+    /// caught as they change places, a page with a margin of its own — are left as they are.
+    static func shadowAlong(_ px: WatchOCR.Pixels, _ r: CGRect, innerLeft: Bool) -> Bool {
+        let w = px.w, h = px.h
+        let k = max(1, Int((Double(w) / 960).rounded()))
+        let x0 = Int((Double(r.minX) * Double(w)).rounded())
+        let x1 = Int((Double(r.maxX) * Double(w)).rounded()) - 1
+        let y0 = Int(Double(r.minY) * Double(h))
+        let tall = Int(Double(r.height) * Double(h))
+        guard x0 >= 0, x1 < w, x1 - x0 > 60 * k, y0 >= 0, tall > 100 else { return false }
+        let inner = innerLeft ? x0 : x1, outer = innerLeft ? x1 : x0, step = innerLeft ? 1 : -1
+        func light(_ x: Int, _ y: Int) -> (l: Int, plain: Bool) {
+            let i = (y * w + x) * 4
+            let r = Int(px.bytes[i]), g = Int(px.bytes[i + 1]), b = Int(px.bytes[i + 2])
+            return ((r * 299 + g * 587 + b * 114) / 1000, max(r, g, b) - min(r, g, b) <= 12)
+        }
+        var ratios: [Double] = [], gains: [Int] = []
+        for y in stride(from: y0 + tall / 10, to: min(h, y0 + tall * 8 / 10), by: 4 * k) {
+            let a = light(inner + 2 * k * step, y), b = light(outer - 2 * k * step, y)
+            guard a.plain, b.plain, a.l >= 100, b.l >= 100 else { continue }
+            ratios.append(Double(a.l) / Double(b.l))
+            gains.append(light(inner + 10 * k * step, y).l - a.l)
+        }
+        guard ratios.count >= 40 else { return false }
+        ratios.sort()
+        gains.sort()
+        let ratio = ratios[ratios.count / 2], gain = gains[gains.count / 2]
+        return ratio >= 0.84 && ratio <= 0.87 && gain >= 2 && gain <= 5
+    }
+
+    /// 241: one window's picture as crop cuts it, the other window's shadow taken off its inner edge: every pixel
+    /// within shadowReach of that edge as light as it is without the shadow (shadowLight). What reads the window after
+    /// — its words, its bubbles' colours, its pictures — sees it as it is when it is the one in front. On the night's
+    /// frame (12-09 23:13:27) the five-line message reads as the frame six seconds later, WeCom in front, does: five
+    /// lines on a bubble of theirs, no picture.
+    static func cropUnshadowed(_ px: WatchOCR.Pixels, _ r: CGRect, innerLeft: Bool) -> Data? {
+        let rect = pixelRect(r, w: px.w, h: px.h)
+        let x0 = Int(rect.minX), y0 = Int(rect.minY), cw = Int(rect.width), ch = Int(rect.height)
+        guard cw > 10, ch > 10, x0 >= 0, y0 >= 0, x0 + cw <= px.w, y0 + ch <= px.h else { return nil }
+        var out = [UInt8](repeating: 255, count: cw * ch * 4)
+        for y in 0..<ch {
+            let from = ((y0 + y) * px.w + x0) * 4
+            out.replaceSubrange((y * cw * 4)..<((y + 1) * cw * 4), with: px.bytes[from..<(from + cw * 4)])
+        }
+        let k = Double(px.w) / 960
+        // the window's own first column on that side (crop's pixels may take in one more)
+        let first = Int((Double(r.minX) * Double(px.w)).rounded())
+        let last = Int((Double(r.maxX) * Double(px.w)).rounded()) - 1
+        let edge = innerLeft ? first : last
+        let reach = Int((shadowReach * k).rounded(.up))
+        out.withUnsafeMutableBufferPointer { p in
+            for d in 0..<reach {
+                let x = (innerLeft ? edge + d : edge - d) - x0
+                guard x >= 0, x < cw else { continue }
+                let light = shadowLight(at: Double(d) / k)
+                guard light < 1 else { continue }
+                let table: [UInt8] = (0..<256).map { v in UInt8(min(255.0, (Double(v) / light).rounded())) }
+                for y in 0..<ch {
+                    let i = (y * cw + x) * 4
+                    p[i] = table[Int(p[i])]
+                    p[i + 1] = table[Int(p[i + 1])]
+                    p[i + 2] = table[Int(p[i + 2])]
+                }
+            }
+        }
+        return jpeg(out, cw, ch)
+    }
+
+    /// RGBA pixels, top row first, as a JPEG like crop's.
+    static func jpeg(_ bytes: [UInt8], _ w: Int, _ h: Int) -> Data? {
+        guard bytes.count == w * h * 4, let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        return UIImage(cgImage: image).jpegData(compressionQuality: 0.92)
     }
 
     /// 192 (N46): a part of a picture, made `scale` times larger, on white (small words read better that way).

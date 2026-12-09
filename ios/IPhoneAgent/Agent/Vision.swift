@@ -494,8 +494,36 @@ enum Vision {
     }
 
     static func redPointer(_ px: [UInt8], _ w: Int, _ h: Int, near: CGPoint?, window: Double, top: Double) -> CGPoint? {
+        var best: (tip: CGPoint, d: Double)?
+        for p in redPointers(px, w, h, top: top) {
+            let d = near.map { hypot(Double(p.x - $0.x), Double(p.y - $0.y)) } ?? 0
+            if let near, abs(Double(p.x - near.x)) > window || abs(Double(p.y - near.y)) > window { continue }
+            if best == nil || d < best!.d { best = (p, d) }
+        }
+        return best?.tip
+    }
+
+    /// 241 (Echo 240 on the iPad, 12-09 22:49 首爾, the night's one order not sent: of 3,307 moves that night one took
+    /// 2.7 s for its 0.26 — the pointer crept a tenth of the screen from WeChat's back arrow, (0.029, 0.048), to
+    /// (0.129, 0.059), six tenths short of WeCom's field at (0.731, 0.185); it was looked for within 0.5 of the field,
+    /// then, drawn back, within 0.35 of where it was reckoned, never where it was; 「企业微信里没有发出去」): the red
+    /// pointer anywhere in `after` that was not at that place in `before` — the one that moved between the two; the
+    /// screen's own red (an icon, a wallpaper) stays put (203). Nil when none moved, or more than one (on 2,150 of that
+    /// night's frames, each against the one before: three such pairs).
+    static func movedPointerAnywhere(_ before: Data, _ after: Data, top: Double = 0.03) -> CGPoint? {
+        guard let ia = image(before), let ib = image(after), ia.width == ib.width, ia.height == ib.height else { return nil }
+        let w = ib.width, h = ib.height
+        let was = redPointers(rgba(ia, w, h), w, h, top: top)
+        let moved = redPointers(rgba(ib, w, h), w, h, top: top).filter { p in
+            !was.contains { q in hypot(Double(q.x - p.x), Double(q.y - p.y)) < 0.006 }
+        }
+        return moved.count == 1 ? moved[0] : nil
+    }
+
+    /// Every red pointer's tip told in a frame (redPointer's rule), in the order they are met down the frame.
+    static func redPointers(_ px: [UInt8], _ w: Int, _ h: Int, top: Double) -> [CGPoint] {
         let s = 2, gw = w / s, gh = h / s
-        guard gw > 10, gh > 10 else { return nil }
+        guard gw > 10, gh > 10 else { return [] }
         var mask = [Bool](repeating: false, count: gw * gh)
         for gy in Int(top * Double(gh))..<gh {
             for gx in 0..<gw {
@@ -506,7 +534,7 @@ enum Vision {
         }
         let k = Double(w) / 960
         var seen = [Bool](repeating: false, count: gw * gh)
-        var best: (tip: CGPoint, d: Double)?
+        var tips: [CGPoint] = []
         for start in 0..<(gw * gh) where mask[start] && !seen[start] {
             var stack = [start]
             seen[start] = true
@@ -534,12 +562,9 @@ enum Vision {
                   ((cut ? 150 : 250) * k * k...2000 * k * k).contains(n),
                   n <= 0.6 * bw * bh,
                   !mask[((minY + maxY) / 2) * gw + (minX + maxX) / 2] else { continue }  // hollow: the grey fill inside
-            let p = CGPoint(x: (Double((tip % gw) * s) + 2 * k) / Double(w), y: (Double((tip / gw) * s) + 2 * k) / Double(h))
-            let d = near.map { hypot(Double(p.x - $0.x), Double(p.y - $0.y)) } ?? 0
-            if let near, abs(Double(p.x - near.x)) > window || abs(Double(p.y - near.y)) > window { continue }
-            if best == nil || d < best!.d { best = (p, d) }
+            tips.append(CGPoint(x: (Double((tip % gw) * s) + 2 * k) / Double(w), y: (Double((tip / gw) * s) + 2 * k) / Double(h)))
         }
-        return best?.tip
+        return tips
     }
 
     /// Every arrow tip seen changed within `window` of `near` (at most four).
