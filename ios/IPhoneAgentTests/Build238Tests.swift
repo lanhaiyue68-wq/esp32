@@ -293,6 +293,71 @@ import UIKit
         XCTAssertEqual(XiaoLanPanes.marked(rows, red: { _ in 1 }).count, chats.count + (read ? 1 : 0))
     }
 
+    /// 240 (Echo 239 on the iPad, 12-09 20:41 首爾: a group's row opened by a bare red mark 14 times in three and a
+    /// half minutes — the mark was the group's own picture, an orange face at its top-right corner). The fixture is
+    /// that row's badge area off the list's frame of 20:45 (no mark on it, the chat just opened and left), as
+    /// XiaoLanPanes.badgeArea cuts it; on the device its red share read 0.021, a mark's is 0.02 or more.
+    func testAPicturesOwnRedPassesForAMark() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "echo239-badge-area-orange-avatar", withExtension: "png"))
+        let image = try XCTUnwrap(UIImage(data: try Data(contentsOf: url))?.cgImage)
+        let share = Vision.redShare(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertGreaterThan(share, 0.015, "the orange of the picture counts as the mark's red")
+        XCTAssertLessThan(share, 0.04, "and it is no badge: a numbered mark is 0.15 or more")
+    }
+
+    /// 240: the bare mark that stays after its chat was opened is left; the unread chat's is not.
+    func testABareMarkThatStaysIsLeft() {
+        let line = "某某：［图片］今天下午三点开会"
+        // an unread, muted chat: opened by its dot, the dot gone at the next look
+        var real = XiaoLanPanes.bareMarkOpened(nil, preview: line, now: 100)
+        XCTAssertFalse(XiaoLanPanes.bareMarkLeft(real, preview: line, now: 101), "not before the list was looked at")
+        real = XiaoLanPanes.bareMarkLooked(real, marked: false, now: 104)
+        XCTAssertFalse(XiaoLanPanes.bareMarkLeft(real, preview: line, now: 130), "its dot back later, the same words: a new message")
+        // the picture's own red: still there at the first look, the line the same
+        var fake = XiaoLanPanes.bareMarkOpened(nil, preview: line, now: 100)
+        fake = XiaoLanPanes.bareMarkLooked(fake, marked: true, now: 104)
+        XCTAssertTrue(XiaoLanPanes.bareMarkLeft(fake, preview: line, now: 105))
+        XCTAssertTrue(XiaoLanPanes.bareMarkLeft(fake, preview: "某某：［图片］今天下午三点开会。", now: 300), "read a sign otherwise")
+        XCTAssertTrue(XiaoLanPanes.bareMarkLeft(fake, preview: "某某：［图片］今天下午三点开合", now: 300), "read a letter otherwise")
+        XCTAssertTrue(XiaoLanPanes.bareMarkLeft(fake, preview: nil, now: 300), "its line not read this time")
+        XCTAssertFalse(XiaoLanPanes.bareMarkLeft(fake, preview: "某某：好的，收到", now: 300), "a new line: opened")
+        XCTAssertFalse(XiaoLanPanes.bareMarkLeft(fake, preview: line, now: 100 + XiaoLanPanes.bareMarkAgain), "once more after ten minutes")
+        // a later look changes nothing: only the first one after the open tells
+        XCTAssertEqual(XiaoLanPanes.bareMarkLooked(fake, marked: false, now: 200), fake)
+        // no row kept: never left
+        XCTAssertFalse(XiaoLanPanes.bareMarkLeft(nil, preview: line, now: 0))
+    }
+
+    /// 240: a line read otherwise at every look frees the row each time; three stays in ten minutes and it is left
+    /// whatever its line reads, then opened once more when the ten minutes of its last opening are over.
+    func testABareMarkThatKeepsStayingIsLeftWhateverItsLineReads() {
+        var m: XiaoLanPanes.BareMark?
+        var opened = 0
+        var t = 0.0
+        let readings = ["好的", "好旳", "奵的", "好的", "好白", "好的", "女子的", "好的"]
+        for reading in readings {
+            t += 15
+            if XiaoLanPanes.bareMarkLeft(m, preview: reading, now: t) { continue }
+            opened += 1
+            m = XiaoLanPanes.bareMarkOpened(m, preview: reading, now: t)
+            t += 10
+            m = XiaoLanPanes.bareMarkLooked(m!, marked: true, now: t)
+        }
+        XCTAssertEqual(opened, XiaoLanPanes.bareMarkTries, "three openings, then left")
+        XCTAssertTrue(XiaoLanPanes.bareMarkLeft(m, preview: "一行新的字", now: t + 60), "even for other words, for now")
+        XCTAssertFalse(XiaoLanPanes.bareMarkLeft(m, preview: "好的", now: (m?.at ?? 0) + XiaoLanPanes.bareMarkAgain))
+    }
+
+    /// 240: the list line's sameness: its signs and spaces do not count, a letter or two read otherwise in a line
+    /// of four or more does not either; other words do.
+    func testTheSameListLine() {
+        XCTAssertTrue(XiaoLanPanes.bareMarkSameLine("张三：[图片]", "张三: ［图片］"))
+        XCTAssertTrue(XiaoLanPanes.bareMarkSameLine("今天下午三点在二楼开会", "今天下午三点在二搂开会"))
+        XCTAssertFalse(XiaoLanPanes.bareMarkSameLine("今天下午三点在二楼开会", "明天上午九点去机场接人"))
+        XCTAssertFalse(XiaoLanPanes.bareMarkSameLine("好的", "不行"))
+        XCTAssertTrue(XiaoLanPanes.bareMarkSameLine("", ""))
+    }
+
     /// 239 (Echo 238 on the iPad, 12-09: two messages went out without their last letter): the board's cmd+a and
     /// backspace are given time to land before 小藍's keyboard types. Measured that day with a draft in WeChat's field
     /// (tools/ipad/measure/key_race.py --draft): typed as the backspace was answered, 18 of 30 lost their last

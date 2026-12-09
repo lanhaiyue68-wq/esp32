@@ -1317,6 +1317,59 @@ enum EchoPage {
     /// --draft): typed as the backspace was answered, 18 of 30 short; ~0.25 s after, 1 of 16; ~0.6 s, 0 of 36.
     static let keysLand: UInt64 = 600_000_000
 
+    /// 240 (Echo 239 on the iPad, 12-09 20:41 首爾, the watch just begun: a group's row opened by 「its red mark, no
+    /// number」 14 times in three and a half minutes, nothing new in it any time. The mark was the group's own
+    /// picture: of its nine members' faces the top-right one is an orange sunset, 2.1 % of the badge area by
+    /// Vision.redShare, the mark's share 2 % — docs/shots-2026-12-09-239/wechat-row-orange-avatar-no-mark.png. Any
+    /// chat whose picture is red or orange at its top-right corner is opened so without end.) A bare mark (no number
+    /// read) that an unread chat wears goes when the chat is opened. One still on its row at the first look at the
+    /// list after its chat was seen open is no unread mark: the row is left with it while its line (the preview)
+    /// reads the same, and opened once more `bareMarkAgain` seconds after; `bareMarkTries` such stays in that time
+    /// and it is left whatever its line reads (a line the reader gives a letter otherwise each time).
+    struct BareMark: Equatable {
+        /// When its chat was last seen open by the bare mark, and its row's line on the list then ("" not read).
+        var at: Double
+        var preview: String
+        /// The list was looked at since; the mark was still on the row then.
+        var checked = false
+        var stayed = false
+        /// When it stayed, of the last `bareMarkAgain` seconds.
+        var stays: [Double] = []
+    }
+    static let bareMarkAgain = 600.0
+    static let bareMarkTries = 3
+
+    /// The row's chat was seen open, opened by its bare mark.
+    static func bareMarkOpened(_ old: BareMark?, preview: String?, now: Double) -> BareMark {
+        BareMark(at: now, preview: preview ?? "", stays: (old?.stays ?? []).filter { now - $0 < bareMarkAgain })
+    }
+
+    /// The first look at the list since that: `marked`, the mark is on the row still.
+    static func bareMarkLooked(_ mark: BareMark, marked: Bool, now: Double) -> BareMark {
+        guard !mark.checked else { return mark }
+        var m = mark
+        m.checked = true
+        m.stayed = marked
+        if marked { m.stays = m.stays.filter { now - $0 < bareMarkAgain } + [now] }
+        return m
+    }
+
+    /// Whether a marked row is left with its mark on this pass (`preview`: its line as read now, nil not read).
+    static func bareMarkLeft(_ mark: BareMark?, preview: String?, now: Double) -> Bool {
+        guard let m = mark, m.checked, m.stayed, now - m.at < bareMarkAgain else { return false }
+        if m.stays.filter({ now - $0 < bareMarkAgain }).count >= bareMarkTries { return true }
+        guard let preview, !m.preview.isEmpty else { return true }
+        return bareMarkSameLine(preview, m.preview)
+    }
+
+    /// The same list line, read a letter or two otherwise or not.
+    static func bareMarkSameLine(_ a: String, _ b: String) -> Bool {
+        let x = XiaoLanSelf.plain(a).lowercased(), y = XiaoLanSelf.plain(b).lowercased()
+        if x == y { return true }
+        guard min(x.count, y.count) >= 4, abs(x.count - y.count) <= 2 else { return false }
+        return XiaoLanMediaFind.likeness(x, y) >= 0.75
+    }
+
     /// 238 (Echo 237 on the iPad, 12-09: K米, a service account, was opened by its red mark as a friend's chat nine
     /// times in two hours — it writes a new line at every visit, so its mark came back each time; its picture card
     /// was clicked for a picture and opened an article's page, the vision model asked, its lines reported, and at

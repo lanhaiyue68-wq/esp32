@@ -79,6 +79,10 @@ struct PaneWatchState {
     /// 238: when each news, team or service account was last opened for its mark (「app|name」), and those said left.
     var systemOpenedAt: [String: Double] = [:]
     var systemLeftSaid: Set<String> = []
+    /// 240 (XiaoLanPanes.BareMark): the rows ("wechat|name") whose chat was opened by a bare mark, and those said to
+    /// be left with a mark that stayed.
+    var bareMarks: [String: XiaoLanPanes.BareMark] = [:]
+    var bareMarkSaid: Set<String> = []
     /// 238: the title's unread number of each side when only such accounts' marks were left in view.
     var systemLeftTitle: [Int: Int] = [:]
     /// 204: since when each side has shown a page with no title (no list, chat or search), and its backs tried for it.
@@ -1552,7 +1556,22 @@ extension AppModel {
             // take its mark off, its pictures and cards not looked at, nothing reported (XiaoLanPanes.serviceName)
             let listPx = app == .wechat ? WatchOCR.Pixels(look.crop) : nil
             let service: (CGRect) -> Bool = { box in listPx.map { XiaoLanPanes.serviceName($0, box) } ?? false }
-            let marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) }, service: service)
+            var marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) }, service: service)
+            // 240 (XiaoLanPanes.BareMark): a bare mark still on its row at the first look at the list after its chat
+            // was opened is no unread mark (its picture's own red): the row is left with it while its line is the same
+            let listAt = now()
+            for (key, mark) in state.bareMarks where !mark.checked && key.hasPrefix("\(app.rawValue)|") {
+                let name = String(key.dropFirst(app.rawValue.count + 1))
+                state.bareMarks[key] = XiaoLanPanes.bareMarkLooked(mark, marked: marks.contains { $0.name == name }, now: listAt)
+            }
+            marks = marks.filter { m in
+                let key = "\(app.rawValue)|\(m.name)"
+                guard XiaoLanPanes.bareMarkLeft(state.bareMarks[key], preview: XiaoLanPanes.previewText(look.rows, of: m.name), now: listAt) else { return true }
+                if state.bareMarkSaid.insert(key).inserted {
+                    DebugLog.write("watch: \(app.rawValue): \(m.name)'s mark stayed after its chat was opened, its line the same: no unread mark (its picture's own red?); left with it")
+                }
+                return false
+            }
             let hits = app == .wechat ? paneLeaveToWeCom(marks, look.rows, &state) : marks  // 188
             var next = PaneTurns.first(hits, seen: { state.markSeen["\(app.rawValue)|\($0)"] ?? now() })
             // 188; 193 (N52): opened again for its list line, no mark: only what follows the last line read there is new
@@ -1653,6 +1672,17 @@ extension AppModel {
             let markSender = same ? XiaoLanPanes.previewSender(look.rows, of: hit.name) : nil
             let markPreview = same ? XiaoLanPanes.previewText(look.rows, of: hit.name) : nil
             if same && markPreview == nil { DebugLog.write("watch: \(app.rawValue): \(hit.name): its preview was not read on the list") }
+            // 240 (XiaoLanPanes.BareMark): opened by a bare mark, its chat seen open: the next look at the list says
+            // whether the mark went; a mark with its number read is an unread chat's
+            if same, !missed {
+                let key = "\(app.rawValue)|\(hit.name)"
+                if markCount == nil {
+                    state.bareMarks[key] = XiaoLanPanes.bareMarkOpened(state.bareMarks[key], preview: markPreview, now: now())
+                } else {
+                    state.bareMarks[key] = nil
+                }
+                state.bareMarkSaid.remove(key)
+            }
             // 188 (B45): a window not read (a banner over its top) is looked at again, a second apart, for up to 6 s (a
             // banner stays ~5 s); the other window waits meanwhile, so the line that came first is answered first. The
             // last try takes the mark's preview if the window still cannot be read.
