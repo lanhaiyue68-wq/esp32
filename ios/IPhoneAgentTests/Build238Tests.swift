@@ -298,7 +298,7 @@ import UIKit
     /// (tools/ipad/measure/key_race.py --draft): typed as the backspace was answered, 18 of 30 lost their last
     /// letter; ~0.25 s after, 1 of 16; ~0.45 s, 0 of 16; ~0.6 s, 0 of 36. No shorter than what was measured clean.
     func testTheClearingKeysLandBeforeTheText() {
-        XCTAssertGreaterThanOrEqual(AppModel.keysLand, 600_000_000)
-        XCTAssertLessThanOrEqual(AppModel.keysLand, 1_000_000_000)  // a send is not held a second for it
+        XCTAssertGreaterThanOrEqual(XiaoLanPanes.keysLand, 600_000_000)
+        XCTAssertLessThanOrEqual(XiaoLanPanes.keysLand, 1_000_000_000)  // a send is not held a second for it
     }
 }

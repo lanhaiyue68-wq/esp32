@@ -1310,6 +1310,13 @@ enum EchoPage {
             .map { (name: $0.name, at: CGPoint(x: 0.5, y: $0.box.midY)) }
     }
 
+    /// 239: after the board's cmd+a and backspace, before 小藍's keyboard is given the text (nanoseconds): the keys have
+    /// landed by then. The board answers a key before the iPad has acted on it; typed at once, the text took the
+    /// selection's place and the backspace then took its last letter (Echo 238, 12-09: 「…收到请忽略」 sent as
+    /// 「…收到请忽」). Measured on the iPad that day, a draft in WeChat's field (tools/ipad/measure/key_race.py
+    /// --draft): typed as the backspace was answered, 18 of 30 short; ~0.25 s after, 1 of 16; ~0.6 s, 0 of 36.
+    static let keysLand: UInt64 = 600_000_000
+
     /// 238 (Echo 237 on the iPad, 12-09: K米, a service account, was opened by its red mark as a friend's chat nine
     /// times in two hours — it writes a new line at every visit, so its mark came back each time; its picture card
     /// was clicked for a picture and opened an article's page, the vision model asked, its lines reported, and at

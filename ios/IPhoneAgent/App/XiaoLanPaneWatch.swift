@@ -675,9 +675,6 @@ extension AppModel {
     /// list row is ~0.078 tall and the spot is its name, 0.027 below the row's top: within 0.025 is on the row.
     /// 238: how long a service account opened for its mark is left when its mark comes back.
     static let systemAgain = 6 * 3600.0
-    /// 239: after the board's cmd+a and backspace, before 小藍's keyboard is given the text (nanoseconds): the keys have
-    /// landed by then (measured on the iPad 12-09: 0 of 36 short of the last letter at ~0.6 s, 1 of 16 at ~0.25 s).
-    static let keysLand: UInt64 = 600_000_000
     static let rowTall = 0.025
     /// 188 (B46): how far over or under an input field's middle still counts as on it.
     static let fieldTall = 0.010
@@ -934,7 +931,7 @@ extension AppModel {
         try? await Task.sleep(nanoseconds: 400_000_000)
         try? await pointer.key("cmd+a")
         try? await pointer.key("backspace")
-        try? await Task.sleep(nanoseconds: Self.keysLand)  // 239: the keys land before the text (keysLand)
+        try? await Task.sleep(nanoseconds: XiaoLanPanes.keysLand)  // 239: the keys land before the text (keysLand)
         guard await showLanAgentKeyboard() else { return false }
         // 239: not strict (238's strict sends taken back: see the send's own note)
         return await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
@@ -3157,7 +3154,7 @@ extension AppModel {
                 // backspace took its last letter. Measured that day in WeChat's field holding a draft
                 // (tools/ipad/measure/key_race.py --draft): typed as the backspace was answered, 18 of 30 short of
                 // their last letter; ~0.1 s after, 9 of 16; ~0.25 s, 1 of 16; ~0.45 s, 0 of 16; ~0.6 s, 0 of 36.
-                try? await Task.sleep(nanoseconds: Self.keysLand)
+                try? await Task.sleep(nanoseconds: XiaoLanPanes.keysLand)
             } catch {
                 DebugLog.write("watch: clearing the input field failed: \(error.localizedDescription)")
             }
@@ -3179,7 +3176,7 @@ extension AppModel {
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
         let typeBegan = now()
         // 239: 238's strict sends (the text must show in the keyboard's field before its return) taken back. On the
-        // iPad, 12-09 07:21–07:53Z, 37 sends through the kernel: the keyboard said "nowhere" 11 times, and every time
+        // iPad, 12-09 07:21–07:53Z, 43 sends through the kernel: the keyboard said "nowhere" 12 times, and every time
         // looked at in the pictures kept meanwhile (07:48:26, 07:49:59, 07:50:04, 07:53:30) the text was in the
         // field — 小藍's keyboard often cannot read WeChat's field back (no words around the caret, hasText false)
         // though what it types goes in. The text was taken out and typed again for nothing (4–6 s), and twice the
