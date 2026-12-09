@@ -230,6 +230,14 @@ enum AppPlaces {
     /// app switcher shows them on its cards), and a flick on the Home Screen opens the switcher: so not just "many".
     static func looksLikeHome(_ rows: [[CandidatePicker.Piece]]) -> Bool {
         guard !inLibrary(rows), !inSearch(rows) else { return false }
+        // 241 (大藍 238 over the cloud, 12-10 05:45 and 12-09 23:16 Korea; read again on the phone 12-10 05:57, /ocr
+        // "home: true"): WeChat's search page with Lan Agent's keyboard up has nine short pieces, all in the four icon
+        // columns (最近在搜尋 and two recent searches at the left, two more at 0.60, 展開 at 0.84, the keys 下一個 0.17,
+        // 空格 0.38, 搜尋 0.86). 「open 微信」 asked there found itself home at the first look, paged that page 32 times
+        // ("12 Home Screen page(s) read", 88 s), typed WeChat into WeChat's own search field and tapped above it:
+        // 163 s and 165 s, and what it read there was learned as pages. The Home Screen has no keyboard but Search's,
+        // which is told above: a page with Lan Agent's keyboard up is not one. Going home then closes it and flicks.
+        guard !keyboardShown(rows) else { return false }
         if searchPill(in: rows) != nil { return true }
         let columns = [0.15, 0.38, 0.62, 0.85]
         let names = rows.flatMap { $0 }.filter { piece in
