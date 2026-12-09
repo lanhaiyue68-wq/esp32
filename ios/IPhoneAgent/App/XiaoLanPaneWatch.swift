@@ -675,6 +675,9 @@ extension AppModel {
     /// list row is ~0.078 tall and the spot is its name, 0.027 below the row's top: within 0.025 is on the row.
     /// 238: how long a service account opened for its mark is left when its mark comes back.
     static let systemAgain = 6 * 3600.0
+    /// 239: after the board's cmd+a and backspace, before 小藍's keyboard is given the text (nanoseconds): the keys have
+    /// landed by then (measured on the iPad 12-09: 0 of 36 short of the last letter at ~0.6 s, 1 of 16 at ~0.25 s).
+    static let keysLand: UInt64 = 600_000_000
     static let rowTall = 0.025
     /// 188 (B46): how far over or under an input field's middle still counts as on it.
     static let fieldTall = 0.010
@@ -931,8 +934,10 @@ extension AppModel {
         try? await Task.sleep(nanoseconds: 400_000_000)
         try? await pointer.key("cmd+a")
         try? await pointer.key("backspace")
+        try? await Task.sleep(nanoseconds: Self.keysLand)  // 239: the keys land before the text (keysLand)
         guard await showLanAgentKeyboard() else { return false }
-        return await keyboardBridge.type(text, enter: true, within: 5, dismiss: true, strict: true)  // 238: strict
+        // 239: not strict (238's strict sends taken back: see the send's own note)
+        return await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
     }
 
     /// 213: a quote bar left under WeChat's field (`XiaoLanPanes.quoteBarClose`) closed by its ✕ before a message that
@@ -3145,6 +3150,14 @@ extension AppModel {
             do {
                 try await pointer.key("cmd+a")
                 try await pointer.key("backspace")
+                // 239 (Echo 238 on the iPad, 12-09 07:30Z and 07:50Z: 「…各回各的」 went out as 「…各回各」, 「…收到请忽略」 as
+                // 「…收到请忽」 — in the field so from the first picture after it was typed; 237's 「sent line read
+                // without its last letter」 was this, not a misreading): the board answers a key before the iPad has
+                // acted on it, and 小藍's keyboard typed in between — the text took the selection's place, then the
+                // backspace took its last letter. Measured that day in WeChat's field holding a draft
+                // (tools/ipad/measure/key_race.py --draft): typed as the backspace was answered, 18 of 30 short of
+                // their last letter; ~0.1 s after, 9 of 16; ~0.25 s, 1 of 16; ~0.45 s, 0 of 16; ~0.6 s, 0 of 36.
+                try? await Task.sleep(nanoseconds: Self.keysLand)
             } catch {
                 DebugLog.write("watch: clearing the input field failed: \(error.localizedDescription)")
             }
@@ -3165,8 +3178,13 @@ extension AppModel {
         }
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
         let typeBegan = now()
-        // 238 (KeyboardLink.Job.strict): the text must show in the keyboard's field before its return
-        var returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true, strict: true)
+        // 239: 238's strict sends (the text must show in the keyboard's field before its return) taken back. On the
+        // iPad, 12-09 07:21–07:53Z, 37 sends through the kernel: the keyboard said "nowhere" 11 times, and every time
+        // looked at in the pictures kept meanwhile (07:48:26, 07:49:59, 07:50:04, 07:53:30) the text was in the
+        // field — 小藍's keyboard often cannot read WeChat's field back (no words around the caret, hasText false)
+        // though what it types goes in. The text was taken out and typed again for nothing (4–6 s), and twice the
+        // second try read nothing either and the message was not sent. A field that shows nothing is sent as before.
+        var returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
         // 238 (Echo 237, 12-09 03:41Z and 04:14Z: two messages 「sent」 by a keyboard whose field showed nothing, seen
         // nowhere after): the keyboard says its text went nowhere — no return was pressed, nothing can have gone —
         // so the field is clicked and the text typed once more, whether or not the field was clicked before

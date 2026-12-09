@@ -292,4 +292,13 @@ import UIKit
         // without the blue told, as 237: K米 is a chat like any other
         XCTAssertEqual(XiaoLanPanes.marked(rows, red: { _ in 1 }).count, chats.count + (read ? 1 : 0))
     }
+
+    /// 239 (Echo 238 on the iPad, 12-09: two messages went out without their last letter): the board's cmd+a and
+    /// backspace are given time to land before 小藍's keyboard types. Measured that day with a draft in WeChat's field
+    /// (tools/ipad/measure/key_race.py --draft): typed as the backspace was answered, 18 of 30 lost their last
+    /// letter; ~0.25 s after, 1 of 16; ~0.45 s, 0 of 16; ~0.6 s, 0 of 36. No shorter than what was measured clean.
+    func testTheClearingKeysLandBeforeTheText() {
+        XCTAssertGreaterThanOrEqual(AppModel.keysLand, 600_000_000)
+        XCTAssertLessThanOrEqual(AppModel.keysLand, 1_000_000_000)  // a send is not held a second for it
+    }
 }
