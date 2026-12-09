@@ -1023,8 +1023,10 @@ enum EchoPage {
 
     /// 183 (user 11-25: "所有紅點都要消失…行业资讯也要點掉"; logs 11-26: its mark stayed all night): the marked rows that
     /// are no one's chat (news, team, tools). Opened after any chat's, read into the notices, never reported.
-    static func systemMarked(_ rows: [[Piece]], red: (CGRect) -> Double) -> [(name: String, at: CGPoint)] {
-        entries(rows).filter { notChats.contains($0.name) && red(badgeArea($0.box)) >= WatchChatOpen.badgeShare }
+    /// 238: `service`, a row whose name is drawn in WeChat's service-account blue (`serviceName`), is no chat either.
+    static func systemMarked(_ rows: [[Piece]], red: (CGRect) -> Double,
+                             service: (CGRect) -> Bool = { _ in false }) -> [(name: String, at: CGPoint)] {
+        entries(rows).filter { (notChats.contains($0.name) || service($0.box)) && red(badgeArea($0.box)) >= WatchChatOpen.badgeShare }
             .sorted { $0.box.midY < $1.box.midY }
             .map { (name: $0.name, at: CGPoint(x: 0.5, y: $0.box.midY)) }
     }
@@ -1301,10 +1303,40 @@ enum EchoPage {
     }
 
     /// The chats with a red mark, top first (fractions of the window): the row to tap.
-    static func marked(_ rows: [[Piece]], red: (CGRect) -> Double) -> [(name: String, at: CGPoint)] {
-        entries(rows).filter { !notChats.contains($0.name) && red(badgeArea($0.box)) >= WatchChatOpen.badgeShare }
+    static func marked(_ rows: [[Piece]], red: (CGRect) -> Double,
+                       service: (CGRect) -> Bool = { _ in false }) -> [(name: String, at: CGPoint)] {
+        entries(rows).filter { !notChats.contains($0.name) && !service($0.box) && red(badgeArea($0.box)) >= WatchChatOpen.badgeShare }
             .sorted { $0.box.midY < $1.box.midY }
             .map { (name: $0.name, at: CGPoint(x: 0.5, y: $0.box.midY)) }
+    }
+
+    /// 238 (Echo 237 on the iPad, 12-09: K米, a service account, was opened by its red mark as a friend's chat nine
+    /// times in two hours — it writes a new line at every visit, so its mark came back each time; its picture card
+    /// was clicked for a picture and opened an article's page, the vision model asked, its lines reported, and at
+    /// 05:33Z the page's back arrow was not clicked and every order failed. User, 12-02: 「公眾號、服務號、商家…都不
+    /// 回」): a list row whose name WeChat draws in its service-account blue. Measured on that day's lists, the
+    /// darkest tenth of a name's letters: a chat's name luma 23, blue over red 0; K米, RunningHUB and two more luma
+    /// 102–103, blue over red 28–34, blue over green 22–25. `box`: the name's box, window fractions.
+    static func serviceName(_ px: WatchOCR.Pixels, _ box: CGRect) -> Bool {
+        var ink: [(l: Int, r: Int, g: Int, b: Int)] = []
+        let x0 = Double(box.minX), x1 = Double(box.maxX), y0 = Double(box.minY), y1 = Double(box.maxY)
+        guard x1 > x0, y1 > y0 else { return false }
+        let dx = max((x1 - x0) / 60, 0.5 / Double(px.w)), dy = max((y1 - y0) / 14, 0.5 / Double(px.h))
+        for y in stride(from: y0, through: y1, by: dy) {
+            for x in stride(from: x0, through: x1, by: dx) {
+                let (r, g, b) = px.rgb(x, y)
+                let l = (299 * r + 587 * g + 114 * b) / 1000
+                if l < 170 { ink.append((l, r, g, b)) }
+            }
+        }
+        guard ink.count >= 12 else { return false }
+        ink.sort { $0.l < $1.l }
+        let dark = ink.prefix(max(3, ink.count / 10))
+        let n = dark.count
+        let l = dark.reduce(0) { $0 + $1.l } / n, r = dark.reduce(0) { $0 + $1.r } / n
+        let g = dark.reduce(0) { $0 + $1.g } / n, b = dark.reduce(0) { $0 + $1.b } / n
+        // a dull slate blue, nothing brighter (an emoji in a name, a picture under a box read wrong)
+        return (70...140).contains(l) && (18...50).contains(b - r) && (12...40).contains(b - g)
     }
 
     /// Back from a chat to the list: the arrow at the window's top-left.

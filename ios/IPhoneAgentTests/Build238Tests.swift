@@ -160,5 +160,136 @@ import UIKit
         XCTAssertFalse(XiaoLanSelf.lastDropped("【同时1甲】各回", "【同时1甲】各回各的"))
         XCTAssertFalse(XiaoLanSelf.lastDropped("别的话【同时1甲】各回各", "【同时1甲】各回各的"), "the whole line, not a line's end")
         XCTAssertFalse(XiaoLanSelf.previewShowsSent("【小蓝测试】186个微0018", "【小蓝测试】186个微0018 连发2"), "187's, as before")
+        // 12-09 04:16Z, WeCom: 「…第二句紧跟着发」 went out and its line was read without its last 发
+        let third = "【二波40】第二句紧跟着发"
+        XCTAssertTrue(XiaoLanSelf.shows("【二波40】第二句紧跟着", signature: XiaoLanSelf.sendSignature(third), of: third))
+    }
+
+    /// 12-09 03:41Z and 04:14Z, WeChat's 文件传输助手 with WeCom's 企微测试群 in turn: 「typed … sent (the field emptied
+    /// after the return)」 for 「【237测55】…」 and 「【二波37】…收到请忽略」, which showed nowhere after. A keyboard whose
+    /// field gives no words around its caret took the text for held, pressed return and saw nothing left: sent.
+    func testAKeyboardWhoseFieldShowsNothingSaysSo() {
+        XCTAssertTrue(KeyboardLink.fieldBlank(before: nil, after: nil))
+        XCTAssertTrue(KeyboardLink.fieldBlank(before: "", after: ""))
+        XCTAssertFalse(KeyboardLink.fieldBlank(before: "【二波37】收到请忽略", after: nil))
+        XCTAssertFalse(KeyboardLink.fieldBlank(before: nil, after: "别的字"))
+        // what 237 did with such a field, and still does for a job that is not strict
+        XCTAssertTrue(KeyboardLink.fieldMatches("【二波37】收到请忽略", before: nil, after: nil))
+        XCTAssertFalse(KeyboardLink.stillHolds("【二波37】收到请忽略", before: nil))
+
+        // the keyboard's answer: not done, and marked
+        let line = KeyboardLink.doneBlank("ab12")
+        XCTAssertEqual(line, "DONE ab12 0 blank\n")
+        XCTAssertEqual(KeyboardLink.request(line), .done(id: "ab12", ok: false))
+        XCTAssertTrue(KeyboardLink.blank(line))
+        XCTAssertFalse(KeyboardLink.blank(KeyboardLink.line(.done(id: "ab12", ok: false))))
+        XCTAssertFalse(KeyboardLink.blank(KeyboardLink.line(.done(id: "ab12", ok: true))))
+        XCTAssertEqual(KeyboardLink.request("DONE ab12 1 blank"), .done(id: "ab12", ok: false), "blank is never done")
+        XCTAssertNil(KeyboardLink.request("DONE ab12 0 other"))
+
+        // the job says it is strict; an older app's job says nothing and is read as before
+        let strict = KeyboardLink.Job(id: "a1", text: "你好", enter: true, dismiss: true, strict: true)
+        XCTAssertEqual(KeyboardLink.job(KeyboardLink.line(strict)), strict)
+        XCTAssertNil(KeyboardLink.job(#"{"id":"a1","text":"你好","enter":true}"#)?.strict)
+        XCTAssertFalse(KeyboardLink.line(KeyboardLink.Job(id: "a1", text: "你好", enter: true)).contains("strict"))
+
+        // the turns: that keyboard is no longer the one shown, and waits longer than any other for a job
+        var turns = KeyboardLink.Turns()
+        turns.hello("behind")
+        turns.done(by: "behind", sent: true)
+        XCTAssertEqual(turns.shown, "behind")
+        turns.wentNowhere("behind")
+        XCTAssertNil(turns.shown)
+        XCTAssertFalse(turns.mayTake("behind", waited: 0))
+        XCTAssertFalse(turns.mayTake("behind", waited: 0.8), "not after 213's 0.7 s either")
+        XCTAssertTrue(turns.mayTake("behind", waited: 1.5), "no other keyboard asked: as before, rather than never")
+        XCTAssertTrue(turns.mayTake("front", waited: 0), "another keyboard takes it at once")
+        XCTAssertTrue(turns.mayTake(nil, waited: 0))
+        turns.hello("behind")
+        XCTAssertTrue(turns.mayTake("behind", waited: 0), "its view came, or its field was clicked: it is the one shown")
+        XCTAssertTrue(turns.blank.isEmpty)
+        turns.wentNowhere(nil)
+        XCTAssertEqual(turns.shown, "behind")
+    }
+
+    /// The bridge over a real loopback connection: a strict job that went nowhere is not typed, says so, and the same
+    /// text typed again goes to the keyboard that says HELLO, not to the one that typed into nothing.
+    func testTextThatWentNowhereIsTypedAgainByAnotherKeyboard() async throws {
+        let port: UInt16 = 47_838
+        let bridge = KeyboardBridge(port: port)
+        bridge.start()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.hello(fullAccess: true), who: "behind00"), port: port)
+        async let first = bridge.type("【二波37】收到请忽略", enter: true, within: 5, dismiss: true, strict: true)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let taken = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "behind00"), port: port)
+        let job = try XCTUnwrap(taken.flatMap(KeyboardLink.job))
+        XCTAssertEqual(job.strict, true)
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.doneBlank(job.id), port: port)
+        let ok = await first
+        XCTAssertFalse(ok)
+        XCTAssertTrue(bridge.lastBlank)
+
+        async let second = bridge.type("【二波37】收到请忽略", enter: true, within: 5, dismiss: true, strict: true)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let again = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "behind00"), port: port)
+        XCTAssertNil(again.flatMap(KeyboardLink.job), "the keyboard that typed into nothing is not given it again at once")
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.hello(fullAccess: true), who: "front000"), port: port)
+        let front = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "front000"), port: port)
+        let job2 = try XCTUnwrap(front.flatMap(KeyboardLink.job))
+        XCTAssertEqual(job2.text, "【二波37】收到请忽略")
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.done(id: job2.id, ok: true)), port: port)
+        let ok2 = await second
+        XCTAssertTrue(ok2)
+        XCTAssertFalse(bridge.lastBlank)
+
+        // a job that is not strict is as before: nothing says blank
+        async let plain = bridge.type("搜索的名字", enter: false, within: 5)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let third = await KeyboardLinkTests.exchange(KeyboardLink.line(.next, who: "front000"), port: port)
+        let job3 = try XCTUnwrap(third.flatMap(KeyboardLink.job))
+        XCTAssertNil(job3.strict)
+        _ = await KeyboardLinkTests.exchange(KeyboardLink.line(.done(id: job3.id, ok: true)), port: port)
+        let ok3 = await plain
+        XCTAssertTrue(ok3)
+    }
+
+    /// 12-09: K米, a service account, opened as a friend's chat by its red mark nine times in two hours (a new line
+    /// from it at every visit), its picture card clicked, the vision model asked, its lines reported. WeChat draws a
+    /// service account's name in a dull blue; a chat's is black. The fixtures are WeChat's list of 04:14Z and 05:44Z,
+    /// other people's rows painted white. The names' boxes are their letters' as measured on the pictures (453 × 1150).
+    func testAServiceAccountsNameIsToldByItsBlue() throws {
+        func box(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> CGRect {
+            CGRect(x: x0 / 453, y: y0 / 1150, width: (x1 - x0) / 453, height: (y1 - y0) / 1150)
+        }
+        let first = try fixture("echo237-wechat-list-service-1")
+        let px = try XCTUnwrap(WatchOCR.Pixels(first))
+        XCTAssertTrue(XiaoLanPanes.serviceName(px, box(100, 596, 140, 620)), "K米")
+        XCTAssertFalse(XiaoLanPanes.serviceName(px, box(99, 294, 242, 318)), "企微测试群, the mark after its name in the box")
+        XCTAssertFalse(XiaoLanPanes.serviceName(px, box(99, 495, 236, 519)), "文件传输助手")
+        XCTAssertFalse(XiaoLanPanes.serviceName(px, box(99, 327, 420, 349)), "a preview's grey is no name's blue")
+        XCTAssertFalse(XiaoLanPanes.serviceName(px, box(99, 180, 300, 204)), "a bare white row")
+        XCTAssertFalse(XiaoLanPanes.serviceName(px, box(20, 588, 86, 656)), "K米's own orange picture")
+        let second = try fixture("echo237-wechat-list-service-2")
+        let px2 = try XCTUnwrap(WatchOCR.Pixels(second))
+        XCTAssertTrue(XiaoLanPanes.serviceName(px2, box(100, 295, 234, 319)), "RunningHUB")
+
+        // as the watch does it: the rows read off the picture, the red marks all "there"
+        let rows = CandidatePicker.rows(in: first, top: 0, bottom: 1)
+        let names = XiaoLanPanes.entries(rows)
+        print("ECHO238 service rows:", names.map { "\($0.name) \(XiaoLanPanes.serviceName(px, $0.box))" })
+        // K米's row by where its name is (0.53 of the window's height), however its name was read
+        func isKMi(_ y: CGFloat) -> Bool { (0.50...0.56).contains(Double(y)) }
+        for entry in names {
+            XCTAssertEqual(XiaoLanPanes.serviceName(px, entry.box), isKMi(entry.box.midY), entry.name)
+        }
+        let service: (CGRect) -> Bool = { XiaoLanPanes.serviceName(px, $0) }
+        let chats = XiaoLanPanes.marked(rows, red: { _ in 1 }, service: service)
+        let accounts = XiaoLanPanes.systemMarked(rows, red: { _ in 1 }, service: service)
+        XCTAssertFalse(chats.contains { isKMi($0.at.y) }, "\(chats)")
+        let read = names.contains { isKMi($0.box.midY) }
+        if read { XCTAssertTrue(accounts.contains { isKMi($0.at.y) }, "\(accounts)") }
+        // without the blue told, as 237: K米 is a chat like any other
+        XCTAssertEqual(XiaoLanPanes.marked(rows, red: { _ in 1 }).count, chats.count + (read ? 1 : 0))
     }
 }

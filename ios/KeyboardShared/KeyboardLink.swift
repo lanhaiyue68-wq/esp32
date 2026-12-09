@@ -19,6 +19,28 @@ enum KeyboardLink {
         /// 「蓝海乐」 went in there): the field's old words go before the text, when they are a short single line (a
         /// search box's; never a note's). Absent in older apps' jobs.
         var clear: Bool? = nil
+        /// 238 (Echo 237 on the iPad, 12-09 03:41Z and 04:14Z, WeChat and WeCom in turn: 「typed … sent (the field
+        /// emptied after the return)」 for two messages that showed nowhere — a keyboard whose field gave no words
+        /// around its caret after the text went in "held" the text by `fieldMatches`, pressed its return, saw nothing
+        /// left and said sent; by `Turns.done` it was then the keyboard on a live field): the text must show in the
+        /// field before the return goes. A field that shows nothing gets no return, and Lan Agent is told the text
+        /// went nowhere (`doneBlank`). 小藍's sends to WeChat and WeCom, whose fields do show their words (185, 188
+        /// B41, 198 B10). Absent in older apps' jobs and in 大藍's typing: as before.
+        var strict: Bool? = nil
+    }
+
+    /// 238: a field that shows no words around its caret (`Job.strict`).
+    static func fieldBlank(before: String?, after: String?) -> Bool {
+        (before ?? "").isEmpty && (after ?? "").isEmpty
+    }
+
+    /// 238: the keyboard's answer to a strict job whose text showed nowhere: not done, and nothing was typed.
+    static func doneBlank(_ id: String) -> String { "DONE \(id) 0 blank\n" }
+
+    /// 238: a DONE line that says the text went nowhere.
+    static func blank(_ line: String) -> Bool {
+        let parts = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
+        return parts.count == 4 && parts[0] == "DONE" && parts[3] == "blank"
     }
 
     /// 232: the most a cleared field may hold (a search box's words); more, or more than one line, is left alone.
@@ -54,7 +76,8 @@ enum KeyboardLink {
         // 213: a keyboard's own name may follow (`who`): the request is the same with or without it
         case "HELLO" where parts.count == 2 || parts.count == 3: return .hello(fullAccess: parts[1] == "1")
         case "NEXT" where parts.count == 1 || parts.count == 2: return .next
-        case "DONE" where parts.count == 3 && !parts[1].isEmpty: return .done(id: parts[1], ok: parts[2] == "1")
+        case "DONE" where (parts.count == 3 || (parts.count == 4 && parts[3] == "blank")) && !parts[1].isEmpty:
+            return .done(id: parts[1], ok: parts[2] == "1" && parts.count == 3)  // 238: 「blank」 after it is never done
         default: return nil
         }
     }
@@ -89,17 +112,34 @@ enum KeyboardLink {
     /// asking gets it only when the job has waited `wait` (the one shown asks every 0.35 s: it did not ask twice), so
     /// that nothing is ever worse than before names were said. A keyboard with no name, or no keyboard shown yet: as
     /// before, whoever asks.
+    /// 238: `blank`, the keyboards whose last strict job showed nowhere in their field. Such a keyboard is not the one
+    /// shown, and is given a job only when it has waited `blankWait` (another keyboard, or this one once it says HELLO
+    /// again — its view come, or its field clicked — takes it at once).
     struct Turns: Equatable {
         var shown: String?
+        var blank: Set<String> = []
         static let wait = 0.7
+        static let blankWait = 1.5
 
         mutating func hello(_ who: String?) {
-            if let who { shown = who }
+            if let who {
+                shown = who
+                blank.remove(who)
+            }
         }
 
         func mayTake(_ who: String?, waited: Double) -> Bool {
-            guard let who, let shown else { return true }
+            guard let who else { return true }
+            if blank.contains(who) { return waited >= Self.blankWait }
+            guard let shown else { return true }
             return who == shown || waited >= Self.wait
+        }
+
+        /// 238: `who` put a strict job's text into a field that showed nothing.
+        mutating func wentNowhere(_ who: String?) {
+            guard let who else { return }
+            blank.insert(who)
+            if shown == who { shown = nil }
         }
 
         /// A job with text and its return that `who` typed and saw sent: only a keyboard on a live field can.

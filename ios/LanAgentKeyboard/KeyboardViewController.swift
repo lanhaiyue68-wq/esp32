@@ -151,6 +151,14 @@ final class KeyboardViewController: UIInputViewController {
             // line): after the return the field is looked at again; still holding the text, it was not sent: the new
             // line is taken back and Lan Agent told.
             DispatchQueue.main.asyncAfter(deadline: .now() + KeyboardLink.returnDelay) {
+                // 238 (KeyboardLink.Job.strict): the text shows nowhere in this keyboard's field (a keyboard not on
+                // the field in front, or its field not clicked): no return, and Lan Agent is told nothing was typed
+                if job.strict == true, KeyboardLink.fieldBlank(before: self.textDocumentProxy.documentContextBeforeInput,
+                                                               after: self.textDocumentProxy.documentContextAfterInput) {
+                    self.status.text = "\(Self.name)：字沒有進輸入框（請點一下輸入框）"
+                    self.exchange(KeyboardLink.doneBlank(job.id)) { _ in self.busy = false }
+                    return
+                }
                 let field = KeyboardLink.fieldMatches(job.text, before: self.textDocumentProxy.documentContextBeforeInput,
                                               after: self.textDocumentProxy.documentContextAfterInput)
                 guard field else {

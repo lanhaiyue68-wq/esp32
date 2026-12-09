@@ -76,6 +76,11 @@ struct PaneWatchState {
     var cancelFails: [Int: Int] = [:], cancelPause: [Int: Double] = [:]
     /// 184: the windows left on a news or team account's page (its back missed): back again on the next look.
     var systemOpen: Set<Int> = []
+    /// 238: when each news, team or service account was last opened for its mark (「app|name」), and those said left.
+    var systemOpenedAt: [String: Double] = [:]
+    var systemLeftSaid: Set<String> = []
+    /// 238: the title's unread number of each side when only such accounts' marks were left in view.
+    var systemLeftTitle: [Int: Int] = [:]
     /// 204: since when each side has shown a page with no title (no list, chat or search), and its backs tried for it.
     var titleless: [Int: Double] = [:], titlelessBacks: [Int: (n: Int, at: Double)] = [:]
     /// 213: when each side's first tab was last clicked to bring it back from another tab of its bar.
@@ -668,6 +673,8 @@ extension AppModel {
     /// menu): by a window's top a click goes only where the pointer is seen on the spot; unseen, nothing is clicked.
     /// 188 (B44, Echo 187, 11-27: a red mark's row seen 0.021 below its name was corrected, though on the row): a
     /// list row is ~0.078 tall and the spot is its name, 0.027 below the row's top: within 0.025 is on the row.
+    /// 238: how long a service account opened for its mark is left when its mark comes back.
+    static let systemAgain = 6 * 3600.0
     static let rowTall = 0.025
     /// 188 (B46): how far over or under an input field's middle still counts as on it.
     static let fieldTall = 0.010
@@ -925,7 +932,7 @@ extension AppModel {
         try? await pointer.key("cmd+a")
         try? await pointer.key("backspace")
         guard await showLanAgentKeyboard() else { return false }
-        return await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
+        return await keyboardBridge.type(text, enter: true, within: 5, dismiss: true, strict: true)  // 238: strict
     }
 
     /// 213: a quote bar left under WeChat's field (`XiaoLanPanes.quoteBarClose`) closed by its ✕ before a message that
@@ -1539,7 +1546,11 @@ extension AppModel {
             state.openChat[look.side] = nil  // 189 (N20)
             state.systemOpen.remove(look.side)  // 184
             guard let app = state.apps[look.side], let image = UIImage(data: look.crop)?.cgImage else { return }
-            let marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) })
+            // 238: a service account's row (its name in WeChat's blue) is no chat: opened as a news account is, to
+            // take its mark off, its pictures and cards not looked at, nothing reported (XiaoLanPanes.serviceName)
+            let listPx = app == .wechat ? WatchOCR.Pixels(look.crop) : nil
+            let service: (CGRect) -> Bool = { box in listPx.map { XiaoLanPanes.serviceName($0, box) } ?? false }
+            let marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) }, service: service)
             let hits = app == .wechat ? paneLeaveToWeCom(marks, look.rows, &state) : marks  // 188
             var next = PaneTurns.first(hits, seen: { state.markSeen["\(app.rawValue)|\($0)"] ?? now() })
             // 188; 193 (N52): opened again for its list line, no mark: only what follows the last line read there is new
@@ -1556,9 +1567,32 @@ extension AppModel {
                     await paneOpenSystem(news, look, app, &state)
                     return
                 }
+                // 238 (K米 on 12-09: a new line from it at every visit, its mark back each time, opened nine times in two
+                // hours): a service account is opened for its mark as a news account is; its mark back within six hours
+                // of that, it is left with its mark, said once
+                let t = now()
+                let system = XiaoLanPanes.systemMarked(look.rows, red: { Vision.redShare(image, in: $0) }, service: service)
+                if let account = system.first(where: { t - (state.systemOpenedAt["\(app.rawValue)|\($0.name)"] ?? -Double.infinity) >= Self.systemAgain }) {
+                    state.systemOpenedAt["\(app.rawValue)|\(account.name)"] = t
+                    await paneOpenSystem(account, look, app, &state)
+                    return
+                }
+                for left in system where state.systemLeftSaid.insert("\(app.rawValue)|\(left.name)").inserted {
+                    DebugLog.write("watch: \(app.rawValue): \(left.name)'s mark is back after it was opened (a service account); left with its mark")
+                }
                 // 198: the title says some are unread, no row in view is marked (the list scrolled past its top): pulled
                 // down a little, read again on the next pass
-                if marks.isEmpty, let n = XiaoLanPanes.titleUnread(look.rows), n > 0 { await panePullList(look, app, n, &state) }
+                // 238: the unread of accounts left with their mark stay in the title's number: with such a row in view
+                // the number is theirs, and the list is pulled only once the number is more than that
+                if marks.isEmpty, let n = XiaoLanPanes.titleUnread(look.rows), n > 0 {
+                    if !system.isEmpty {
+                        state.systemLeftTitle[look.side] = n
+                    } else if n > (state.systemLeftTitle[look.side] ?? 0) {
+                        await panePullList(look, app, n, &state)
+                    } else {
+                        state.systemLeftTitle[look.side] = n
+                    }
+                }
                 return
             }
             // 191 (user 11-27: 「一個未讀，兩個未讀…一二三四那種的」): the number on its mark, read before the row is opened
@@ -2126,9 +2160,18 @@ extension AppModel {
         return (nil, nil)
     }
 
+    /// 238 (Echo 237, 12-09 03:25Z: 「测试群 is not among the results」, 取消 clicked once and never looked at; the
+    /// search page stayed, was read as a chat titled 测试群 by the next order — 文件传输助手's — whose backs found no
+    /// list, 「微信没有回到会话列表」): looked at again after the click, and 取消 clicked once more when it still shows.
     func paneCloseSearch(_ side: Int) async {
-        guard let l = await paneLooks().first(where: { $0.side == side }) else { return }
-        if let cancel = XiaoLanPanes.cancelButton(l.rows) { _ = await paneTap(cancel, in: l.rect, wide: 0.03) }
+        for round in 0..<2 {
+            let looks: [PaneLook]
+            if round == 0 { looks = await paneLooks() } else { looks = await paneLooks(after: now(), side: side) }
+            guard let l = looks.first(where: { $0.side == side }), let cancel = XiaoLanPanes.cancelButton(l.rows) else { return }
+            if round > 0 { DebugLog.write("watch: the search page still shows after its 取消; clicked once more") }
+            _ = await paneTap(cancel, in: l.rect, wide: 0.03)
+            await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
+        }
     }
 
     /// The new messages of the chat in a window, reported to that app's server. Returns how many were new.
@@ -2702,7 +2745,13 @@ extension AppModel {
             }
             while look.view != .list, steps < 3 {
                 steps += 1
-                if let spx = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(spx) {
+                // 238 (Echo 237, 12-09 03:26Z: a search page left open — 「测试群」 in its box read as a chat's title —
+                // was "closed by its ✕" twice as a sheet, then its back arrow clicked, and the order given up): a page
+                // with 取消 at its top is left by its 取消
+                if let cancel = XiaoLanPanes.cancelButton(look.rows) {
+                    DebugLog.write("watch: \(app.rawValue): a search page on the way back to the list; its 取消 clicked")
+                    _ = await paneTap(cancel, in: look.rect, wide: 0.03)
+                } else if let spx = WatchOCR.Pixels(look.crop), let close = XiaoLanPanes.sheetClose(spx) {
                     if let cancel = XiaoLanPanes.actionSheetCancel(look.rows) {  // 202: one asking to delete or recall: its 取消, never a ✕ spot
                         DebugLog.write("watch: \(app.rawValue): a sheet asking to delete or recall on the way back to the list; its 取消 clicked")
                         _ = await paneTap(cancel, in: look.rect, wide: 0.1, tall: 0.012)
@@ -3116,19 +3165,32 @@ extension AppModel {
         }
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
         let typeBegan = now()
-        var returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
+        // 238 (KeyboardLink.Job.strict): the text must show in the keyboard's field before its return
+        var returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true, strict: true)
+        // 238 (Echo 237, 12-09 03:41Z and 04:14Z: two messages 「sent」 by a keyboard whose field showed nothing, seen
+        // nowhere after): the keyboard says its text went nowhere — no return was pressed, nothing can have gone —
+        // so the field is clicked and the text typed once more, whether or not the field was clicked before
+        let blank = !returned && keyboardBridge.lastBlank
         // 213 (11-30 16:51: 「顶行6：…顶出画面去」 not typed — the keyboard said so in 1 s — yet reported sent: my newest
         // line, 「顶行5：…顶出画面去」 from the order before, ends the same): the keyboard presses its return 0.8 s after
         // the text and says "not sent" 1.85 s or more after that; an answer sooner than 2 s came before any return —
         // the field did not hold the text, nothing can have gone, and no line on the window says otherwise.
-        let noReturn = !returned && now() - typeBegan < 2.0
+        let noReturn = !returned && (blank || now() - typeBegan < 2.0)
         // 213 (Echo 212 on the iPad, 11-30 16:44–16:51, the owner away: seven messages for WeChat's 蓝海乐 not sent,
         // 「小蓝输入法没有发送成功（输入框里有别的字…）」 — the keyboard had come up with the chat and its field was taken as
         // focused, not clicked; what was typed then showed nowhere on the screen (tried by hand 16:58: typed with no
         // click, nothing in the field; after a click on the field, the words went in): the field never clicked in
         // this send and nothing quoted, it is clicked and the text typed once more.
-        if !returned, !fieldTapped, !quoted, await paneRetypeAfterFieldTap(look.side, text, chat, noReturn: noReturn) { returned = true }
+        if !returned, !fieldTapped || blank, !quoted, await paneRetypeAfterFieldTap(look.side, text, chat, noReturn: noReturn) { returned = true }
         guard returned else {
+            // 238: said nowhere twice (or quoted, where the field is not cleared for another try): nothing was typed,
+            // nothing is in the field to empty, and the reason says so
+            if keyboardBridge.lastBlank {
+                DebugLog.write("watch: \(app.rawValue): \(chat): not sent (小藍's keyboard is not on this field: its text showed nowhere)")
+                _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
+                _ = await smallKeyboard(up: false, within: 1.0)
+                return (false, "小蓝输入法的字没有进\(appName)的输入框，没有发", nil)
+            }
             // 188 (B41, Echo 187, 11-27: a WeCom private reply went out — its list preview showed it — but was reported
             // not sent): my newest line showing the text counts as sent before anything is cleared.
             let sig = XiaoLanSelf.sendSignature(text)
