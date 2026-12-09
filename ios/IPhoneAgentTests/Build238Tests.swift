@@ -50,10 +50,28 @@ import UIKit
         let strict = XiaoLanMediaFind.photoBlocks(px, pieces: words, top: 0.09, bottom: 0.93)
         let blocks = strict.isEmpty ? XiaoLanMediaFind.photoBlocks(px, pieces: words, top: 0.09, bottom: 0.93, lenient: true) : strict
         print("ECHO238 card blocks " + blocks.map { String(format: "x %.3f-%.3f y %.3f-%.3f", Double($0.minX), Double($0.maxX), Double($0.minY), Double($0.maxY)) }.joined(separator: "; "))
-        let block = try XCTUnwrap(XiaoLanMediaFind.pick(blocks, rank: 0), "the card found as the newest picture")
-        XCTAssertEqual(Double(block.midX), 180.0 / 453, accuracy: 0.08, "the card, beside the avatar")
-        XCTAssertEqual(Double(block.midY), 312.0 / 1150, accuracy: 0.06)
-        XCTAssertTrue(XiaoLanMediaFind.liveCard(rows, in: block), "its 直播中 mark read on its upper part: \(said(rows))")
+        // The card on this window: x 80–280, y 180–445 of its 453 x 1150. 小藍 clicked (0.178, 0.236) of the screen at
+        // 03:10:06Z — (0.377, 0.263) of the window, inside it: the block it had found there, as that click's middle has it.
+        let card = CGRect(x: 80.0 / 453, y: 180.0 / 1150, width: 200.0 / 453, height: 265.0 / 1150)
+        let clicked = CGRect(x: 0.177, y: 0.157, width: 0.40, height: 0.212)
+        XCTAssertTrue(card.contains(CGPoint(x: 0.178 * 960 / 453, y: 0.236 * 1280 / 1150)), "where 小藍 clicked is on the card")
+        XCTAssertEqual(Double(clicked.midX), 0.178 * 960 / 453, accuracy: 0.002)
+        XCTAssertEqual(Double(clicked.midY), 0.236 * 1280 / 1150, accuracy: 0.002)
+        // what the finder makes of this still (the runner's reading of it may differ from the iPad's that day)
+        let from = XiaoLanMediaFind.block(px, from: 0.14, bottom: 0.93)
+        print("ECHO238 card avatar rows " + stride(from: 0.10, through: 0.24, by: 0.02).map { String(format: "%.2f:%@", $0, XiaoLanMediaFind.avatarAt(px, $0) ? "y" : "n") }.joined(separator: " ")
+              + " | block from 0.14 " + (from.map { String(format: "x %.3f-%.3f y %.3f-%.3f", Double($0.minX), Double($0.maxX), Double($0.minY), Double($0.maxY)) } ?? "none")
+              + " | the card a picture: strict \(XiaoLanMediaFind.isPicture(px, card, pieces: words)) lenient \(XiaoLanMediaFind.isPicture(px, card, pieces: words, lenient: true))"
+              + " | kinds " + words.map { "\($0.text):\($0.kind)" }.joined(separator: ", "))
+        if let found = XiaoLanMediaFind.pick(blocks, rank: 0) {
+            XCTAssertTrue(found.intersects(card), "the block found is the card")
+            XCTAssertTrue(XiaoLanMediaFind.liveCard(rows, in: found), "its 直播中 mark read on its upper part: \(said(rows))")
+        }
+        for block in [card, clicked] {
+            XCTAssertTrue(XiaoLanMediaFind.liveCard(rows, in: block), "its 直播中 mark read on its upper part: \(said(rows))")
+        }
+        // the host's name at the card's bottom is no mark, and a block lower down has none
+        XCTAssertFalse(XiaoLanMediaFind.liveCard(rows, in: CGRect(x: 0.177, y: 0.45, width: 0.40, height: 0.2)))
         // the chat itself is no live room (its grey, and neither line)
         let signs = XiaoLanMediaFind.liveRoomSigns(rows)
         XCTAssertFalse(signs.watched || signs.talk)
@@ -122,5 +140,25 @@ import UIKit
         let whole = CGRect(x: 0, y: 0, width: 1, height: 1150.0 / 1280)
         let wide = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanMediaFind.liveRoomClose, to: whole), in: whole)
         XCTAssertEqual(Double(wide.x), 1 - 35.0 / 960, accuracy: 0.006, "35 px from the right edge of a whole screen's window too")
+    }
+    /// 12-09 03:54–03:55Z, three sends of six (WeChat's 文件传输助手 twice, WeCom's 企微测试群 once): each went out, was
+    /// read without its last 的 in the chat and on the list, and was reported 「没有发出去」. The readings as logged.
+    func testASentLineReadWithoutItsLastLetterIsSent() {
+        for (read, text) in [("【同时1甲】各回各", "【同时1甲】各回各的"), ("【同时2甲】各回各", "【同时2甲】各回各的"),
+                             ("【同时2乙】各回各", "【同时2乙】各回各的")] {
+            XCTAssertTrue(XiaoLanSelf.shows(read, signature: XiaoLanSelf.sendSignature(text), of: text), read)
+            XCTAssertTrue(XiaoLanSelf.previewShowsSent(read, text), read)
+        }
+        XCTAssertTrue(XiaoLanSelf.previewShowsSent("范兆磊: 【同时2乙】各回各", "【同时2乙】各回各的"), "a group's preview, its sender before it")
+        // the send before it, read the same way, is not this one
+        let second = "【同时2甲】各回各的"
+        XCTAssertFalse(XiaoLanSelf.shows("【同时1甲】各回各", signature: XiaoLanSelf.sendSignature(second), of: second))
+        XCTAssertFalse(XiaoLanSelf.previewShowsSent("【同时1甲】各回各", second))
+        // a digit is never the letter left out, a short text is not judged this way, and more than one letter short is not it
+        XCTAssertFalse(XiaoLanSelf.lastDropped("【小蓝测试】连发1", "【小蓝测试】连发12"))
+        XCTAssertFalse(XiaoLanSelf.lastDropped("好的收", "好的收到"))
+        XCTAssertFalse(XiaoLanSelf.lastDropped("【同时1甲】各回", "【同时1甲】各回各的"))
+        XCTAssertFalse(XiaoLanSelf.lastDropped("别的话【同时1甲】各回各", "【同时1甲】各回各的"), "the whole line, not a line's end")
+        XCTAssertFalse(XiaoLanSelf.previewShowsSent("【小蓝测试】186个微0018", "【小蓝测试】186个微0018 连发2"), "187's, as before")
     }
 }

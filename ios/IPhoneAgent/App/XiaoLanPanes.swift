@@ -1729,7 +1729,18 @@ enum EchoPage {
     static func shows(_ read: String, signature: String, of text: String) -> Bool {
         guard plain(text).count >= 4 else { return read.filter { !$0.isWhitespace }.contains(signature) }
         return plain(read).contains(signature) || showsInOrder(read, tailRuns(text)) || oneMisread(plain(read), signature)
-            || oneDropped(plain(read), signature) || closeWhole(read, text)
+            || oneDropped(plain(read), signature) || closeWhole(read, text) || lastDropped(read, text)
+    }
+
+    /// 238 (Echo 237 on the iPad, 12-09 03:54–03:55Z, WeChat and WeCom, three sends of six: 「【同时1甲】各回各的」 went
+    /// out and was read 「【同时1甲】各回各」 in the chat and again on the list — its last 的 not read, as 12-05's and
+    /// 214's were — and 「没有发出去」 was reported for messages that were there): the whole line read is the whole text
+    /// but for its last letter. Never a digit (「…连发1」 is not 「…连发12」), and only a text of six letters and digits
+    /// or more: the line is the text whole, not some line's end (oneDropped leaves the last letter out for that).
+    static func lastDropped(_ read: String, _ text: String) -> Bool {
+        let r = plain(read), t = plain(text)
+        guard t.count >= 6, let last = t.last, !last.isNumber else { return false }
+        return r == String(t.dropLast())
     }
 
     /// 12-05 (night run round 5, 测试群: 「【问题5-1】X上OpenAI官方账号最新一条推文是什么时候发的？」 went out and was read
