@@ -555,6 +555,11 @@ extension AppModel {
         }
         let width = Double(look.rect.width)
         let author = XiaoLanMediaFind.cardAuthor(look.rows, in: block)  // 191: a 视频号 card's
+        // 238: a live room's card is no picture; said for what it is, nothing clicked
+        if XiaoLanMediaFind.liveCard(look.rows, in: block) {
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the picture is a live room's card (直播中); not clicked")
+            return ("视频号直播卡片（\(author ?? "正在直播")）：对方分享了一个正在直播的直播间，没有点进去", nil)
+        }
         guard await paneTap(CGPoint(x: block.midX, y: block.midY), in: look.rect, wide: Double(block.width) / 3, tall: Double(block.height) / 3),
               let viewer = await paneLook(job.side, after: now(), tries: 6, until: { !self.isJobChat($0, job) }), !isJobChat(viewer, job)
         else { return await fromThumbnail("not opened", look, block) }
@@ -569,6 +574,12 @@ extension AppModel {
             await paneMediaCancelSheet(job)
             await paneMediaBack(job)
             return await fromThumbnail("opened no picture", look)
+        }
+        // 238: a live room opened all the same (its card's mark not read): left by its ✕ (paneBackClick), nothing looked at
+        if XiaoLanMediaFind.liveRoom(shown.rows, chatGrey: WatchOCR.Pixels(shown.crop).map(XiaoLanPanes.chatBackground) ?? false) {
+            DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the click on the picture opened a live room; left by its ✕")
+            await paneMediaBack(job)
+            return ("视频号直播卡片（\(author ?? "正在直播")）：对方分享了一个正在直播的直播间，没有看", nil)
         }
         if let author, XiaoLanMediaFind.channelsPlayer(shown.rows, author: author) {
             return await paneMediaChannels(job, shown, author: author)

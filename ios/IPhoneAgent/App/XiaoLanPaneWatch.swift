@@ -1340,6 +1340,16 @@ extension AppModel {
     }
 
     func paneBackClick(_ look: PaneLook, _ who: String, refound: Bool = false) async -> Bool {
+        // 238 (XiaoLanMediaFind.liveCard): a live room has no back arrow — the host's avatar is there, and its page's back
+        // is the live room again; it is left by the ✕ at its top right, clicked only with the pointer seen on it
+        let signs = XiaoLanMediaFind.liveRoomSigns(look.rows)
+        if look.view != .list, signs.watched || signs.talk,
+           XiaoLanMediaFind.liveRoom(look.rows, chatGrey: WatchOCR.Pixels(look.crop).map(XiaoLanPanes.chatBackground) ?? false) {
+            let close = XiaoLanPanes.fitted(XiaoLanMediaFind.liveRoomClose, to: look.rect)
+            let done = await paneTap(close, in: look.rect, wide: 0.03, tall: 0.008)
+            DebugLog.write("watch: \(who): a live room on the window; left by the ✕ at its top right: \(done ? "clicked" : "not clicked")")
+            return done
+        }
         let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanPanes.back, to: look.rect), in: look.rect)  // 218: its distance from the window's corner, whatever the window's size
         // 209: a hop to the arrow from where the pointer is seen goes to where a click lands on it (Pointer.padClickOffset)
         // 215: the hop's click is aimed where the straight tap's is (XiaoLanPanes.backClick), inside the box it is

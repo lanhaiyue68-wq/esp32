@@ -1636,6 +1636,52 @@ enum XiaoLanMediaFind {
         return plain(name).count >= 3 ? name : nil
     }
 
+    // MARK: A live room (238)
+
+    /// 238 (Echo 237 on the iPad, 12-09 12:10, the user watching: 「小蘭進了直播間了，直播間，他是在右上角點叉」. A 视频号
+    /// card with 「直播中」 on it — the list's preview 「[视频号]…」 — was clicked for a picture: a live room opened over the
+    /// window, playing; the click in place closed nothing, and the three backs went to its top left, where a live room
+    /// has the host's avatar, no arrow: the host's page opened, whose back is the live room again, round and round, and
+    /// every order after it failed with 「微信没有回到会话列表」): a card with 「直播中」 marked on its upper part is a live
+    /// room's door, no picture; it is not clicked.
+    static func liveCard(_ rows: [[Piece]], in block: CGRect) -> Bool {
+        let around = block.insetBy(dx: -0.01, dy: -0.01), upper = Double(block.minY) + Double(block.height) * 0.4
+        return rows.joined().contains {
+            around.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) && Double($0.box.midY) < upper && liveMark($0.text)
+        }
+    }
+
+    /// 「直播中」 as a card's mark reads (its dot before it read as a sign or a letter: 「◎直播中」), nothing more on it.
+    static func liveMark(_ text: String) -> Bool {
+        let t = plain(text)
+        return t.count <= 6 && t.contains("直播中")
+    }
+
+    /// What a live room shows over a window, by that day's frames (no title bar; the host's avatar and name at its top
+    /// left, its ✕ at the top right): 「25人看过」 under the host's name, 「聊一聊」 at its bottom left — each only where
+    /// the live room has it, and nothing more on the line (a chat's words are no page's: 213).
+    static func liveRoomSigns(_ rows: [[Piece]]) -> (watched: Bool, talk: Bool) {
+        var watched = false, talk = false
+        for p in rows.joined() {
+            let t = plain(p.text), x = Double(p.box.midX), y = Double(p.box.midY)
+            if y < 0.16, x < 0.45, t.count <= 10,
+               t.range(of: #"^\d+(万|萬)?人(看过|看過)$"#, options: .regularExpression) != nil { watched = true }
+            if y > 0.9, x < 0.4, t == "聊一聊" { talk = true }
+        }
+        return (watched, talk)
+    }
+
+    /// A live room: both of its lines; or one of them on a window that has no chat's grey (the live's picture may hide
+    /// either line; the host's name at its top left may read as a chat's title, so the title says nothing).
+    static func liveRoom(_ rows: [[Piece]], chatGrey: Bool) -> Bool {
+        let s = liveRoomSigns(rows)
+        return (s.watched && s.talk) || ((s.watched || s.talk) && !chatGrey)
+    }
+
+    /// 238: a live room's ✕, in the fractions of a window as wide as the ones measured on (35 px from its right edge,
+    /// 75 px down a 960 x 1280 frame; clicked there by hand that day, and the chat came back).
+    static let liveRoomClose = CGPoint(x: 0.926, y: 0.065)
+
     /// The same author at the bottom of what opened: a 视频号 player (its last six letters, the icon before it read as
     /// anything).
     static func channelsPlayer(_ rows: [[Piece]], author: String) -> Bool {
