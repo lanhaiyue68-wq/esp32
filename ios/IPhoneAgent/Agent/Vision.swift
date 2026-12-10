@@ -73,6 +73,61 @@ enum Vision {
         return Double(red) / Double(w * h)
     }
 
+    /// 243 (Echo 241 on the iPad, 12-10: a friend's picture with a red background, its top-right corner where a mark
+    /// sits, opened again and again as 「a red mark, no number」; 240's orange sunset the same): the red in `rect` that is
+    /// a mark's — a patch of it wholly inside `rect` grown by (0.08, 0.03), 6 px to 0.028 of the picture tall (a mark
+    /// 10–22 px on a 1150–1280 high window, a picture 65), 0.6–3.2 times as wide (「99+」 2.6), its box at least 0.45 red
+    /// (a disc with its digits 0.54–0.76); share of `rect` as redShare. A picture's red runs past the grown area or is
+    /// too tall. Checked off the device on 12-10 (sweep of the badge area over each window, the fixtures and the iPad's
+    /// list then): every mark still a mark, both red pictures none.
+    static func markRedShare(_ img: CGImage, in rect: CGRect) -> Double {
+        let full = CGRect(x: 0, y: 0, width: img.width, height: img.height)
+        func px(_ r: CGRect) -> CGRect {
+            CGRect(x: r.minX * full.width, y: r.minY * full.height, width: r.width * full.width, height: r.height * full.height)
+                .integral.intersection(full)
+        }
+        let area = px(rect), grown = px(rect.insetBy(dx: -0.08, dy: -0.03))
+        guard !area.isEmpty, !grown.isEmpty, let crop = img.cropping(to: grown) else { return 0 }
+        let w = crop.width, h = crop.height
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        rgba.withUnsafeMutableBytes { buf in
+            let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var isRed = [Bool](repeating: false, count: w * h)
+        for i in 0..<(w * h) {
+            let r = Int(rgba[i * 4]), g = Int(rgba[i * 4 + 1]), b = Int(rgba[i * 4 + 2])
+            isRed[i] = r > 200 && g < 130 && b < 130 && r - g > 100
+        }
+        // the area inside the grown crop
+        let ax0 = Int(area.minX - grown.minX), ay0 = Int(area.minY - grown.minY)
+        let ax1 = ax0 + Int(area.width), ay1 = ay0 + Int(area.height)
+        let tallest = 0.028 * Double(img.height)
+        var seen = [Bool](repeating: false, count: w * h)
+        var marked = 0
+        for start in 0..<(w * h) where isRed[start] && !seen[start] {
+            var stack = [start], count = 0, inArea = 0
+            var x0 = w, x1 = -1, y0 = h, y1 = -1
+            seen[start] = true
+            while let k = stack.popLast() {
+                let i = k % w, j = k / w
+                count += 1
+                x0 = min(x0, i); x1 = max(x1, i); y0 = min(y0, j); y1 = max(y1, j)
+                if i >= ax0, i < ax1, j >= ay0, j < ay1 { inArea += 1 }
+                for (a, b) in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] where a >= 0 && a < w && b >= 0 && b < h {
+                    let n = b * w + a
+                    if isRed[n] && !seen[n] { seen[n] = true; stack.append(n) }
+                }
+            }
+            guard inArea > 0, count >= 15, x0 > 0, y0 > 0, x1 < w - 1, y1 < h - 1 else { continue }
+            let bw = Double(x1 - x0 + 1), bh = Double(y1 - y0 + 1)
+            guard bh >= 6, bh <= tallest, bw / bh >= 0.6, bw / bh <= 3.2, Double(count) >= 0.45 * bw * bh else { continue }
+            marked += inArea
+        }
+        return Double(marked) / Double(area.width * area.height)
+    }
+
     /// The image drawn at w x h (bilinear-ish scaling), converted to gray like PIL's convert("L").
     static func gray(_ img: CGImage, _ w: Int, _ h: Int) -> Gray {
         var rgba = [UInt8](repeating: 0, count: w * h * 4)

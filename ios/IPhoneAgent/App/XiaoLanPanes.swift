@@ -1454,6 +1454,12 @@ enum EchoPage {
         return nil
     }
 
+    /// 243: a mark's number read in the badge area `area`.
+    static func numberOn(_ rows: [[Piece]], _ area: CGRect) -> Bool {
+        let around = area.insetBy(dx: -0.01, dy: -0.01)
+        return rows.joined().contains { around.contains(CGPoint(x: $0.box.midX, y: $0.box.midY)) && markNumber($0.text) != nil }
+    }
+
     /// A mark's number as read: 「4」, 「99+」 (99); nil for anything else.
     static func markNumber(_ text: String) -> Int? {
         let t = text.filter { !$0.isWhitespace }
@@ -1463,9 +1469,18 @@ enum EchoPage {
     }
 
     /// The chats with a red mark, top first (fractions of the window): the row to tap.
+    /// 243: `shape`, when given, the red of the area that is a mark's (Vision.markRedShare): a row's red that is none
+    /// (its picture's own) is no mark — unless a number was read on it (a mark on a red picture runs into its red).
     static func marked(_ rows: [[Piece]], red: (CGRect) -> Double,
-                       service: (CGRect) -> Bool = { _ in false }) -> [(name: String, at: CGPoint)] {
-        entries(rows).filter { !notChats.contains($0.name) && !service($0.box) && red(badgeArea($0.box)) >= WatchChatOpen.badgeShare }
+                       service: (CGRect) -> Bool = { _ in false },
+                       shape: ((CGRect) -> Double)? = nil) -> [(name: String, at: CGPoint)] {
+        entries(rows).filter { e in
+            guard !notChats.contains(e.name), !service(e.box) else { return false }
+            let area = badgeArea(e.box)
+            guard red(area) >= WatchChatOpen.badgeShare else { return false }
+            guard let shape else { return true }
+            return shape(area) >= WatchChatOpen.badgeShare || numberOn(rows, area)
+        }
             .sorted { $0.box.midY < $1.box.midY }
             .map { (name: $0.name, at: CGPoint(x: 0.5, y: $0.box.midY)) }
     }

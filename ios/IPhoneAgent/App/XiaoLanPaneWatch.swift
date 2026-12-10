@@ -143,6 +143,7 @@ extension AppModel {
 
     func paneWatchLoop() async {
         var state = PaneWatchState()
+        WatchOCR.bannerClock = { Date().timeIntervalSince1970 }  // 243 (WatchOCR.stuckBanner)
         // 219 (218 on the iPad, 12-03 07:23: 「開始守候」 pressed on Echo's own page taken for 「a hand on the iPad」, the
         // watch paused 30 s at its start): Echo in front when the watch starts is where it was started, no hand
         state.wasActive = UIApplication.shared.applicationState == .active
@@ -1387,8 +1388,10 @@ extension AppModel {
             return done
         }
         // 242 (XiaoLanPanes.miniClose): a mini-program over WeChat's chat — no title, no back arrow — is closed by the ⊙
-        // at its top right, clicked only with the pointer seen on it
-        if look.view == .unknown, who == XiaoLanOrders.App.wechat.rawValue, let px = WatchOCR.Pixels(look.crop),
+        // at its top right, clicked only with the pointer seen on it. 243 (the owner, 12-10: 「一起修了」): WeCom's too —
+        // its mini-programs not yet seen on the iPad; no ⊙ was found on 242's 656 old frames of both apps, so a page with
+        // another close is left as before (the back arrow)
+        if look.view == .unknown, let px = WatchOCR.Pixels(look.crop),
            let close = XiaoLanPanes.miniClose(px, frameWidth: Double(px.w) / max(Double(look.rect.width), 0.01)) {
             let done = await paneTap(close, in: look.rect, wide: 0.02, tall: 0.006)
             DebugLog.write("watch: \(who): a mini-program on the window; closed by its ⊙ at its top right (\(String(format: "%.3f, %.3f", close.x, close.y))): \(done ? "clicked" : "not clicked")")
@@ -1587,7 +1590,8 @@ extension AppModel {
             // take its mark off, its pictures and cards not looked at, nothing reported (XiaoLanPanes.serviceName)
             let listPx = app == .wechat ? WatchOCR.Pixels(look.crop) : nil
             let service: (CGRect) -> Bool = { box in listPx.map { XiaoLanPanes.serviceName($0, box) } ?? false }
-            var marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) }, service: service)
+            var marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) }, service: service,
+                                            shape: { Vision.markRedShare(image, in: $0) })  // 243
             // 240 (XiaoLanPanes.BareMark): a bare mark still on its row at the first look at the list after its chat
             // was opened is no unread mark (its picture's own red): the row is left with it while its line is the same
             let listAt = now()
@@ -2092,7 +2096,8 @@ extension AppModel {
         let t = now()
         for look in looks where look.view == .list {
             guard let app = state.apps[look.side], let image = UIImage(data: look.crop)?.cgImage else { continue }
-            var marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) }).map { $0.name }
+            var marks = XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) },
+                                            shape: { Vision.markRedShare(image, in: $0) }).map { $0.name }  // 243
             if app == .wechat, WatchSettings.weworkOn, state.apps.values.contains(.wework) {
                 marks = marks.filter { !XiaoLanPanes.weComGroupRow(look.rows, name: $0) }
             }
@@ -2123,7 +2128,8 @@ extension AppModel {
         switch look.view {
         case .list:
             guard let image = UIImage(data: look.crop)?.cgImage else { return }
-            state.weworkMarked = Set(XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) }).map { $0.name })
+            state.weworkMarked = Set(XiaoLanPanes.marked(look.rows, red: { Vision.redShare(image, in: $0) },
+                                                         shape: { Vision.markRedShare(image, in: $0) }).map { $0.name })  // 243
         case .chat(let t):
             state.weworkOpen = WatchOCR.titled(t).name
         case .unknown:

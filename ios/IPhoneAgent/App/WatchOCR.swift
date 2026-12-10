@@ -238,7 +238,7 @@ enum WatchOCR {
                         && abs(Double(t.box.minX - p.box.minX)) <= 0.04
                 }
         }
-        if let messageLine { return messageLine }
+        if let messageLine, !stuckBanner(messageLine) { return messageLine }
         // 210 (Echo 209 11-30 23:14, WeCom: Echo's own notification down over the window's top — 「…去。请看一下这个聊天，
         // 需要的话 / 手动回复。」, no colon — its words read as the chat's title, and a chat 「去。请看一下这个聊天，需要话」
         // made up and reported): a banner's own time, 「现在」 or 「刚刚」, by the window's top right
@@ -246,6 +246,27 @@ enum WatchOCR {
             let t = p.text.filter { !$0.isWhitespace }
             return ["现在", "現在", "刚刚", "剛剛"].contains(t) && (0.01...0.13).contains(Double(p.box.midY)) && Double(p.box.minX) > 0.7
         }
+    }
+    /// 243 (Echo 241 on the iPad, 12-10 05:26, WeCom's 企微测试群: the lower half of a long white bubble right under the
+    /// title bar — 「…：一」 under its line before, from the same place — taken for a banner 「name: message」 for 22 s,
+    /// the chat read under its band and the back waited for it to go): a banner slides away in a few seconds; the same
+    /// words at the same place over `bannerStays` seconds are the chat's own line, no banner. Kept only while the watch
+    /// runs (`bannerClock` set by it); nil — the tests — no memory.
+    struct BannerSeen { var text: String; var y: Double; var first: Double; var last: Double }
+    static var bannerClock: (() -> Double)?
+    static var bannersSeen: [BannerSeen] = []
+    static let bannerStays = 6.0
+    static func stuckBanner(_ p: CandidatePicker.Piece) -> Bool {
+        guard let clock = bannerClock else { return false }
+        let t = clock(), y = Double(p.box.midY)
+        bannersSeen.removeAll { t - $0.last > 15 }  // not seen a while: a new one if it comes again
+        if let i = bannersSeen.firstIndex(where: { $0.text == p.text && abs($0.y - y) < 0.01 }) {
+            bannersSeen[i].last = t
+            return t - bannersSeen[i].first > bannerStays
+        }
+        bannersSeen.append(BannerSeen(text: p.text, y: y, first: t, last: t))
+        if bannersSeen.count > 20 { bannersSeen.removeFirst() }
+        return false
     }
     /// 188 (B45): under a banner the window is still read, its top (the banner's band) left out: the new lines are at
     /// the bottom, and nothing is lost when the banner was not one.

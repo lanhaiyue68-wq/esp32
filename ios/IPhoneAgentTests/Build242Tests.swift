@@ -212,6 +212,93 @@ import UIKit
         XCTAssertEqual(kept.map(\.text), ["在吗"], "over 10 minutes old: not answered after the link is back")
     }
 
+    // MARK: 243 a picture's own red is no mark
+
+    /// Echo 241 on the iPad, 12-10: a friend's picture with a red background, its top-right corner where a mark sits,
+    /// opened again and again for 「a red mark, no number」. A WeChat list drawn 456 × 1280 as the iPad's window is: five
+    /// rows, the pictures 65 px, the marks as measured (a disc 20 px, a muted chat's dot 10, 「99+」 56 × 22).
+    func testAPicturesOwnRedIsNoMark() throws {
+        let W = 456.0, H = 1280.0
+        let names = ["红底头像好友", "有数字的好友", "静音的群", "很多未读的群", "红底头像有未读"]
+        let tops = [0.125, 0.205, 0.285, 0.365, 0.445]  // each title's middle
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: W, height: H), format: format).jpegData(withCompressionQuality: 0.9) { ctx in
+            let c = ctx.cgContext
+            func fill(_ r: CGRect, _ v: (CGFloat, CGFloat, CGFloat), round: CGFloat = 0) {
+                c.setFillColor(red: v.0 / 255, green: v.1 / 255, blue: v.2 / 255, alpha: 1)
+                c.addPath(UIBezierPath(roundedRect: r, cornerRadius: round).cgPath)
+                c.fillPath()
+            }
+            let red: (CGFloat, CGFloat, CGFloat) = (243, 84, 81)
+            fill(CGRect(x: 0, y: 0, width: W, height: H), (255, 255, 255))
+            for (k, t) in tops.enumerated() {
+                let avatar = CGRect(x: 19, y: (t - 0.03) * H, width: 67, height: 65)
+                let corner = CGPoint(x: avatar.maxX, y: avatar.minY)
+                let redPicture = k == 0 || k == 4
+                fill(avatar, redPicture ? (220, 50, 40) : (160, 160, 160), round: 6)
+                if redPicture { c.setFillColor(red: 240 / 255, green: 200 / 255, blue: 170 / 255, alpha: 1); c.fillEllipse(in: avatar.insetBy(dx: 16, dy: 12)) }
+                func disc(_ w: CGFloat, _ h: CGFloat) {
+                    fill(CGRect(x: corner.x - w / 2, y: corner.y - h / 2, width: w, height: h), red, round: h / 2)
+                    if h > 12 { fill(CGRect(x: corner.x - 2, y: corner.y - 5, width: 4, height: 10), (255, 255, 255)) }  // a digit
+                }
+                switch k {
+                case 1, 4: disc(20, 20)
+                case 2: disc(10, 10)
+                case 3: disc(56, 22)
+                default: break
+                }
+            }
+        }
+        let image = try XCTUnwrap(Vision.image(jpeg))
+        typealias P = CandidatePicker.Piece
+        func rows(numberRead: Bool) -> [[P]] {
+            var out: [[P]] = []
+            for (k, t) in tops.enumerated() {
+                out.append([P(text: names[k], box: CGRect(x: 0.22, y: t - 0.01, width: 0.3, height: 0.02))])
+                out.append([P(text: "你好呀", box: CGRect(x: 0.22, y: t + 0.015, width: 0.2, height: 0.02))])
+            }
+            if numberRead {  // the 1 on the last row's mark, read
+                out.append([P(text: "1", box: CGRect(x: 0.175, y: tops[4] - 0.04, width: 0.015, height: 0.02))])
+            }
+            return out
+        }
+        // as before: every red corner is a mark (the red pictures' too)
+        XCTAssertEqual(XiaoLanPanes.marked(rows(numberRead: false), red: { Vision.redShare(image, in: $0) }).map(\.name), names)
+        let shape: (CGRect) -> Double = { Vision.markRedShare(image, in: $0) }
+        XCTAssertEqual(XiaoLanPanes.marked(rows(numberRead: false), red: { Vision.redShare(image, in: $0) }, shape: shape).map(\.name),
+                       ["有数字的好友", "静音的群", "很多未读的群"], "a red picture is no mark; a disc, a dot and 「99+」 are")
+        XCTAssertEqual(XiaoLanPanes.marked(rows(numberRead: true), red: { Vision.redShare(image, in: $0) }, shape: shape).map(\.name),
+                       ["有数字的好友", "静音的群", "很多未读的群", "红底头像有未读"], "a mark on a red picture: its number read")
+    }
+
+    // MARK: 243 a 「banner」 that stays is the chat's own line
+
+    /// Echo 241 on the iPad, 12-10 05:26, WeCom's 企微测试群: the lower half of a long white bubble under the title bar,
+    /// 「…：一」 under its line before from the same place, taken for a banner for 22 s.
+    func testABannerThatStaysIsTheChatsOwnLine() {
+        typealias P = CandidatePicker.Piece
+        var t = 1000.0
+        WatchOCR.bannerClock = { t }
+        WatchOCR.bannersSeen = []
+        defer { WatchOCR.bannerClock = nil; WatchOCR.bannersSeen = [] }
+        let bubble = [P(text: "阴影测试长三这是一条很长的消息要", box: CGRect(x: 0.2, y: 0.085, width: 0.6, height: 0.022)),
+                      P(text: "把字读成文字而不是图片：一", box: CGRect(x: 0.2, y: 0.111, width: 0.55, height: 0.022))]
+        XCTAssertNotNil(WatchOCR.bannerPiece(bubble), "the first look: it may be a banner")
+        t += 3
+        XCTAssertNotNil(WatchOCR.bannerPiece(bubble), "3 s: a banner may still be there")
+        t += 4
+        XCTAssertNil(WatchOCR.bannerPiece(bubble), "7 s at the same place: the chat's own line")
+        let banner = [P(text: "测试好友甲", box: CGRect(x: 0.06, y: 0.06, width: 0.2, height: 0.022)),
+                      P(text: "测试好友甲：明天几点见", box: CGRect(x: 0.06, y: 0.088, width: 0.4, height: 0.022))]
+        XCTAssertNotNil(WatchOCR.bannerPiece(banner), "another banner is one")
+        t += 20
+        XCTAssertNotNil(WatchOCR.bannerPiece(bubble), "not seen for 20 s: looked at anew")
+        WatchOCR.bannerClock = nil
+        t += 30
+        XCTAssertNotNil(WatchOCR.bannerPiece(bubble), "no clock (the tests, the watch off): no memory")
+    }
+
     // MARK: the list's preview is no one's new line when it shows a line of mine
 
     func testAPreviewOfMyOwnLineIsNoOnesNewLine() {
