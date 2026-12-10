@@ -2276,6 +2276,15 @@ extension AppModel {
         var lines = read.lines.map { WatchReport.Line(sender: XiaoLanPanes.listName($0.sender), text: $0.text, mine: $0.mine, y: $0.y) }
         let key = "\(app.rawValue)|\(name)"
         let before = state.history[key]
+        // 242 (Echo 241 on the iPad, 12-10 06:10:46: its own notice 「小蓝输入法没有发送成功…」, posted 2 s before, lay over
+        // WeChat's title bar; the notice's words were read for the title — a chat 「字，或发送键变成换行），已氵」 with no
+        // history — the friend's line reported again under it, answered, and the answer looked for by search four times,
+        // WeChat left on its search page): while Echo's own notice is up, a chat never read before is not read (its
+        // title may be the notice's); the next pass reads it
+        if before == nil, Notifier.bannerLeft() > 0 {
+            DebugLog.write("watch: \(app.rawValue): 「\(name)」, never read before, read while Echo's own notice is up: not read now (its title may be the notice's)")
+            return 0
+        }
         // 193 (N46/N52/N60/N61/N63; user 11-27: 「紅點上的數字是幾就只處理最新那幾條，舊的一律不回、不點開」): which lines are
         // this time's new ones is said in one place only (XiaoLanBatch); reports, media and quotes all come from them.
         // 183/191: the first look since a restart, no red mark: what an open chat shows then is read.
@@ -2571,7 +2580,11 @@ extension AppModel {
         let weComGroup = app == .wechat && WatchSettings.weworkOn && read.group && XiaoLanPanes.weComGroupTitle(title)
         // 193 (N61): only a message with no words of its own (a voice note, a video, a picture) is taken from the preview;
         // a link or a file has words, so it is among this time's lines or it is not new
-        if fromMark, !missed, own.isEmpty, byHand == 0, !weComGroup, let preview = markPreview, let kind = XiaoLanMediaFind.tag(preview), MediaSettings.on(kind),
+        // 242 (Echo 241, 12-10 06:03:03, a private chat: the preview's 「[语音] 5"」 was the owner's own voice note, sent by
+        // hand — the window's newest line, mine — opened, written out and answered as the friend's): the window's newest
+        // line mine, the preview (the chat's newest) is mine too
+        let newestMine = lines.last?.mine == true
+        if fromMark, !missed, own.isEmpty, byHand == 0, !newestMine, !weComGroup, let preview = markPreview, let kind = XiaoLanMediaFind.tag(preview), MediaSettings.on(kind),
            [.voice, .video, .image].contains(kind), !jobs.contains(where: { $0.kind == kind }),
            !(read.group && (markSender.map { XiaoLanSelf.isOwner($0, names: names + XiaoLanSelf.learned) } ?? false)) {
             jobs.append(MediaJob(app: app, side: look.side, chat: name, group: read.group, sender: markSender ?? "", kind: kind,

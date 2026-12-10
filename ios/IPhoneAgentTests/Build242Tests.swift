@@ -145,6 +145,23 @@ import UIKit
         XCTAssertTrue(JSONSerialization.isValidJSONObject(b))
     }
 
+    // MARK: the list's preview is no one's new line when it shows a line of mine
+
+    func testAPreviewOfMyOwnLineIsNoOnesNewLine() {
+        // 06:03:44: nothing new on the window; the preview, 小藍's own reply sent seconds before
+        let window = [line("我又没去", sender: friend), line("[语音] 5\"", mine: true), line("我哪知道你要去啊", mine: true)]
+        XCTAssertNil(WatchReport.markedLine(window, fresh: [], preview: "我哪知道你要去啊", sender: nil))
+        // as before: a preview of the friend's that the window does not show is the friend's line
+        let theirs = WatchReport.markedLine(window, fresh: [], preview: "那你下次早点说", sender: nil)
+        XCTAssertEqual(theirs?.text, "那你下次早点说")
+        XCTAssertEqual(theirs?.mine, false)
+        // a short line of mine holds back no one's; a long preview cut with 「…」 is still mine
+        XCTAssertEqual(WatchReport.markedLine(window + [line("好", mine: true)], fresh: [], preview: "好的明天见", sender: nil)?.text, "好的明天见")
+        XCTAssertNil(WatchReport.markedLine(window + [line("我临时决定的，走得急没来得及说", mine: true)], fresh: [], preview: "我临时决定的，走得急没…", sender: nil))
+        // and one the window shows is that line
+        XCTAssertEqual(WatchReport.markedLine(window, fresh: [], preview: "我又没去", sender: nil)?.sender, friend)
+    }
+
     // MARK: a mini-program's ⊙
 
     func testAMiniProgramsCloseIsFound() throws {

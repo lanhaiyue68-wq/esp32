@@ -977,6 +977,19 @@ enum WatchReport {
             words = String(body[body.index(after: colon)...])
         }
         guard !words.isEmpty, !words.hasPrefix("["), !moneyNotice(words) else { return nil }  // 219: the app's words for money that waits
+        // 242 (Echo 241 on the iPad, 12-10 06:03:44 and 06:04:33, a private chat: a red dot read on its row, nothing new
+        // on the window, and the preview — 小藍's own reply sent seconds before — taken for the friend's line and
+        // answered, twice; the owner: 「你不應該是按照對方的話來回復嗎」): a preview that shows a line of mine on the
+        // window is mine (小藍's, or the owner's by hand): nothing of anyone's
+        // (the same words, or one holding the other's four characters or more: a short line of mine — 「好」 — holds back
+        // no one's line; a long preview ends in 「…」)
+        let shown = [body, words].map { $0.filter { !$0.isWhitespace }.replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "") }
+        if lines.contains(where: { l in
+            let t = l.text.filter { !$0.isWhitespace }
+            return l.mine && !t.isEmpty && shown.contains { b in
+                !b.isEmpty && (t == b || (min(t.count, b.count) >= 4 && (t.contains(b) || b.contains(t))))
+            }
+        }) { return nil }
         if let i = lines.lastIndex(where: { !$0.mine && previewShows(body, $0) }) { return lines[i] }
         return Line(sender: sender ?? "", text: words, mine: false)
     }
