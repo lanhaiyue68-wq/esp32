@@ -32,6 +32,7 @@ import Foundation
     }
     enum Order: Equatable {
         case send(Command), stop(String), clearQueue(String), remove([String], String), test(String)
+        case settings(String)  // 246: this iPad's own settings, from the owner's words (XiaoLanDeviceSettings)
         case invalid(Int, String, String), unsupported(Int, String)
     }
     struct Incoming: Equatable { var socketType: Int?; var messageId: String; var orders: [Order] }
@@ -510,6 +511,7 @@ import Foundation
             case stopAndGoHome: orders.append(.stop(raw))
             case queueClear: orders.append(.clearQueue(raw))
             case controllerTest: orders.append(.test(raw))
+            case XiaoLanDeviceSettings.order: orders.append(.settings(raw))
             case queueRemove: orders.append(.remove(f.list("selectList") + f.list("duplicateMessageId") + f.list("titleList"), raw))
             case _ where XiaoLanOrders.label(type, app) == nil: orders.append(.unsupported(type, raw))
             default:
@@ -593,6 +595,13 @@ import Foundation
             case .test(let raw):
                 if let r = Self.resultPacket(messageId: got.messageId, type: Self.controllerTest, raw: raw, code: Self.done, reason: "",
                                              ok: [], failed: [], started: now, now: now) { out.append(r) }
+            case .settings(let raw):
+                // 246: written on the spot; what changed and what not go back as the result (the server tells the owner)
+                let r = XiaoLanDeviceSettings.apply(raw: raw)
+                DebugLog.write("chattool: the owner's settings: changed \(r.changed.joined(separator: "; ")); refused \(r.refused.joined(separator: "; "))")
+                if let p = Self.resultPacket(messageId: got.messageId, type: XiaoLanDeviceSettings.order, raw: raw,
+                                             code: r.changed.isEmpty ? Self.badData : Self.done, reason: r.refused.joined(separator: "；"),
+                                             ok: r.changed, failed: r.refused, started: now, now: now) { out.append(p) }
             case .remove(let ids, let raw):
                 let dropped = pending.filter { ids.contains($0.messageId) }
                 pending.removeAll { ids.contains($0.messageId) }

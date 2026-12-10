@@ -44,4 +44,35 @@ import UIKit
         XCTAssertEqual(WatchOCR.withoutUIWords("コ已在其他裝置接聽"), "")
         XCTAssertFalse(WatchOCR.callRecord("我已在其他设备接听了你再打一次试试"))
     }
+
+    /// 246: the owner's settings for this iPad, sent by the server as order 391, written on the spot and answered.
+    func testTheOwnersSettingsForThisIPadAreWrittenAndAnswered() throws {
+        let d = try XCTUnwrap(UserDefaults(suiteName: "build246-settings"))
+        d.removePersistentDomain(forName: "build246-settings")
+        d.set(true, forKey: WatchSettings.weworkOnKey)
+        var r = XiaoLanDeviceSettings.apply(["wechat_watch": false, "hand_pause_s": 50, "my_names": ["蓝海乐", " 小蓝 "]], to: d)
+        XCTAssertEqual(r.refused, [])
+        XCTAssertEqual(r.changed.count, 3)
+        XCTAssertTrue(d.bool(forKey: WatchSettings.wechatOffKey))
+        XCTAssertEqual(d.integer(forKey: WatchSettings.handPauseKey), 60)  // the page's nearest choice
+        XCTAssertEqual(d.string(forKey: WatchSettings.myNamesKey), "蓝海乐\n小蓝")
+        // both apps left unwatched: nothing written, the owner told why
+        r = XiaoLanDeviceSettings.apply(["wework_watch": false], to: d)
+        XCTAssertEqual(r.changed, [])
+        XCTAssertTrue(d.bool(forKey: WatchSettings.weworkOnKey))
+        // a number is no on/off, an empty name list is refused, an unknown key is named
+        r = XiaoLanDeviceSettings.apply(["wechat_watch": 1, "my_names": [], "owner": "x"], to: d)
+        XCTAssertEqual(r.changed, [])
+        XCTAssertEqual(r.refused.count, 3)
+        XCTAssertTrue(d.bool(forKey: WatchSettings.wechatOffKey))
+    }
+
+    /// 246: order 391 is taken as settings and answered with what changed.
+    func testOrder391IsTheOwnersSettings() {
+        let packet = #"{"socketType":2,"messageId":"m391","list":[{"type":391,"settings":{"hand_pause_s":15}}]}"#
+        let got = ChatToolLink.incoming(packet, app: .wechat)
+        XCTAssertEqual(got.orders.count, 1)
+        guard case .settings(let raw) = got.orders.first else { return XCTFail("not settings: \(got.orders)") }
+        XCTAssertTrue(raw.contains("hand_pause_s"))
+    }
 }
