@@ -464,6 +464,45 @@ enum EchoPage {
         return UIImage(cgImage: part).jpegData(compressionQuality: 0.92)
     }
 
+    /// 242 (Echo 241 on the iPad, 12-10 05:53: a picture in a private chat was a mini-program's card; its click opened the
+    /// mini-program as a half-height sheet over WeChat's chat — no title, no back arrow, its own ⌂ at its top left — and
+    /// the back arrow's spot was clicked three times, then once every ten seconds; the owner: 「這種情況下你要點那個半屏
+    /// 里面的…兩個圓圈，一個圓圈里面一個點，就在右上角那里」): a mini-program's close — a dot in a ring, ⊙ — at the top right
+    /// of a window's picture (`px`, cut from a frame `frameWidth` px wide), its middle in the window's fractions; nil when
+    /// there is none. Measured on that frame (960 × 1280): the dot r 0–2 px (luma 21–34), white r 4–6 (236–255), the ring
+    /// r 8–9 (19–43), white again r 11–16 (248–255); on 656 frames of both apps' lists, chats and pages and the 92 kept
+    /// for tests, none (WeCom's chat has a larger ring at its top right: not taken).
+    static func miniClose(_ px: WatchOCR.Pixels, frameWidth: Double) -> CGPoint? {
+        let w = px.w, h = px.h, k = frameWidth / 960
+        func luma(_ x: Double, _ y: Double) -> Int? {
+            let xi = Int(x.rounded()), yi = Int(y.rounded())
+            guard xi >= 0, xi < w, yi >= 0, yi < h else { return nil }
+            let i = (yi * w + xi) * 4
+            return (Int(px.bytes[i]) * 3 + Int(px.bytes[i + 1]) * 6 + Int(px.bytes[i + 2])) / 10
+        }
+        func ink(_ v: Int?) -> Bool { v.map { $0 <= 110 } ?? false }
+        func ground(_ v: Int?) -> Bool { v.map { $0 >= 170 } ?? false }
+        let around = (0..<16).map { (cos(Double($0) * .pi / 8), sin(Double($0) * .pi / 8)) }
+        func ring(_ r: Double, _ x: Double, _ y: Double, _ ok: (Int?) -> Bool) -> Int {
+            around.filter { ok(luma(x + r * k * $0.0, y + r * k * $0.1)) }.count
+        }
+        var hits: [(x: Double, y: Double)] = []
+        for yi in Int(0.02 * Double(h))..<Int(0.35 * Double(h)) {
+            if let first = hits.first, Double(yi) > first.y + 6 * k { break }
+            for xi in Int(0.6 * Double(w))..<w {
+                let x = Double(xi), y = Double(yi)
+                guard let c = luma(x, y), c < 128, let g = luma(x + 5 * k, y), g - c >= 120 else { continue }
+                guard (-1...1).allSatisfy({ dx in (-1...1).allSatisfy { dy in ink(luma(x + Double(dx), y + Double(dy))) } }) else { continue }
+                guard ring(5, x, y, ground) >= 15, ring(13, x, y, ground) >= 15 else { continue }
+                guard around.filter({ ink(luma(x + 8 * k * $0.0, y + 8 * k * $0.1)) || ink(luma(x + 9 * k * $0.0, y + 9 * k * $0.1)) }).count >= 14 else { continue }
+                hits.append((x, y))
+            }
+        }
+        guard !hits.isEmpty else { return nil }
+        let n = Double(hits.count)
+        return CGPoint(x: hits.map(\.x).reduce(0, +) / n / Double(w), y: hits.map(\.y).reduce(0, +) / n / Double(h))
+    }
+
     /// The pixels `r` (fractions of a frame `w` by `h`) takes in, as crop cuts them.
     static func pixelRect(_ r: CGRect, w: Int, h: Int) -> CGRect {
         let full = CGRect(x: 0, y: 0, width: w, height: h)
@@ -1800,6 +1839,34 @@ enum EchoPage {
     static let learnedKey = "xiaolanSelvesV2"
     // 183 (11-26: a line sent 33 min before came back on a scrolled-up screen and was reported): 4 hours, was 10 min.
     static let sentWindow = 4 * 3600.0  // seconds a sent line is looked for on the other side
+
+    /// 242 (the owner, 12-10: 「我在回消息的時候爲什麽他還會插嘴呢？我們不是設置的是我回消息他不插嘴嗎」 — the kernel leaves
+    /// a chat to the owner for five minutes when told the owner wrote there by hand, and 小藍 never told it: its own
+    /// account's lines were never reported): a new line of mine that 小藍 did not type is the owner's, typed by hand on
+    /// this account (on the phone). Not the owner's: what 小藍 typed in this chat in the last 30 minutes, read as it was
+    /// or a little differently; a picture, a file, a card or a voice note (no words of the owner's to learn); a line
+    /// that is someone else's words on the window (their quote under my line); anything in a chat where 小藍 did
+    /// something other than type in the last three minutes (a forward shows a line of mine never typed).
+    static let typedWindow = 1800.0
+    static func handTyped(_ text: String, chat: String, app: XiaoLanOrders.App, typed: [Sent], otherOrders: [Sent],
+                          theirs: [String], now: Double) -> Bool {
+        let p = plain(text)
+        guard !p.isEmpty, XiaoLanMediaFind.kind(of: text) == nil else { return false }
+        func here(_ s: Sent) -> Bool { s.app == app && WatchChatOpen.sameChat(chat, listName: s.chat) }
+        if otherOrders.contains(where: { here($0) && now - $0.at < 180 }) { return false }
+        func alike(_ a: String, _ b: String) -> Bool {
+            if a == b { return true }
+            let n = min(a.count, b.count)
+            if n >= 4, a.contains(b) || b.contains(a) { return true }
+            if a.count == b.count, a.count <= 6, zip(a, b).filter({ $0 != $1 }).count <= 1 { return true }
+            return n >= 3 && XiaoLanMediaFind.likeness(a, b) >= 0.6
+        }
+        if typed.contains(where: { here($0) && now - $0.at < typedWindow && alike(p, plain($0.text)) }) { return false }
+        return !theirs.contains { q in
+            let o = plain(q)
+            return o == p || (min(o.count, p.count) >= 4 && (o.contains(p) || p.contains(o)))
+        }
+    }
 
     /// The names learned so far (newest last, ten at most).
     static var learned: [String] { UserDefaults.standard.stringArray(forKey: learnedKey) ?? [] }

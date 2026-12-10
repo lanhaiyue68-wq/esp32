@@ -292,17 +292,29 @@ import Foundation
     /// Whether a read message goes to the QA callback: not our own; with replyAll every one, else private chats and
     /// group messages that @ us.
     static func asksQA(_ m: ReadMessage, config: RobotConfig?) -> Bool {
-        guard let c = config, c.openCallback, c.autoReply, !c.callbackUrl.isEmpty, m.sender != "me" else { return false }
-        return c.replyAll || !m.group || m.atMe
+        guard let c = config, c.openCallback, c.autoReply, !c.callbackUrl.isEmpty, m.sender != "me" || m.ownerManual else { return false }
+        return m.ownerManual || c.replyAll || !m.group || m.atMe  // 242: the owner's line by hand, always told
     }
 
     /// 189 (N34, Echo 189, 11-27 13:12 首爾: a private chat's video, its line taken from the list's preview, went to the
     /// server with no sender, and was not answered): a private chat's line with no sender read is its chat's person's.
     static func who(_ m: ReadMessage) -> String { m.sender.isEmpty && !m.group ? m.chat : m.sender }
 
+    /// 242: the owner's line by hand goes as the owner's (isOwnerManual, with the lines of others it follows): in a
+    /// private chat under the chat's own name — the kernel's chat with that person — in a group as 「我」; a line read
+    /// with it as ownerHere.
     static func qaBody(_ m: ReadMessage) -> [String: Any] {
-        ["spoken": m.text, "rawSpoken": m.text, "receivedName": Self.who(m), "groupName": m.chat, "groupRemark": "",
-         "roomType": m.group ? internalGroup : privateChat, "atMe": m.atMe ? "true" : "false", "textType": plainText]
+        var b: [String: Any] = [
+            "spoken": m.text, "rawSpoken": m.text, "receivedName": m.ownerManual ? (m.group ? "我" : m.chat) : Self.who(m),
+            "groupName": m.chat, "groupRemark": "", "roomType": m.group ? internalGroup : privateChat,
+            "atMe": m.atMe ? "true" : "false", "textType": plainText,
+        ]
+        if m.ownerManual {
+            b["isOwnerManual"] = "1"
+            if !m.preceding.isEmpty { b["preceding"] = m.preceding }
+        }
+        if m.ownerHere { b["ownerHere"] = "1" }
+        return b
     }
 
     /// The QA callback's reply text, or nil when it gives none to send (an empty text means: do not reply).
@@ -413,6 +425,11 @@ import Foundation
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(code), let text = Self.qaReply(data) else {
                 DebugLog.write("chattool: QA callback for \(m.chat) gave nothing to send (HTTP \(code))")  // 189 (N16)
+                return
+            }
+            // 242: the owner's own line, or one left to the owner: never answered from here, whatever came back
+            if m.ownerManual || m.ownerHere {
+                DebugLog.write("chattool: QA callback for \(m.chat) answered a line \(m.ownerManual ? "the owner wrote by hand" : "left to the owner"); not sent")
                 return
             }
             let id = Self.qaPrefix + UUID().uuidString

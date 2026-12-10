@@ -72,7 +72,10 @@ import Foundation
             if firstSinceLaunch { return Pick(lines: [], anchored: start != nil, why: "open when watching started, no red mark") }
             // 196 (N88; user 11-28 chose 「回覆前再讀一次」): read again right after a read, before any answer, the last
             // lines of that read are surely still on the window: what comes after them, wherever they are, is new
-            if justRead, let end = readEnd(lines, history: history ?? []) {
+            // 242 (Echo 241 on the iPad, 12-10 05:26, 企微测试群: a five-line message read again 0.5 s after its read came
+            // out 98 characters for 96, three of them read another way — not found, and reported a second time): a long
+            // line read a little differently is the same line here (`readAgain`)
+            if justRead, let end = readEnd(lines, history: history ?? [], readAgain: true) {
                 return Pick(lines: Array(lines[end...]), anchored: true, why: "read again right after its read")
             }
             // 211 (Echo 210 11-30 03:00, the night's test: WeCom's back clicked by the window's very top scrolled 蓝海乐 up to
@@ -244,13 +247,48 @@ import Foundation
 
     /// 196 (N88): where the last lines of a read just made (up to three, at least two) show, one after another, on the
     /// window, the lowest such place: the index after them; nil: not shown so.
-    static func readEnd(_ lines: [WatchReport.Line], history: [WatchReport.Line]) -> Int? {
+    /// 242 `readAgain` (the read made just before, the window unmoved): a line 15 characters or longer is the same as
+    /// one of the read's though read a little differently — the same digits in the same order (「长2」 and 「长3」 never
+    /// are) and 8 % of its characters or two, whichever is more, read another way; a shorter line only as it was read.
+    static func readEnd(_ lines: [WatchReport.Line], history: [WatchReport.Line], readAgain: Bool = false) -> Int? {
         func key(_ l: WatchReport.Line) -> String { XiaoLanSelf.plain(l.text) + (l.mine ? "|me" : "") }
         let k = min(3, history.count)
         guard k >= 2, lines.count >= k else { return nil }
         let want = history.suffix(k).map(key), cur = lines.map(key)
         for i in stride(from: cur.count - k, through: 0, by: -1) where Array(cur[i..<(i + k)]) == want { return i + k }
+        guard readAgain else { return nil }
+        let old = Array(history.suffix(k))
+        for i in stride(from: lines.count - k, through: 0, by: -1)
+        where (0..<k).allSatisfy({ readAlike(lines[i + $0], old[$0]) }) { return i + k }
         return nil
+    }
+
+    /// 0–9 only: 一二三 are words too, and 一 is read as a dash often enough.
+    private static func digits(_ c: [Character]) -> [Character] { c.filter { $0.isASCII && $0.isNumber } }
+
+    /// 242: the same line read twice a moment apart (`readEnd`'s `readAgain`).
+    static func readAlike(_ a: WatchReport.Line, _ b: WatchReport.Line) -> Bool {
+        guard a.mine == b.mine else { return false }
+        let p = Array(XiaoLanSelf.plain(a.text)), q = Array(XiaoLanSelf.plain(b.text))
+        if p == q { return true }
+        guard min(p.count, q.count) >= 15, digits(p) == digits(q) else { return false }
+        let most = max(2, max(p.count, q.count) * 8 / 100)
+        guard abs(p.count - q.count) <= most else { return false }
+        // edit distance, given up past `most`
+        var row = Array(0...q.count)
+        for i in 1...p.count {
+            var prev = row[0]
+            row[0] = i
+            var least = row[0]
+            for j in 1...q.count {
+                let up = row[j]
+                row[j] = p[i - 1] == q[j - 1] ? prev : min(prev, row[j - 1], up) + 1
+                prev = up
+                least = min(least, row[j])
+            }
+            if least > most { return false }
+        }
+        return row[q.count] <= most
     }
 
     /// Where the new lines start on the window: after the history's end at its top or anywhere on it (sure); else

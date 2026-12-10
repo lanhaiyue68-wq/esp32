@@ -808,6 +808,13 @@ struct ReadMessage: Codable, Equatable {
     var at: Date?
     /// Read in a private chat with the owner's passcode (WatchSettings.masked); never decoded from a model.
     var verified = false
+    /// 242: a line of mine 小藍 did not type — the owner's, typed by hand on this account (XiaoLanSelf.handTyped): the
+    /// kernel leaves the chat to the owner a while and learns the words. Never decoded.
+    var ownerManual = false
+    /// 242: someone's line read with such a line (the owner is in the chat): the kernel keeps it, does not answer it.
+    var ownerHere = false
+    /// 242: for an `ownerManual` line, the lines of others above it on the window (「name: words」, three at most).
+    var preceding: [String] = []
 
     enum CodingKeys: String, CodingKey { case chat, group, sender, text, atMe, replied, at }
 

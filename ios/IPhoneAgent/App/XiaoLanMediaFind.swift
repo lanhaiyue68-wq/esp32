@@ -847,6 +847,11 @@ enum XiaoLanMediaFind {
     /// card, its words reported as a plain line, never opened): a block of picture at the bubble's right, of any colour —
     /// 0.06 of the window across or more of columns that are 35 % or more not white over the bubble's height (words are
     /// thinner: a column through lines of text ~20 %).
+    /// 242 (Echo 241 on the iPad, 12-10 05:26, 企微测试群: 辅助触控's grey button, by the screen's right edge, lay over the
+    /// right end of a long white bubble of words — filled columns from 0.82 of the window to the scan's end, 0.08 —
+    /// 「a picture」, the bubble a link card, 13 s spent clicking it, and the next one, read 「a little differently」,
+    /// dropped as read before): a run still going at the scan's right end is not a card's picture (a card's ends at
+    /// ~0.77 of the window, white after it, inside its bubble).
     static func pictureBlock(_ px: WatchOCR.Pixels, in span: ClosedRange<Double>, from left: Double) -> Bool {
         var run = 0, best = 0
         for x in stride(from: max(left + 0.3, 0.5), to: 0.9, by: 0.005) {
@@ -856,7 +861,7 @@ enum XiaoLanMediaFind {
                 n += 1
                 if (r * 3 + g * 6 + b) / 10 < 200 || max(r, g, b) - min(r, g, b) > 30 { filled += 1 }
             }
-            if n > 0, Double(filled) / Double(n) >= 0.35 { run += 1; best = max(best, run) } else { run = 0 }
+            if n > 0, Double(filled) / Double(n) >= 0.35 { run += 1 } else { best = max(best, run); run = 0 }
         }
         return Double(best) * 0.005 >= 0.06
     }

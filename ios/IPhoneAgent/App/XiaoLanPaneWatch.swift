@@ -112,6 +112,9 @@ struct PaneWatchState {
     /// 189 (N16): texts typed by 小藍 so far (an order failed with this unchanged typed nothing), and the orders
     /// already sent once more.
     var typed = 0
+    /// 242: the texts 小藍 typed itself lately, and the chats it did something else in (XiaoLanSelf.handTyped).
+    var typedTexts: [XiaoLanSelf.Sent] = []
+    var otherOrders: [XiaoLanSelf.Sent] = []
     var retried: [String: Int] = [:]  // 189 (N33): how often each order went again
     /// 189 (speed): where the input field is in the window whose line waits for its QA reply (the pointer goes there
     /// meanwhile, no click).
@@ -1383,6 +1386,14 @@ extension AppModel {
             DebugLog.write("watch: \(who): a live room on the window; left by the ✕ at its top right: \(done ? "clicked" : "not clicked")")
             return done
         }
+        // 242 (XiaoLanPanes.miniClose): a mini-program over WeChat's chat — no title, no back arrow — is closed by the ⊙
+        // at its top right, clicked only with the pointer seen on it
+        if look.view == .unknown, who == XiaoLanOrders.App.wechat.rawValue, let px = WatchOCR.Pixels(look.crop),
+           let close = XiaoLanPanes.miniClose(px, frameWidth: Double(px.w) / max(Double(look.rect.width), 0.01)) {
+            let done = await paneTap(close, in: look.rect, wide: 0.02, tall: 0.006)
+            DebugLog.write("watch: \(who): a mini-program on the window; closed by its ⊙ at its top right (\(String(format: "%.3f, %.3f", close.x, close.y))): \(done ? "clicked" : "not clicked")")
+            return done
+        }
         let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanPanes.back, to: look.rect), in: look.rect)  // 218: its distance from the window's corner, whatever the window's size
         // 209: a hop to the arrow from where the pointer is seen goes to where a click lands on it (Pointer.padClickOffset)
         // 215: the hop's click is aimed where the straight tap's is (XiaoLanPanes.backClick), inside the box it is
@@ -2456,6 +2467,33 @@ extension AppModel {
             ReadMessage(chat: name, group: read.group, sender: line.sender, text: line.text,
                         atMe: XiaoLanMediaFind.atMe(line.text, names: names))  // 188 (B29): 「＠」 as OCR reads it on WeChat
         }
+        // 242 (XiaoLanSelf.handTyped): a new line of mine 小藍 did not type is the owner's, by hand: reported first, as
+        // the owner's (the kernel leaves the chat to the owner a while and learns the words, with the lines of others
+        // over it), and the others' lines read with it as the owner's to answer. Only where this read goes on from one
+        // made before (lines of mine from before the watch are no one's news), and never in a WeCom group on WeChat's
+        // side (WeCom's to report).
+        var byHand = 0
+        if before != nil, pick.anchored, !firstSinceLaunch, !stale,
+           !(app == .wechat && WatchSettings.weworkOn && read.group && XiaoLanPanes.weComGroupTitle(title)) {
+            let theirs = lines.filter { !$0.mine }.map(\.text)
+            let hand = fresh.filter {
+                $0.mine && XiaoLanSelf.handTyped($0.text, chat: name, app: app, typed: state.typedTexts,
+                                                 otherOrders: state.otherOrders, theirs: theirs, now: t)
+            }
+            if !hand.isEmpty {
+                byHand = hand.count
+                for i in messages.indices { messages[i].ownerHere = true }
+                let owner = hand.map { line -> ReadMessage in
+                    let upTo = lines.lastIndex(of: line) ?? lines.count
+                    var m = ReadMessage(chat: name, group: read.group, sender: "me", text: line.text)
+                    m.ownerManual = true
+                    m.preceding = lines[..<upTo].filter { !$0.mine }.suffix(3).map { "\($0.sender.isEmpty ? name : $0.sender): \($0.text.prefix(200))" }
+                    return m
+                }
+                messages = owner + messages
+                DebugLog.write("watch: \(app.rawValue): \(name): \(hand.count) line(s) of mine 小藍 did not type — the owner's, by hand: reported as the owner's\(others.isEmpty ? "" : "; \(others.count) of others' read with it left to the owner")")
+            }
+        }
         if before == nil && !fromMark { DebugLog.write("watch: \(app.rawValue): \(name): history starts here (\(lines.count) line(s))") }
         // 186 (user 11-26: "企微群就以企微來回…個微在企微群裡面，看一下就行了，主要還是面向企微"): a WeCom group — its
         // logo after the title on WeChat's side — is WeCom's to report and answer while WeCom is watched too; WeChat only
@@ -2474,6 +2512,7 @@ extension AppModel {
         // about that message: opened, looked at, and the line reported with what was seen
         let quotePx = WatchOCR.Pixels(look.crop)
         for (i, m) in messages.enumerated() {
+            if m.ownerManual || m.ownerHere { plain.append(m); continue }  // 242: the owner's, or left to the owner
             var quoted: (text: String, at: CGPoint)?
             var question = m.text
             if kinds[i] == nil, let px = quotePx {
@@ -2532,7 +2571,7 @@ extension AppModel {
         let weComGroup = app == .wechat && WatchSettings.weworkOn && read.group && XiaoLanPanes.weComGroupTitle(title)
         // 193 (N61): only a message with no words of its own (a voice note, a video, a picture) is taken from the preview;
         // a link or a file has words, so it is among this time's lines or it is not new
-        if fromMark, !missed, own.isEmpty, !weComGroup, let preview = markPreview, let kind = XiaoLanMediaFind.tag(preview), MediaSettings.on(kind),
+        if fromMark, !missed, own.isEmpty, byHand == 0, !weComGroup, let preview = markPreview, let kind = XiaoLanMediaFind.tag(preview), MediaSettings.on(kind),
            [.voice, .video, .image].contains(kind), !jobs.contains(where: { $0.kind == kind }),
            !(read.group && (markSender.map { XiaoLanSelf.isOwner($0, names: names + XiaoLanSelf.learned) } ?? false)) {
             jobs.append(MediaJob(app: app, side: look.side, chat: name, group: read.group, sender: markSender ?? "", kind: kind,
@@ -2557,7 +2596,7 @@ extension AppModel {
         watchRead += messages.count
         (app == .wework ? weworkTool : chatTool).report(messages)
         // 189 (N22): what someone else said, reported, is never the owner's words seen on the other app (a reply quoting it)
-        for m in messages { state.reportedLines[XiaoLanSelf.plain(m.text)] = t }
+        for m in messages where !m.ownerManual { state.reportedLines[XiaoLanSelf.plain(m.text)] = t }  // 242: the owner's no one else's
         state.reportedLines = state.reportedLines.filter { t - $0.value < XiaoLanSelf.sentWindow }
         DebugLog.write("watch: \(app.rawValue): \(name): \(messages.count) new message(s) reported")
         return messages.count + jobs.count
@@ -2597,6 +2636,10 @@ extension AppModel {
             return
         }
         await paneDismissNotice(order.app, &state)  // 202
+        if order.type != ChatToolLink.sendMessage && order.type != ChatToolLink.replyMessage {  // 242
+            state.otherOrders.removeAll { now() - $0.at > 600 }
+            state.otherOrders.append(XiaoLanSelf.Sent(app: order.app, chat: order.chat, text: "", at: now()))
+        }
         if order.type == ChatToolLink.deleteChat {  // 174
             watchStatus = "删除会话 \(order.chat)…"
             let done = await paneDelete(order.chat, app: order.app, &state)
@@ -3226,6 +3269,8 @@ extension AppModel {
             return (false, "发送前核对：窗口是「\(shown)」不是「\(chat)」，没有发", nil)
         }
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
+        state.typedTexts.removeAll { now() - $0.at > XiaoLanSelf.typedWindow }
+        state.typedTexts.append(XiaoLanSelf.Sent(app: app, chat: chat, text: text, at: now()))  // 242
         let typeBegan = now()
         // 239: 238's strict sends (the text must show in the keyboard's field before its return) taken back. On the
         // iPad, 12-09 07:21–07:53Z, 43 sends through the kernel: the keyboard said "nowhere" 12 times, and every time
