@@ -92,10 +92,12 @@ struct PaneWatchState {
     /// 188: voice notes, videos, pictures, files and links read and not reported yet: opened, looked at and reported
     /// right after the read (XiaoLanMediaRead), the other window waiting meanwhile.
     var media: [MediaJob] = []
+    var mediaFound: [String: (theirs: Int?, at: Double)] = [:]  // 245: theirs under my newest line when a chat's media were found
     /// 188 (user 11-27): what WeCom's window shows this pass (its marked chats, the chat it has open), and when WeChat
     /// first saw each WeCom group's mark: WeChat leaves such a mark to WeCom first.
     var weworkMarked: Set<String> = [], weworkOpen: String?
     var leftToWeCom: [String: Double] = [:]
+    var weComClearedAt: [String: Double] = [:]  // 245: when WeChat last opened a WeCom group to clear its mark
     /// 188 (user 11-27: 「先收到的消息先回」): when each chat's red mark was first seen ("wechat|测试群"), so the one that
     /// came first is opened first, whichever window it is in; looked at during the waits for a reply too.
     var markSeen: [String: Double] = [:]
@@ -119,6 +121,8 @@ struct PaneWatchState {
     /// 189 (speed): where the input field is in the window whose line waits for its QA reply (the pointer goes there
     /// meanwhile, no click).
     var replyField: (side: Int, at: CGPoint)?
+    var replyPrivate: (app: XiaoLanOrders.App, chat: String)?  // 245: the private chat whose reply is coming
+    var prepared: (app: XiaoLanOrders.App, chat: String, side: Int, at: Double)?  // 245: its field clicked meanwhile
     /// 189 (speed): the window as it showed my line just sent, while the next order is for the same chat (no new look).
     var lastShown: (app: XiaoLanOrders.App, chat: String, look: AppModel.PaneLook, at: Double)?
     /// 189 (N20): the title of the chat each side was last read in with no banner over its top.
@@ -212,6 +216,10 @@ extension AppModel {
                 // reply is typed in (no click): the send's own move is then a few units, ~1 s off each reply
                 if let f = state.replyField {
                     state.replyField = nil
+                    if let p = state.replyPrivate {  // 245
+                        state.replyPrivate = nil
+                        if await panePrepareField(p.app, p.chat, side: f.side, &state) { continue }
+                    }
                     do {
                         try await pointer.point(Double(f.at.x), Double(f.at.y), aim: false, rehome: false)
                         DebugLog.write(String(format: "watch: a reply on its way; the pointer at the field (%.3f, %.3f) meanwhile", f.at.x, f.at.y))
@@ -228,6 +236,15 @@ extension AppModel {
                 }
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 continue
+            }
+            // 245: a field made ready for a reply that did not come (the server answered nothing): 小藍's keyboard down
+            if let p = state.prepared {
+                state.prepared = nil
+                if keyboardBridge.onScreen() {
+                    DebugLog.write("watch: \(p.app.rawValue): \(p.chat): no reply came for the field made ready; 小藍's keyboard put down")
+                    _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
+                    _ = await smallKeyboard(up: false, within: 1.0)
+                }
             }
             guard board.connected, feed.watchable else {
                 watchStatus = String(localized: "Waiting for the board and Screen Mirroring…")
@@ -497,7 +514,7 @@ extension AppModel {
             let title = XiaoLanPanes.typingTitle(shown) ? job.chat : shown
             guard WatchChatOpen.sameChat(WatchOCR.titled(title).name, listName: job.chat),
                   let px = WatchOCR.Pixels(l.crop), XiaoLanPanes.chatBackground(px) || XiaoLanPanes.weworkBar(l.rows) else { continue }
-            let n = paneRead(job.app, l, title: title, fromMark: false, &state)
+            let n = paneRead(job.app, l, title: title, fromMark: false, afterMedia: true, &state)
             if n > 0 { DebugLog.write("watch: \(job.app.rawValue): \(job.chat): \(n) came in while its media were looked at (N63)") }
         }
     }
@@ -1611,12 +1628,13 @@ extension AppModel {
             var next = PaneTurns.first(hits, seen: { state.markSeen["\(app.rawValue)|\($0)"] ?? now() })
             // 188; 193 (N52): opened again for its list line, no mark: only what follows the last line read there is new
             var missed = false
-            if next == nil, hits.count == marks.count, let m = paneMissedLine(look, app, &state) {
+            // 245: WeCom groups' marks waiting (up to 3 minutes now, not 8 s) keep nothing else waiting: a line come into
+            // a chat while it was open is still looked for, and news accounts still opened
+            if next == nil, let m = paneMissedLine(look, app, &state) {
                 next = m
                 missed = true
             }
             guard let hit = next else {
-                if hits.count < marks.count { return }  // 188: only WeCom groups marked, left to WeCom for now
                 // 183 (user 11-25: "所有紅點都要消失"): no chat marked: a news or team account's mark is opened, read
                 // into the notices (never reported), and the window goes back to its list.
                 if let news = XiaoLanPanes.systemMarked(look.rows, red: { Vision.redShare(image, in: $0) }).first {
@@ -1657,6 +1675,8 @@ extension AppModel {
                 markCount = await paneMarkCount(look, name: hit.name)
                 DebugLog.write("watch: \(app.rawValue): red mark on \(hit.name)\(markCount.map { " (\($0) unread)" } ?? " (its number not read)"); opening it")
             }
+            // 245: the server told a chat is about to be read (its model readied meanwhile, ~4 s before the line comes)
+            if !missed { (app == .wework ? weworkTool : chatTool).headsUp() }
             guard await paneTap(hit.at, in: look.rect, tall: Self.rowTall) else { return }
             // 193 (N58): a title that only says 「对方正在输入…」 is the chat clicked
             var opened = await paneLook(look.side, after: now()) { l in
@@ -2004,6 +2024,9 @@ extension AppModel {
         state.leftAt = state.leftAt.filter { t - $0.value < 120 }
         for (key, _) in state.leftAt.sorted(by: { $0.value < $1.value }) where key.hasPrefix("\(app.rawValue)|") {
             let name = String(key.dropFirst(app.rawValue.count + 1))
+            // 245: a WeCom group on WeChat's list is WeCom's to read (WeChat opens it only to clear its mark,
+            // paneLeaveToWeCom): its list line changing is no line WeChat missed
+            if app == .wechat, WatchSettings.weworkOn, XiaoLanPanes.weComGroupRow(look.rows, name: name) { continue }
             guard let preview = XiaoLanPanes.previewText(look.rows, of: name), let last = state.history[key]?.last else { continue }
             let body = WatchReport.previewBody(preview)
             // 189 (N16, Echo 188, 11-27 11:36: 「主人蓝海乐：你們好嗎」, read and asked of the server moments before, was not
@@ -2088,6 +2111,53 @@ extension AppModel {
               let field = XiaoLanPanes.inputField(px, above: keys.map { $0 - 0.005 } ?? 1),
               keys != nil || Double(field.y) >= 0.8 else { return }
         state.replyField = (side: look.side, at: XiaoLanPanes.onScreen(field, in: look.rect))
+        // 245: a private chat (its reply never quotes, 12-02) is made ready while the reply comes (panePrepareField)
+        state.replyPrivate = nil
+        if case .chat(let t) = look.view, let app = state.apps[look.side] {
+            let titled = WatchOCR.titled(t)
+            if !titled.group, !titled.name.isEmpty, !XiaoLanPanes.listTitles.contains(titled.name) {
+                state.replyPrivate = (app: app, chat: titled.name)
+            }
+        }
+    }
+
+    /// 245 (12-10 03:29–10:10 on the iPad: from the reply's coming to its typing 7.7 s (p50) — the field looked for, the
+    /// pointer moved and corrected, the click, a keyboard waited for — while the server took 3.8 s (p50; the owner's own
+    /// model up to 7) and the watch only waited): a private chat whose reply is coming has its field clicked and 小藍's
+    /// keyboard brought up meanwhile, with all the checks of a send's own click (paneSend): the chat itself on a new look,
+    /// no keyboard of any kind up, no ＋ panel, menu, sheet, banner or 按住 说话, the bar at the window's bottom under any
+    /// quick bar, and still on a second look. Anything else: nothing done, the send does it all as before. A reply that
+    /// does not come leaves the keyboard put down (paneWatchLoop); one for another chat first finds it not its own.
+    private func panePrepareField(_ app: XiaoLanOrders.App, _ chat: String, side: Int, _ state: inout PaneWatchState) async -> Bool {
+        func shows(_ l: PaneLook) -> Bool {
+            if case .chat(let t) = l.view { return WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: chat) }
+            return false
+        }
+        guard !keyboardBridge.onScreen(),
+              let look = await paneLooks(after: now(), side: side).first(where: { $0.side == side }), shows(look),
+              XiaoLanPanes.keyboardTop(look.rows) == nil, !CandidatePicker.ourKeyboardShown(rows: look.rows),
+              XiaoLanPanes.voiceToggle(look.rows) == nil, XiaoLanGroups.plusPanelTop(look.rows) == nil,
+              !XiaoLanPanes.plusMenu(look.rows),
+              let px = WatchOCR.Pixels(look.crop), XiaoLanPanes.sheetClose(px) == nil,
+              !WatchOCR.bannerShown(Array(look.rows.joined()), px: px),
+              let field = XiaoLanPanes.inputField(px, above: 1), Double(field.y) >= 0.8,
+              XiaoLanPanes.quickBarBottom(look.rows).map({ Double(field.y) > $0 + 0.004 }) ?? true,
+              let frame = feed.frame, !(await CandidatePicker.keyboardUpOffMain(in: frame)),
+              let again = await paneLook(side, after: now(), tries: 2, band: (0.45, 1), until: { _ in true }),
+              let px2 = WatchOCR.Pixels(again.crop), let f2 = XiaoLanPanes.inputField(px2, above: 1),
+              abs(Double(f2.y - field.y)) <= 0.01, XiaoLanPanes.keyboardTop(again.rows) == nil
+        else { return false }
+        guard await paneTap(field, in: look.rect, wide: 0.15, tall: Self.fieldTall) else { return false }
+        if !(await smallKeyboard(up: true, within: 1.5)) {
+            // a system keyboard came (WeCom's 简体拼音): switched to 小藍 now, not when the reply comes
+            guard await showLanAgentKeyboard(), keyboardBridge.onScreen() else {
+                DebugLog.write("watch: \(app.rawValue): \(chat): its field clicked while the reply comes, 小藍's keyboard not up; left to the send")
+                return true
+            }
+        }
+        state.prepared = (app: app, chat: chat, side: side, at: now())
+        DebugLog.write("watch: \(app.rawValue): \(chat): a reply coming; its field clicked and 小藍's keyboard up meanwhile")
+        return true
     }
 
     /// 188: each chat's red mark noted when first seen; marks gone are forgotten (WeCom's groups on WeChat's side are
@@ -2151,6 +2221,8 @@ extension AppModel {
         let groups = Set(marks.map { $0.name }.filter { XiaoLanPanes.weComGroupRow(rows, name: $0) })
         state.leftToWeCom = state.leftToWeCom.filter { groups.contains($0.key) }
         var kept: [(name: String, at: CGPoint)] = []
+        let others = marks.contains { !groups.contains($0.name) }
+        var clearing = false
         for m in marks {
             guard groups.contains(m.name) else { kept.append(m); continue }
             let since = state.leftToWeCom[m.name] ?? t
@@ -2160,6 +2232,14 @@ extension AppModel {
                 if since == t { DebugLog.write("watch: wechat: \(m.name) is a WeCom group: its mark left to WeCom first") }
                 continue
             }
+            // 245 (12-10, 03:29–10:10 on the iPad: 152 of WeChat's 222 opens were WeCom groups opened only to clear their
+            // marks — 32 minutes of 6.7 hours, a friend's chat waiting behind them): a group's mark is cleared when no
+            // chat of WeChat's own is marked, one group a pass, and a group cleared less than 3 minutes ago waits —
+            // its marks gather and go in one open (user 11-25: 「所有紅點都要消失」 — they still do)
+            guard !clearing, XiaoLanPanes.weComClearDue(othersMarked: others, lastCleared: state.weComClearedAt[m.name], now: t) else { continue }
+            clearing = true
+            state.weComClearedAt[m.name] = t
+            if state.weComClearedAt.count > 60 { state.weComClearedAt = state.weComClearedAt.filter { t - $0.value < 600 } }
             DebugLog.write("watch: wechat: \(m.name) is a WeCom group, WeCom done with it: opened to clear its mark")
             kept.append(m)
         }
@@ -2251,7 +2331,8 @@ extension AppModel {
     /// `lastTry` (188, B45): a window opened by its red mark that still cannot be read reports its preview's line.
     private func paneRead(_ app: XiaoLanOrders.App, _ look: PaneLook, title: String, fromMark: Bool, markSender: String? = nil,
                           markPreview: String? = nil, markCount: Int? = nil, lastTry: Bool = true, missed: Bool = false,
-                          justRead: Bool = false, afterSend: Bool = false, _ state: inout PaneWatchState) -> Int {
+                          justRead: Bool = false, afterSend: Bool = false, afterMedia: Bool = false,
+                          _ state: inout PaneWatchState) -> Int {
         // 187: under a sheet of another chat the title is this chat's, the lines are the other's: not read.
         if let px = WatchOCR.Pixels(look.crop), XiaoLanPanes.sheetClose(px) != nil {
             DebugLog.write("watch: \(app.rawValue): \(title): another chat open over it as a sheet; not read")
@@ -2381,6 +2462,14 @@ extension AppModel {
                                      // 241: the read made right after a send, from the history before it
                                      afterSend: afterSend)
         var fresh = pick.lines
+        // 245 (12-10 09:54, 主人蓝海乐: one picture answered three times, each read after its look taking it for new): read
+        // right after the chat's media were looked at, only media lines new and as many of theirs under my newest line as
+        // when the media were found — nothing came in; they are the ones looked at, read another way
+        if afterMedia, let found = state.mediaFound[key], now() - found.at < 120,
+           XiaoLanBatch.sameAsLooked(lines, fresh: fresh, looked: found.theirs) {
+            DebugLog.write("watch: \(app.rawValue): \(name): \(fresh.count) media line(s) after its media were looked at, as many of theirs under my newest line as before: the ones looked at, read another way; none new")
+            fresh = []
+        }
         // 195 (N86, WeCom 11-28 01:09 and 01:16: its mark said 2, only 「2」 came, its lone 「1」 neither read nor read off its
         // bubble, though both were on the window — the cause not found off the iPad): fewer new than its mark, what was
         // read is logged (each line's words and place, the avatars) and the window kept in diagnostics
@@ -2601,6 +2690,8 @@ extension AppModel {
             let newest = XiaoLanMediaFind.newestWords(lines.map(\.text))  // 193 (N54)
             for i in jobs.indices { jobs[i].newest = newest }
             state.media += jobs
+            state.mediaFound[key] = (theirs: XiaoLanBatch.theirsAfterMine(lines), at: now())  // 245
+            if state.mediaFound.count > 40 { state.mediaFound = state.mediaFound.filter { now() - $0.value.at < 120 } }
             DebugLog.write("watch: \(app.rawValue): \(name): \(jobs.map { $0.kind.rawValue }.joined(separator: ", ")) to open and look at")
         }
         guard !messages.isEmpty else {
@@ -2765,6 +2856,8 @@ extension AppModel {
     private func paneSend(_ text: String, to chat: String, app: XiaoLanOrders.App, quote: String = "", quoteFromEnd: Int = 1,
                           _ state: inout PaneWatchState) async -> (ok: Bool, why: String, shown: PaneLook?) {
         let appName = app == .wework ? "企业微信" : "微信"
+        let prepared = state.prepared  // 245: its field made ready while the reply came (panePrepareField)
+        state.prepared = nil
         // 189 (speed): the window just seen showing my line in this chat, the order before being for it too (the field
         // is still found and checked on a new look below)
         var found: PaneLook?
@@ -3061,6 +3154,14 @@ extension AppModel {
         // it with the chat's draft — and the plain message sent next went out quoting that old line): no quote made
         // here, a bar under the field has its ✕ clicked first. WeCom drops its own when the field is cleared (15:42).
         if !quoted, app == .wechat { (look, low) = await paneDropQuoteBar(look, low, chat) }
+        // 245: the field clicked and 小藍's keyboard brought up for this reply while it came, nothing clicked since, the
+        // chat itself on the window, 小藍's keyboard still up and no system one: not clicked again
+        if !focused, !quoted, let p = prepared, p.app == app, p.side == look.side, now() - p.at < 30,
+           WatchChatOpen.sameChat(p.chat, listName: chat), keyboardBridge.onScreen(), XiaoLanPanes.keyboardTop(low) == nil,
+           case .chat(let shown) = look.view, WatchChatOpen.sameChat(WatchOCR.titled(shown).name, listName: chat) {
+            DebugLog.write("watch: \(app.rawValue): \(chat)'s field made ready while the reply came, 小藍's keyboard up on it; not clicked again")
+            focused = true
+        }
         // The input field: the white box at the bottom of the window (WeCom's row of buttons above it is left alone).
         // 180 (Echo 178, 11-25): always tapped, keyboard up or not. The keyboard is the whole screen's: up from a send in
         // WeCom, a reply meant for WeChat was typed into WeCom's field and went out there, as the WeCom account.

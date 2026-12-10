@@ -73,6 +73,31 @@ enum Vision {
         return Double(red) / Double(w * h)
     }
 
+    /// 245 (12-10 on the iPad, WeCom's 简体手写 and 简体拼音 over 企微测试群, the frames' key rows kept as fixtures): the
+    /// middle of the key right of the one at (x, y) on a keyboard's row (fractions of the picture). The grey gaps between
+    /// keys are found along the row — a column whose pixels 10 px up and down are all the keyboard's grey (no key face,
+    /// no label's ink) — and the key is what lies between the first gap and the next, 0.025 wide at the least; nil when
+    /// that is not found within a quarter of the width. 手写's globe 0.068–0.128 (middle 0.098), 拼音's 0.093–0.163 (0.128).
+    static func nextKeyCentre(_ px: WatchOCR.Pixels, x: Double, y: Double) -> Double? {
+        let w = px.w, h = px.h
+        let row = Int(y * Double(h))
+        func gap(_ col: Int) -> Bool {
+            stride(from: -10, through: 10, by: 2).allSatisfy { dy in
+                let r = row + dy
+                guard r >= 0, r < h else { return true }
+                let (red, green, blue) = px.rgb((Double(col) + 0.5) / Double(w), (Double(r) + 0.5) / Double(h))
+                return min(red, green, blue) > 190 && max(red, green, blue) < 236
+            }
+        }
+        let from = max(0, Int(x * Double(w))), to = min(w, Int((x + 0.25) * Double(w)))
+        guard from < to else { return nil }
+        let cols = Array(from..<to)
+        let grey = cols.map(gap)
+        guard let i = grey.firstIndex(of: true), let j = grey[i...].firstIndex(of: false),
+              let e = grey[j...].firstIndex(of: true), Double(e - j) / Double(w) >= 0.025 else { return nil }
+        return (Double(cols[j]) + Double(cols[e - 1])) / 2 / Double(w)
+    }
+
     /// 243 (Echo 241 on the iPad, 12-10: a friend's picture with a red background, its top-right corner where a mark
     /// sits, opened again and again as 「a red mark, no number」; 240's orange sunset the same): the red in `rect` that is
     /// a mark's — a patch of it wholly inside `rect` grown by (0.08, 0.03), 6 px to 0.028 of the picture tall (a mark

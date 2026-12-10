@@ -126,7 +126,16 @@ enum CandidatePicker {
 
     static func keyboardUp(rows: [[Piece]]) -> Bool {
         if rows.flatMap({ $0 }).filter({ keyboardWords.contains($0.text) }).count >= 2 { return true }
+        // 245 (243 on the iPad, 12-10 09:11Z: WeCom's keyboard on 简体手写 after the install — a blank pad, a row of
+        // candidates, 「.？123」 at its bottom left, no letter key — was no keyboard: 「no keyboard on screen to switch
+        // from」, 小藍's never brought up, twelve sends failed): the numbers key at the bottom left is every system keyboard's
+        if numbersKey(rows) != nil { return true }
         return aligned(rows).contains(where: letterKeys)
+    }
+
+    /// 245: a system keyboard's numbers key (「123」, 「.?123」, 「.？123」) at the picture's bottom left
+    static func numbersKey(_ rows: [[Piece]]) -> Piece? {
+        rows.joined().first { p in p.text.contains("123") && Double(p.box.midX) < 0.1 && Double(p.box.midY) > 0.93 }
     }
 
     /// Vision can return each key, several keys, or a whole row as separate observations.

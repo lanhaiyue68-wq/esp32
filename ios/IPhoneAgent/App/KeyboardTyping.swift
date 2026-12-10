@@ -13,12 +13,15 @@ extension AppModel {
     /// switched by hand; one click there brought 小藍 at once): on an iPad the globe is one key right of 「.?123」 read at
     /// the keyboard's bottom left (OCR: 「.？123」, 「.3123」), else where it was measured; on a phone, as before.
     static let padGlobeKey = CGPoint(x: 0.125, y: 0.969)
-    static func globeSpot(_ rows: [[CandidatePicker.Piece]], pad: Bool) -> CGPoint {
+    /// 245: `px`, the screen: the globe is the key right of the numbers key, its middle found between the grey gaps
+    /// (Vision.nextKeyCentre) — 简体手写's keys are narrower than 简体拼音's (12-10 on the iPad: its globe 0.068–0.128,
+    /// 拼音's 0.093–0.163; the old +0.083 from the numbers key put the click 0.015 off 手写's globe's right edge)
+    static func globeSpot(_ rows: [[CandidatePicker.Piece]], pad: Bool, px: WatchOCR.Pixels? = nil) -> CGPoint {
         guard pad else { return globeKey }
-        if let numbers = rows.joined().first(where: { p in
-            p.text.contains("123") && Double(p.box.midX) < 0.1 && Double(p.box.midY) > 0.93
-        }) {
-            return CGPoint(x: Double(numbers.box.midX) + 0.083, y: Double(numbers.box.midY))
+        if let numbers = CandidatePicker.numbersKey(rows) {
+            let y = Double(numbers.box.midY)
+            if let px, let x = Vision.nextKeyCentre(px, x: Double(numbers.box.midX), y: y) { return CGPoint(x: x, y: y) }
+            return CGPoint(x: Double(numbers.box.midX) + 0.083, y: y)
         }
         return padGlobeKey
     }
@@ -71,7 +74,7 @@ extension AppModel {
                 return false
             }
             if await dockInTheWay() { return false }  // 189 (N14)
-            let globe = Self.globeSpot(rows, pad: CommandChannel.onPad())  // 193 (N66)
+            let globe = Self.globeSpot(rows, pad: CommandChannel.onPad(), px: WatchOCR.Pixels(frame))  // 193 (N66); 245
             // 184 (Echo 183, 11-26, iPad: from 简体拼音 one click on the globe went straight to 小藍, twice; held, the
             // globe's menu was missed once and its 小藍 row clicked at an estimate the next time): on an iPad the globe is
             // clicked first, up to three times round the keyboards, 小藍 looked for after each; the menu after that.

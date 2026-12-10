@@ -1495,6 +1495,15 @@ enum EchoPage {
             .map { (name: $0.name, at: CGPoint(x: 0.5, y: $0.box.midY)) }
     }
 
+    /// 245: how long a WeCom group whose mark WeChat cleared waits before WeChat opens it again for its mark
+    static let weComClearAgain = 180.0
+
+    /// 245: whether WeChat opens a WeCom group now to clear its mark (WeCom done with it): no chat of WeChat's own marked,
+    /// and not cleared in the last `weComClearAgain` seconds.
+    static func weComClearDue(othersMarked: Bool, lastCleared: Double?, now: Double) -> Bool {
+        !othersMarked && (lastCleared.map { now - $0 >= weComClearAgain } ?? true)
+    }
+
     /// 239: after the board's cmd+a and backspace, before 小藍's keyboard is given the text (nanoseconds): the keys have
     /// landed by then. The board answers a key before the iPad has acted on it; typed at once, the text took the
     /// selection's place and the backspace then took its last letter (Echo 238, 12-09: 「…收到请忽略」 sent as

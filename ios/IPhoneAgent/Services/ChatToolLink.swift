@@ -451,6 +451,27 @@ import Foundation
         }
     }
 
+    /// 245 (12-10, the server's log: the owner's own model answered in 0.95 s within 2 minutes of its last answer, 2.6 s
+    /// after 2–30 minutes idle, 4 s after more): a chat about to be read for its red mark is told to the server
+    /// (POST <callback>/warm, nothing of the chat in it), which readies the model while the chat is opened and read
+    /// (~4 s). Once in 60 s; its answer is not waited for, nothing kept when it fails.
+    private var headsUpAt: Date?
+    func headsUp() {
+        let t = Date()
+        guard let c = config, c.openCallback, var parts = URLComponents(string: c.callbackUrl),
+              headsUpAt.map({ t.timeIntervalSince($0) >= 60 }) ?? true else { return }
+        headsUpAt = t
+        parts.path += "/warm"
+        guard let url = parts.url else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 3
+        request.setValue("application/json;charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{}".utf8)
+        let ready = signed(request)
+        Task.detached { _ = try? await URLSession.shared.data(for: ready) }
+    }
+
     /// 243 (Echo 241 on the iPad, 12-10 14:47: a friend's line asked while the server was restarting — HTTP 502 from its
     /// gateway for two minutes — was never answered; a link that failed outright was kept, this was not): a server
     /// restarting behind its gateway is a link down: the ask is kept and asked again when the link is back — if it is

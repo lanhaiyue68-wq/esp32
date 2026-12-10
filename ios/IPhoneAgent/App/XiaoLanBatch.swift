@@ -147,6 +147,23 @@ import Foundation
         }
     }
 
+    /// 245: theirs under my newest line on the window; nil with no line of mine on it.
+    static func theirsAfterMine(_ lines: [WatchReport.Line]) -> Int? {
+        guard let i = lines.lastIndex(where: { $0.mine }) else { return nil }
+        return lines[(i + 1)...].filter { !$0.mine }.count
+    }
+
+    /// 245 (12-10 09:54–09:55 on the iPad: one picture read 「[视频号] DEYKWS」, 「[视频号] OAXNNC」, 「[图片]」 at the reads
+    /// after its looks, answered three times): the read right after a chat's media were looked at finds only media lines
+    /// new (a picture, a video, a voice note, a link, a file) and as many lines of theirs under my newest line as when the
+    /// media were found (`looked`): nothing came in — a new message is one more there. Not with no line of mine on the
+    /// window either time, nor with words of theirs among the new ones.
+    static func sameAsLooked(_ lines: [WatchReport.Line], fresh: [WatchReport.Line], looked: Int?) -> Bool {
+        guard let looked, let now = theirsAfterMine(lines), now == looked else { return false }
+        let theirs = fresh.filter { !$0.mine }
+        return !theirs.isEmpty && theirs.allSatisfy { XiaoLanMediaFind.kind(of: $0.text) != nil }
+    }
+
     /// 241: two readings of the same words, whichever side each was read on: the same; one within the other (three
     /// characters or more — a row of it); as long as each other with a character in ten read another way (one at the
     /// least, no digit: XiaoLanSelf.readBefore's measure); or alike (six or more, XiaoLanMediaFind.likeness 0.75, the
