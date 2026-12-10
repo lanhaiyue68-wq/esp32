@@ -88,4 +88,44 @@ import UIKit
         XCTAssertFalse(XiaoLanBatch.sameAsLooked([line("[图片]")], fresh: [line("[图片]")], looked: nil))
         XCTAssertNil(XiaoLanBatch.theirsAfterMine([line("[图片]")]))
     }
+
+    // MARK: Echo's own notice is no chat's title; a long search word joined to 取消 is still the search
+
+    /// 243 on the iPad, 12-10 06:10Z: the reply-failure notice's second line lay over WeChat's title bar and was read as
+    /// the chat's title; the chat so named was searched for and the search page left open — eight orders given up.
+    func testANoticesLaterLineIsNoChatsTitle() {
+        let said = "小蓝有一条回复没发出去" + "「测试群」：小蓝输入法没有发送成功（输入框里有别的字，或发送键变成换行），已清空输入框。请看一下这个聊天，需要的话手动回复。"
+        XCTAssertTrue(Notifier.noticeLine("字，或发送键变成换行），已氵", of: said))  // as read on the iPad, 清 read 氵
+        XCTAssertTrue(Notifier.noticeLine("需要的话手动回复。", of: said))
+        XCTAssertFalse(Notifier.noticeLine("测试群", of: said))  // the chat it names, open under it, keeps its title
+        XCTAssertFalse(Notifier.noticeLine("测试群（6）", of: said))
+        XCTAssertFalse(Notifier.noticeLine("文件传输助手", of: said))
+
+        let (at, text) = (Notifier.lastPostedAt, Notifier.lastText)
+        defer { (Notifier.lastPostedAt, Notifier.lastText) = (at, text) }
+        let rows = [[piece("字，或发送键变成换行），已氵", 0.50, 0.060, 0.60, 0.025)]]
+        (Notifier.lastPostedAt, Notifier.lastText) = (Date().timeIntervalSince1970 - 5, said)
+        XCTAssertEqual(XiaoLanPanes.titleLine(rows), "")
+        XCTAssertEqual(XiaoLanPanes.view(rows), .unknown)
+        // the notice posted over 30 s ago: its words are read as they are
+        Notifier.lastPostedAt = Date().timeIntervalSince1970 - 40
+        XCTAssertEqual(XiaoLanPanes.titleLine(rows), "字，或发送键变成换行），已氵")
+    }
+
+    /// 243 on the iPad, 12-10 06:11Z: WeChat's search field full of a 14-character name read as one piece with its ⊗ and
+    /// 取消 (「Q或发送键变成换行），已汁x取消」, the window's top as the log gave it); in the failure's frame 取消 lies at
+    /// 0.875–0.967 of the window's width, the field's ⊗ at 0.77–0.81.
+    func testALongSearchWordJoinedToItsCancelIsStillTheSearch() throws {
+        let rows = [[piece("Q或发送键变成换行），已汁x取消", 0.516, 0.058, 0.902, 0.030)]]
+        let cancel = try XCTUnwrap(XiaoLanPanes.cancelButton(rows))
+        XCTAssertTrue((0.875...0.967).contains(Double(cancel.x)), "\(cancel.x)")
+        XCTAssertEqual(XiaoLanPanes.view(rows), .unknown)  // the search page, not a chat of that title
+        // a centred chat title ending in 取消 is still a chat
+        let title = [[piece("周末活动取消", 0.50, 0.060, 0.22, 0.025)]]
+        XCTAssertNil(XiaoLanPanes.cancelButton(title))
+        XCTAssertEqual(XiaoLanPanes.view(title), .chat("周末活动取消"))
+        // the short forms as before
+        XCTAssertNotNil(XiaoLanPanes.cancelButton([[piece("•取消", 0.93, 0.058, 0.08, 0.030)]]))
+        XCTAssertNotNil(XiaoLanPanes.cancelButton([[piece("取消", 0.92, 0.058, 0.07, 0.030)]]))
+    }
 }

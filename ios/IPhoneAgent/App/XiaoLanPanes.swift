@@ -891,7 +891,7 @@ enum EchoPage {
                 let t = row.map(\.text).joined().filter { !$0.isWhitespace }
                 // 198 (B4, Echo 197 11-28 05:24: Echo's own notice 「「蓝海乐」：微信里没找到输入框。请看一下这个聊天…」 over
                 // WeChat's top was read as a chat's title and given a history): Echo's notices are no title
-                if XiaoLanPanes.ownNotice(t) { return false }
+                if XiaoLanPanes.ownNotice(t) || Notifier.ownText(t) { return false }  // 245: its later lines too
                 return !(t.contains("群主") || t.hasPrefix("外部群") || t.hasPrefix("内部群") || t.hasPrefix("內部群"))
             }
             .sorted { ($0.map(\.box.midY).min() ?? 1) < ($1.map(\.box.midY).min() ?? 1) }
@@ -1797,6 +1797,18 @@ enum EchoPage {
             if word > 0 {
                 return CGPoint(x: p.box.maxX - p.box.width * Double(word) / Double(t.count) / 2, y: p.box.midY)
             }
+        }
+        // 245 (Echo 243, 12-10 06:11Z: WeChat searched a 14-character name, not found; the field full of it was read as one
+        // piece with its ⊗ and 取消, 「Q或发送键变成换行），已汁x取消」 — no 取消, so the page was taken for a chat of that
+        // title, its 取消 never clicked, and every back went to the arrow spot: WeChat stayed on the search page eight
+        // minutes, eight orders given up, 「微信没有回到会话列表」): a longer piece ending in 取消 at the window's right edge
+        // counts too (a chat's title is centred, well short of it); the click goes to 取消's centre, one wide character in
+        // from the piece's right end, the narrow characters (Q, x, digits) taken as half wide.
+        for p in top where Double(p.box.maxX) > 0.85 && Double(p.box.midY) < 0.09 {  // the title bar's row, no line of a chat
+            let t = p.text.trimmingCharacters(in: .whitespaces)
+            guard t.count > 4, t.hasSuffix("取消") else { continue }
+            let units = t.reduce(0.0) { $0 + ($1.isASCII ? 0.55 : 1) }
+            return CGPoint(x: p.box.maxX - p.box.width / units, y: p.box.midY)
         }
         return nil
     }

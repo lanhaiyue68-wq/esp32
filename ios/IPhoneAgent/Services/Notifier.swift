@@ -66,8 +66,31 @@ import UserNotifications
     static let bannerStays = 10.0
     static func bannerLeft(now: Double = Date().timeIntervalSince1970) -> Double { max(0, bannerStays - (now - lastPostedAt)) }
 
+    /// 245 (Echo 243, 12-10 06:10Z: a reply not sent, the owner told; the notice's body ran on to a second line across
+    /// WeChat's title bar, 「字，或发送键变成换行），已清…」, read as the open chat's title — the chat's new line went to
+    /// the server as one of a chat so named, whose reply was then searched for, not found, and the search page left open:
+    /// eight orders given up, 「微信没有回到会话列表」): a line at a window's top that is part of the notice this app
+    /// posted in the last 30 s is no chat's title. The chats a notice names (in 「」) are left out of it, so the chat
+    /// itself, open under the notice, is still told by its own title.
+    static var lastText = ""
+    static func ownText(_ text: String, now: Double = Date().timeIntervalSince1970) -> Bool {
+        now - lastPostedAt < 30 && noticeLine(text, of: lastText)
+    }
+    nonisolated static func noticeLine(_ text: String, of notice: String) -> Bool {
+        var said = notice.filter { !$0.isWhitespace }
+        while let open = said.range(of: "「"), let close = said.range(of: "」", range: open.upperBound..<said.endIndex) {
+            said.removeSubrange(open.lowerBound..<close.upperBound)
+        }
+        let t = Array(text.filter { !$0.isWhitespace })
+        guard t.count >= 4 else { return false }
+        let grams = (0...(t.count - 3)).map { String(t[$0..<$0 + 3]) }
+        let hits = grams.filter { said.contains($0) }.count
+        return Double(hits) >= Double(grams.count) * 0.6
+    }
+
     func post(_ kind: Kind, title: String, body: String, run: String) {
         Self.lastPostedAt = Date().timeIntervalSince1970  // 218
+        Self.lastText = title + body  // 245
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
