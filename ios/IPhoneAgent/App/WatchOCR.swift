@@ -415,8 +415,10 @@ enum WatchOCR {
     /// never a line in the watch, its 「[视频] 0:03」 taken by 198's rule for 「words on a picture」 and dropped; with a red
     /// mark the list's preview 「[视频]」 saved it, one that came in while the chat was open was lost): the lines
     /// withMedia makes for messages with no words (a video, a picture, a voice note) are lines, on a picture or not.
+    /// 244: a 视频号 card's line (「[视频号] author」, a picture block) too: whether it is new is told by its place, as a
+    /// picture's is, never by the words read on it (XiaoLanSelf.plain)
     static func mediaLine(_ text: String) -> Bool {
-        ["[视频]", "[图片]", "[语音]"].contains { text.hasPrefix($0) }
+        ["[视频]", "[图片]", "[语音]", "[视频号]", "[視頻號]"].contains { text.hasPrefix($0) }
     }
 
     static func bySide(_ pieces: [Piece], _ px: Pixels) -> [Piece] {

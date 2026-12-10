@@ -355,4 +355,23 @@ import UIKit
         }
         XCTAssertGreaterThan(looked, 20)
     }
+
+    /// 244 (243 on the iPad, 12-10 09:54–09:55): one picture read 「[视频号] DEYKWS」, then 「[视频号] OAXNNC」, then 「[图片]」
+    /// — taken for new each time, looked at and answered three times. A picture block's line is one line, whatever was
+    /// read on it; a picture after it is still new.
+    func testAPictureReadWithOtherWordsOnItIsTheSameLine() {
+        let first = [line("你好呀今天怎么样"), line("我很好谢谢你", mine: true), line("[视频号] DEYKWS")]
+        let second = [line("你好呀今天怎么样"), line("我很好谢谢你", mine: true), line("[视频号] OAXNNC")]
+        let third = [line("你好呀今天怎么样"), line("我很好谢谢你", mine: true), line("[图片]")]
+        XCTAssertEqual(XiaoLanBatch.pick(second, history: first, opened: .live).lines.map(\.text), [])
+        XCTAssertEqual(XiaoLanBatch.pick(third, history: second, opened: .live).lines.map(\.text), [])
+        XCTAssertEqual(XiaoLanBatch.pick(third + [line("[图片]")], history: first, opened: .live).lines.map(\.text), ["[图片]"],
+                       "a picture after the one read is new")
+        XCTAssertEqual(XiaoLanBatch.pick(second + [line("第二句新话来了")], history: first, opened: .live).lines.map(\.text), ["第二句新话来了"])
+        XCTAssertEqual(XiaoLanSelf.plain("[视频号] OAXNNC"), XiaoLanSelf.plain("[图片]"))
+        XCTAssertTrue(WatchOCR.mediaLine("[视频号] 凶露露Iulu0517"))
+        XCTAssertFalse(XiaoLanSelf.readBefore("[视频号] OAXNNC", known: ["图片", "视频号DEYKWS"]),
+                       "whether a picture is new is told by its place, never by its words")
+        XCTAssertEqual(XiaoLanSelf.plain("视频号的名字很好听"), "视频号的名字很好听", "words that only name 视频号 stay words")
+    }
 }

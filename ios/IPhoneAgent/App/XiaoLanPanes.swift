@@ -1907,8 +1907,14 @@ enum EchoPage {
 
     /// A line's words without spaces and punctuation (【】 and full-width signs too: the reader often gets those wrong),
     /// for matching what was sent with what is read. Letters include Chinese.
+    /// 244 (243 on the iPad, 12-10 09:54–09:55, 主人蓝海乐: one picture, words of its own read off its bottom left each
+    /// time another way — 「[视频号] DEYKWS」, 「[视频号] OAXNNC」, then 「[图片]」 — never found as the line read before,
+    /// so taken for new after each look at it: looked at three times, answered three times; the owner: 「我發個消息，他
+    /// 為什麼他給我一下子回三條」): a picture block's line is the same line whatever was read on it — a 视频号 card's
+    /// author (XiaoLanMediaFind.withMedia's label) is no words of the line's own.
     static func plain(_ s: String) -> String {
-        String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map { Character($0) })
+        if s.hasPrefix("[视频号]") || s.hasPrefix("[視頻號]") { return "图片" }
+        return String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map { Character($0) })
     }
 
     /// 184 (Echo 183, 11-26: after a send the keyboard went down, older lines came in above, and the screen no longer
