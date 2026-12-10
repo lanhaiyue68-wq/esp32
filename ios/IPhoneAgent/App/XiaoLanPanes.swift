@@ -1851,7 +1851,10 @@ enum EchoPage {
     static func handTyped(_ text: String, chat: String, app: XiaoLanOrders.App, typed: [Sent], otherOrders: [Sent],
                           theirs: [String], now: Double) -> Bool {
         let p = plain(text)
-        guard !p.isEmpty, XiaoLanMediaFind.kind(of: text) == nil else { return false }
+        // 242: a voice note of mine is the owner's by hand (小藍 never sends one); a picture, a file or a video may be a
+        // forward of 小藍's (the other orders, below)
+        let media = XiaoLanMediaFind.kind(of: text)
+        guard !p.isEmpty, media == nil || WatchReport.isVoice(text) else { return false }
         func here(_ s: Sent) -> Bool { s.app == app && WatchChatOpen.sameChat(chat, listName: s.chat) }
         if otherOrders.contains(where: { here($0) && now - $0.at < 180 }) { return false }
         func alike(_ a: String, _ b: String) -> Bool {

@@ -145,6 +145,58 @@ import UIKit
         XCTAssertTrue(JSONSerialization.isValidJSONObject(b))
     }
 
+    // MARK: WeChat's words for a voice note of mine are mine
+
+    /// Echo 241 on the iPad, 12-10 15:13, a private chat (the geometry measured on that window, 454 wide): the owner's
+    /// 6" voice note, sent by hand, its words in a white box under it — no avatar beside them — read as the friend's line
+    /// and answered. Drawn here without the words: the owner's avatar right, the green note, the white box under it; then
+    /// a friend's bubble with an avatar left, and a friend's voice note with its words.
+    func testTheWordsUnderAVoiceNoteOfMineAreMine() throws {
+        let W = 454.0, H = 1280.0
+        func r(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> CGRect {
+            CGRect(x: x0 / W, y: y0 / H, width: (x1 - x0) / W, height: (y1 - y0) / H)
+        }
+        let px = try drawn(CGSize(width: W, height: H)) { c in
+            func fill(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, _ v: (CGFloat, CGFloat, CGFloat)) {
+                c.setFillColor(red: v.0 / 255, green: v.1 / 255, blue: v.2 / 255, alpha: 1)
+                c.fill(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+            }
+            fill(0, 0, W, H, (237, 237, 237))
+            fill(388, 172, 438, 222, (60, 160, 80))      // the owner's avatar
+            fill(232, 170, 372, 223, (149, 230, 109))    // his 6" voice note
+            fill(70, 228, 372, 341, (255, 255, 255))     // WeChat's words for it, no avatar beside
+            fill(15, 538, 65, 590, (210, 80, 40))        // the friend's avatar
+            fill(82, 538, 393, 627, (255, 255, 255))     // the friend's bubble
+            fill(15, 700, 65, 750, (210, 80, 40))        // the friend's avatar again
+            fill(82, 700, 200, 750, (255, 255, 255))     // the friend's voice note
+            fill(82, 756, 380, 800, (255, 255, 255))     // its words
+        }
+        let pieces: [WatchOCR.Piece] = [
+            .init(text: "[语音] 6\"", box: r(300, 187, 322, 208), kind: .mine),
+            .init(text: "我的语音转出来的第一行字", box: r(85, 243, 357, 262), kind: .theirs),
+            .init(text: "我的语音转出来的第二行字", box: r(85, 273, 357, 292), kind: .theirs),
+            .init(text: "第三行", box: r(85, 305, 200, 324), kind: .theirs),
+            .init(text: "朋友打的第一行字", box: r(97, 553, 375, 572), kind: .theirs),
+            .init(text: "朋友打的第二行", box: r(97, 585, 300, 604), kind: .theirs),
+            .init(text: "[语音] 4\"", box: r(150, 715, 170, 735), kind: .theirs),
+            .init(text: "朋友的语音转出来的字", box: r(97, 768, 360, 787), kind: .theirs),
+        ]
+        let kinds = WatchOCR.bySide(pieces, px).map { ($0.text, $0.kind) }
+        func kind(_ t: String) -> WatchOCR.Kind? { kinds.first { $0.0 == t }?.1 }
+        XCTAssertEqual(kind("我的语音转出来的第一行字"), .mine, "\(kinds)")
+        XCTAssertEqual(kind("我的语音转出来的第二行字"), .mine)
+        XCTAssertEqual(kind("第三行"), .mine)
+        XCTAssertEqual(kind("朋友打的第一行字"), .theirs, "an avatar beside it")
+        XCTAssertEqual(kind("朋友打的第二行"), .theirs)
+        XCTAssertEqual(kind("朋友的语音转出来的字"), .theirs, "under a voice note of theirs")
+    }
+
+    func testAVoiceNoteOfMineNot小藍sIsTheOwnersByHand() {
+        XCTAssertTrue(byHand("[语音] 6\""), "小藍 never sends a voice note")
+        XCTAssertFalse(byHand("[图片]"), "a picture may be a forward of 小藍's")
+        XCTAssertFalse(byHand("[语音] 6\"", other: [sent("[文件] 报价单.pdf", 950)]), "an order of another kind just carried out here")
+    }
+
     // MARK: the list's preview is no one's new line when it shows a line of mine
 
     func testAPreviewOfMyOwnLineIsNoOnesNewLine() {

@@ -408,6 +408,14 @@ enum WatchOCR {
                 case .some(.theirs): p.kind = .theirs
                 case .some(.mine): p.kind = .mine
                 default:
+                    // 242 (Echo 241 on the iPad, 12-10 15:13, a private chat: the owner's own 6" voice note, sent by hand,
+                    // and WeChat's words for it in a white box right under it — no avatar beside them, white — read as the
+                    // friend's line; the voice was opened, written out and answered as the friend's, the owner: 「他回的口吻
+                    // 相當於我是對方一樣，他怎麼接我的話」): white words with no avatar beside them, right under a voice note
+                    // of mine (0.027 below it there), are that note's words: mine. Their later lines follow them (below).
+                    if let l = last, l.kind == .mine, l.text.hasPrefix("[语音]"), Double(p.box.minY - l.box.maxY) < 0.06 {
+                        p.kind = .mine
+                    } else
                     // No avatar beside it: a later line of the bubble above, if it follows on closely in the same colour.
                     if let l = last, l.kind == .mine || l.kind == .theirs,
                        Double(p.box.minY - l.box.maxY) < 0.8 * Double(max(p.box.height, l.box.height)),
