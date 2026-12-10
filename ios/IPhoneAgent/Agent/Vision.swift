@@ -98,6 +98,42 @@ enum Vision {
         return (Double(cols[j]) + Double(cols[e - 1])) / 2 / Double(w)
     }
 
+    /// 246 (Echo 245 on the iPad, 12-11 02:54–02:58 台北: WeChat puts its caret in a chat's field as the chat opens —
+    /// 小藍's keyboard up 1.3 s after the row's click, in every WeChat chat tried, never in WeCom — and each reply to a chat
+    /// opened by its red mark put that keyboard down, found the field again and clicked it, ~5 s): WeChat's caret in the
+    /// lower half of `rect` (a window, screen fractions) — a WeChat-green line 0.015–0.035 of the screen tall, white
+    /// 0.005 of the screen's width to each side, on a row white over 0.4 of the window (the field; a chat's ground is grey
+    /// 237). Checked off the device on 12-11 against the night's frames: 13 with the caret all found (one spot), 81
+    /// without — WeCom's field clicked after WeChat's, the caret blinked off, lists, chats, 243's ledger — none.
+    static func wechatCaret(_ px: WatchOCR.Pixels, in rect: CGRect) -> CGPoint? {
+        let w = px.w, h = px.h
+        let x0 = max(0, Int(rect.minX * Double(w))), x1 = min(w, Int(rect.maxX * Double(w)))
+        let y0 = max(0, Int((rect.minY + rect.height * 0.5) * Double(h)))
+        let y1 = min(h, Int((rect.minY + rect.height * 0.95) * Double(h)))
+        let side = max(3, Int(0.005 * Double(w)))
+        guard x1 - x0 > 2 * side + 1, y1 > y0 else { return nil }
+        func at(_ x: Int, _ y: Int) -> (Int, Int, Int) { px.rgb((Double(x) + 0.5) / Double(w), (Double(y) + 0.5) / Double(h)) }
+        func green(_ c: (Int, Int, Int)) -> Bool { c.1 > 140 && c.0 < 100 && c.1 - c.0 > 70 && c.2 < 160 }
+        func white(_ c: (Int, Int, Int)) -> Bool { min(c.0, c.1, c.2) > 244 }
+        let least = max(6, Int(0.015 * Double(h))), most = Int(0.035 * Double(h))
+        for x in (x0 + side)..<(x1 - side) {
+            var run = 0
+            for y in y0...y1 {
+                if y < y1, green(at(x, y)) { run += 1; continue }
+                if run >= least, run <= most {
+                    let top = y - run, mid = top + run / 2
+                    let thin = [top + run / 4, mid, top + 3 * run / 4].allSatisfy { white(at(x - side, $0)) && white(at(x + side, $0)) }
+                    let whiteRow = (x0..<x1).filter { white(at($0, mid)) }.count
+                    if thin, Double(whiteRow) >= 0.4 * Double(x1 - x0) {
+                        return CGPoint(x: (Double(x) + 0.5) / Double(w), y: (Double(mid) + 0.5) / Double(h))
+                    }
+                }
+                run = 0
+            }
+        }
+        return nil
+    }
+
     /// 243 (Echo 241 on the iPad, 12-10: a friend's picture with a red background, its top-right corner where a mark
     /// sits, opened again and again as 「a red mark, no number」; 240's orange sunset the same): the red in `rect` that is
     /// a mark's — a patch of it wholly inside `rect` grown by (0.08, 0.03), 6 px to 0.028 of the picture tall (a mark

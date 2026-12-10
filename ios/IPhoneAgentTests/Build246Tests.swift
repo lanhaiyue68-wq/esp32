@@ -1,0 +1,28 @@
+import XCTest
+import UIKit
+@testable import IPhoneAgent
+
+/// 246: WeChat's own caret in its field — the keyboard up as a WeChat chat opens is that field's.
+/// - echo246-field-*.jpg: the iPad's screen (960×1280) painted chat-grey but for WeChat's input bar (x 0–455, y 889–960)
+///   as it was at 12-11 02:58 台北 with 小藍's keyboard up: its caret on (caret), blinked off (caret-off), and after
+///   WeCom's field was clicked (wecom-focused). The input bar only, no chat in them.
+@MainActor final class Build246Tests: XCTestCase {
+    private func pixels(_ name: String) throws -> WatchOCR.Pixels {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "jpg"), name)
+        return try XCTUnwrap(WatchOCR.Pixels(try Data(contentsOf: url)))
+    }
+    private let weChat = CGRect(x: 0, y: 0, width: 0.474, height: 1)
+
+    func testWeChatsCaretInItsFieldIsSeen() throws {
+        let at = try XCTUnwrap(Vision.wechatCaret(try pixels("echo246-field-caret"), in: weChat))
+        XCTAssertEqual(Double(at.x), 0.072, accuracy: 0.004)
+        XCTAssertEqual(Double(at.y), 0.718, accuracy: 0.006)
+    }
+
+    func testNoCaretWhenItBlinkedOffOrTheKeyboardIsWeComs() throws {
+        XCTAssertNil(Vision.wechatCaret(try pixels("echo246-field-caret-off"), in: weChat))
+        XCTAssertNil(Vision.wechatCaret(try pixels("echo246-field-wecom-focused"), in: weChat))
+        // the other window's half of the same screen: nothing there
+        XCTAssertNil(Vision.wechatCaret(try pixels("echo246-field-caret"), in: CGRect(x: 0.526, y: 0, width: 0.474, height: 1)))
+    }
+}

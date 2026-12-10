@@ -2309,6 +2309,20 @@ extension AppModel {
         return (nil, nil)
     }
 
+    /// 246: WeChat's caret seen in `rect` on one of the frames of the next 1.2 s (it blinks, ~0.5 s on and off).
+    func paneCaretSeen(_ rect: CGRect) async -> Bool {
+        let until = now() + 1.2
+        var last: Data?
+        while true {
+            if let f = feed.frame, f != last {
+                last = f
+                if let px = WatchOCR.Pixels(f), Vision.wechatCaret(px, in: rect) != nil { return true }
+            }
+            if now() >= until { return false }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+    }
+
     /// 238 (Echo 237, 12-09 03:25Z: 「测试群 is not among the results」, 取消 clicked once and never looked at; the
     /// search page stayed, was read as a chat titled 测试群 by the next order — 文件传输助手's — whose backs found no
     /// list, 「微信没有回到会话列表」): looked at again after the click, and 取消 clicked once more when it still shows.
@@ -3160,6 +3174,17 @@ extension AppModel {
            WatchChatOpen.sameChat(p.chat, listName: chat), keyboardBridge.onScreen(), XiaoLanPanes.keyboardTop(low) == nil,
            case .chat(let shown) = look.view, WatchChatOpen.sameChat(WatchOCR.titled(shown).name, listName: chat) {
             DebugLog.write("watch: \(app.rawValue): \(chat)'s field made ready while the reply came, 小藍's keyboard up on it; not clicked again")
+            focused = true
+        }
+        // 246 (Echo 245 on the iPad, 12-11 02:54 台北: WeChat had put its caret in the field as the chat opened, and the
+        // reply put 小藍's keyboard down, found the field and clicked it again, ~5 s each): WeChat's green caret seen in
+        // this window's field (Vision.wechatCaret, looked for up to 1.2 s), no system keyboard, the chat itself on the
+        // window — the keyboard up is this field's (180's case, the keyboard from WeCom's field, shows no caret here: on
+        // the iPad 12-11 02:58, eight frames over 3 s): not put down, not clicked. No caret: put down and clicked as ever.
+        if !focused, !quoted, app == .wechat, keyboardBridge.onScreen(), XiaoLanPanes.keyboardTop(low) == nil,
+           case .chat(let shown) = look.view, WatchChatOpen.sameChat(WatchOCR.titled(shown).name, listName: chat),
+           await paneCaretSeen(look.rect) {
+            DebugLog.write("watch: wechat: \(chat): WeChat's caret in its field, 小藍's keyboard up on it; not put down or clicked again")
             focused = true
         }
         // The input field: the white box at the bottom of the window (WeCom's row of buttons above it is left alone).
