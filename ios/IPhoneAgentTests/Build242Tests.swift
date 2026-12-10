@@ -109,7 +109,7 @@ import UIKit
         XCTAssertTrue(byHand("今晚七点老地方见", typed: typed))
         XCTAssertTrue(byHand("好", typed: typed))
         XCTAssertTrue(byHand("好的，我晚点回你", typed: [sent("好的，我晚点回你", 900, app: .wework)]), "typed in the other app")
-        XCTAssertTrue(byHand("好的，我晚点回你", typed: [sent("好的，我晚点回你", 900, chat: "测试好友乙")]), "typed to someone else")
+        XCTAssertTrue(byHand("好的，我晚点回你", typed: [sent("好的，我晚点回你", 900, chat: "周末爬山群")]), "typed to someone else (a name one character off is the same chat: OCR)")
         XCTAssertTrue(byHand("好的，我晚点回你", typed: [sent("好的，我晚点回你", 1000 - XiaoLanSelf.typedWindow - 1)]), "typed long ago")
     }
 
