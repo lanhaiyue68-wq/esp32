@@ -35,4 +35,13 @@ import UIKit
         XCTAssertFalse(XiaoLanPanes.clearsField(quoted: true, followOn: false, wework: false, atInField: false, weComGroup: false))
         XCTAssertFalse(XiaoLanPanes.clearsField(quoted: true, followOn: false, wework: true, atInField: false, weComGroup: false))
     }
+
+    /// 246: a call taken on another device is a call's record, no message; a person's sentence with the words still is.
+    func testACallTakenOnAnotherDeviceIsNoMessage() {
+        XCTAssertTrue(WatchOCR.callRecord("コ已在其他裝置接聽"))
+        XCTAssertTrue(WatchOCR.callRecord("已在其他设备接听"))
+        XCTAssertTrue(WatchOCR.callRecord("し 已在其他設備接聽"))
+        XCTAssertEqual(WatchOCR.withoutUIWords("コ已在其他裝置接聽"), "")
+        XCTAssertFalse(WatchOCR.callRecord("我已在其他设备接听了你再打一次试试"))
+    }
 }

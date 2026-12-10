@@ -153,7 +153,10 @@ enum WatchOCR {
     /// a call's own record in a chat is no message. Told by its words alone when only a call says them; 「已取消」 and
     /// 「已拒绝」, which a person may write, only with the mark's stray character by them.
     static let callRecords = ["未应答", "未應答", "未接听", "未接聽", "对方已取消", "對方已取消", "对方无应答", "對方無應答",
-                              "对方已拒绝", "對方已拒絕", "忙线未接听", "忙線未接聽", "对方忙线中", "對方忙線中"]
+                              "对方已拒绝", "對方已拒絕", "忙线未接听", "忙線未接聽", "对方忙线中", "對方忙線中",
+                              // 246 (Echo 245 on the iPad, 12-11 03:23 台北: a friend's call taken on another device stood in
+                              // the chat as 「コ已在其他裝置接聽」, was reported as their message and answered 「咋发乱码啦」)
+                              "已在其他设备接听", "已在其他裝置接聽", "已在其他設備接聽", "已在其它设备接听"]
     static let callRecordsMarked = ["已取消", "已拒绝", "已拒絕"]
     static func callRecord(_ text: String) -> Bool {
         var bare = text.filter { !$0.isWhitespace }
