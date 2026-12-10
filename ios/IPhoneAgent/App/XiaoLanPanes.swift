@@ -1471,16 +1471,26 @@ enum EchoPage {
     /// The chats with a red mark, top first (fractions of the window): the row to tap.
     /// 243: `shape`, when given, the red of the area that is a mark's (Vision.markRedShare): a row's red that is none
     /// (its picture's own) is no mark — unless a number was read on it (a mark on a red picture runs into its red).
+    /// 244 (243 on the iPad, 12-10 09:43Z: a friend's mark 「3」 on a picture with a red background, the mark's red run
+    /// into the picture's — some of it the mark's own pink-red — no number read; WeChat's title 「微信 (3)」, no row
+    /// marked, the list pulled down every 16 s and the friend's lines not read; the owner: 「剛才在沒有更新之前，他還能
+    /// 認出來呀」): the title says some are unread and no row in view has a mark's shape: every row with a red corner
+    /// counts, as before 243. A picture's own red is then left by 240's bare-mark rule as it was.
     static func marked(_ rows: [[Piece]], red: (CGRect) -> Double,
                        service: (CGRect) -> Bool = { _ in false },
                        shape: ((CGRect) -> Double)? = nil) -> [(name: String, at: CGPoint)] {
-        entries(rows).filter { e in
-            guard !notChats.contains(e.name), !service(e.box) else { return false }
-            let area = badgeArea(e.box)
-            guard red(area) >= WatchChatOpen.badgeShare else { return false }
-            guard let shape else { return true }
-            return shape(area) >= WatchChatOpen.badgeShare || numberOn(rows, area)
+        let reds = entries(rows).filter { e in
+            !notChats.contains(e.name) && !service(e.box) && red(badgeArea(e.box)) >= WatchChatOpen.badgeShare
         }
+        var picked = reds
+        if let shape {
+            let shaped = reds.filter { e in
+                let area = badgeArea(e.box)
+                return shape(area) >= WatchChatOpen.badgeShare || numberOn(rows, area)
+            }
+            picked = shaped.isEmpty && (titleUnread(rows) ?? 0) > 0 ? reds : shaped
+        }
+        return picked
             .sorted { $0.box.midY < $1.box.midY }
             .map { (name: $0.name, at: CGPoint(x: 0.5, y: $0.box.midY)) }
     }

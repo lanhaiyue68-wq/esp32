@@ -270,6 +270,20 @@ import UIKit
                        ["有数字的好友", "静音的群", "很多未读的群"], "a red picture is no mark; a disc, a dot and 「99+」 are")
         XCTAssertEqual(XiaoLanPanes.marked(rows(numberRead: true), red: { Vision.redShare(image, in: $0) }, shape: shape).map(\.name),
                        ["有数字的好友", "静音的群", "很多未读的群", "红底头像有未读"], "a mark on a red picture: its number read")
+        // 244 (243 on the iPad, 12-10 09:43Z: 「3」 on a red picture, its number not read, 「微信 (3)」 over the list, the
+        // friend's lines not read): only the red pictures' rows in view — the title saying some are unread, their red
+        // corners count, as before 243; the title saying none (or no number on it), they do not
+        let redRows = rows(numberRead: false).filter { r in r.contains { ["红底头像好友", "红底头像有未读"].contains($0.text) }
+            || r.contains { $0.text == "你好呀" && (abs(Double($0.box.minY) - (tops[0] + 0.015)) < 0.001 || abs(Double($0.box.minY) - (tops[4] + 0.015)) < 0.001) } }
+        let title = [P(text: "微信 (3)", box: CGRect(x: 0.42, y: 0.043, width: 0.16, height: 0.02))]
+        XCTAssertEqual(XiaoLanPanes.marked(redRows + [title], red: { Vision.redShare(image, in: $0) }, shape: shape).map(\.name),
+                       ["红底头像好友", "红底头像有未读"], "unread by the title, no mark's shape in view: the red corners")
+        XCTAssertEqual(XiaoLanPanes.marked(redRows, red: { Vision.redShare(image, in: $0) }, shape: shape).map(\.name), [],
+                       "no count on the title: a picture's red is no mark")
+        let none = [P(text: "微信", box: CGRect(x: 0.46, y: 0.043, width: 0.08, height: 0.02))]
+        XCTAssertEqual(XiaoLanPanes.marked(redRows + [none], red: { Vision.redShare(image, in: $0) }, shape: shape).map(\.name), [])
+        XCTAssertEqual(XiaoLanPanes.marked(rows(numberRead: false) + [title], red: { Vision.redShare(image, in: $0) }, shape: shape).map(\.name),
+                       ["有数字的好友", "静音的群", "很多未读的群"], "marks of a mark's shape in view: those first")
     }
 
     // MARK: 243 a 「banner」 that stays is the chat's own line
