@@ -197,6 +197,21 @@ import UIKit
         XCTAssertFalse(byHand("[语音] 6\"", other: [sent("[文件] 报价单.pdf", 950)]), "an order of another kind just carried out here")
     }
 
+    // MARK: 243 a line asked while the server restarts is asked again, not lost
+
+    func testALineAskedWhileTheServerRestartsIsAskedAgain() {
+        XCTAssertTrue(ChatToolLink.serverRestarting(502))
+        XCTAssertTrue(ChatToolLink.serverRestarting(503))
+        XCTAssertFalse(ChatToolLink.serverRestarting(504), "may have been answered late: never asked twice")
+        XCTAssertFalse(ChatToolLink.serverRestarting(200))
+        XCTAssertFalse(ChatToolLink.serverRestarting(400))
+        let m = ReadMessage(chat: friend, group: false, sender: friend, text: "在吗", atMe: false, replied: "")
+        var old = m
+        old.text = "十分钟前的话"
+        let kept = ChatToolLink.freshAsks([(m, 1000), (old, 1000 - 700)], now: 1100)
+        XCTAssertEqual(kept.map(\.text), ["在吗"], "over 10 minutes old: not answered after the link is back")
+    }
+
     // MARK: the list's preview is no one's new line when it shows a line of mine
 
     func testAPreviewOfMyOwnLineIsNoOnesNewLine() {

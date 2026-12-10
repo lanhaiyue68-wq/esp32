@@ -423,6 +423,11 @@ import Foundation
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if Self.serverRestarting(code) {  // 243
+                DebugLog.write("chattool: QA callback for \(m.chat): the server is restarting (HTTP \(code)); asked again when the link is back")
+                keepAsk(m)
+                return
+            }
             guard (200..<300).contains(code), let text = Self.qaReply(data) else {
                 DebugLog.write("chattool: QA callback for \(m.chat) gave nothing to send (HTTP \(code))")  // 189 (N16)
                 return
@@ -442,9 +447,23 @@ import Foundation
             DebugLog.write("chattool: QA reply for \(m.chat) queued (turn \(turn.map { String($0) } ?? "-"), \(text.count) characters)")  // 189 (N16)
         } catch {
             DebugLog.write("chattool: QA callback failed: \(error.localizedDescription); asked again when the link is back")
-            unasked.append(m)  // 187
-            if unasked.count > 50 { unasked.removeFirst(unasked.count - 50) }
+            keepAsk(m)  // 187
         }
+    }
+
+    /// 243 (Echo 241 on the iPad, 12-10 14:47: a friend's line asked while the server was restarting — HTTP 502 from its
+    /// gateway for two minutes — was never answered; a link that failed outright was kept, this was not): a server
+    /// restarting behind its gateway is a link down: the ask is kept and asked again when the link is back — if it is
+    /// not older than keptAskMaxAge then (user 12-09: no burst of answers to old lines after a long time down).
+    static let keptAskMaxAge: Double = 600
+    static func serverRestarting(_ code: Int) -> Bool { [502, 503].contains(code) }  // not 504: it may have answered late
+    static func freshAsks(_ asks: [(m: ReadMessage, at: Double)], now: Double) -> [ReadMessage] {
+        asks.filter { now - $0.at <= keptAskMaxAge }.map(\.m)
+    }
+
+    private func keepAsk(_ m: ReadMessage) {
+        unasked.append((m, Date().timeIntervalSince1970))
+        if unasked.count > 50 { unasked.removeFirst(unasked.count - 50) }
     }
 
     /// Orders that answer into the record, not to a server: the tool box's and the QA callback's replies.
@@ -703,7 +722,7 @@ import Foundation
     // never reached the server after it came back): a read message that could not go out, and its QA ask, are kept
     // (the newest 200 and 50) and sent, in order, as soon as the link is up again.
     private var unsent: [String] = []
-    private var unasked: [ReadMessage] = []
+    private var unasked: [(m: ReadMessage, at: Double)] = []  // 243: with when each was kept
     private func keep(_ packet: String) {
         unsent.append(packet)
         if unsent.count > 200 { unsent.removeFirst(unsent.count - 200) }
@@ -716,7 +735,10 @@ import Foundation
             DebugLog.write("chattool: link back; \(results.count) result(s) of the last \(Int(Self.resultResendWindow)) s sent again")
             for r in results { send(r.packet) }
         }
-        let packets = unsent, asks = unasked
+        let packets = unsent, asks = Self.freshAsks(unasked, now: Date().timeIntervalSince1970)
+        if asks.count < unasked.count {
+            DebugLog.write("chattool: link back; \(unasked.count - asks.count) QA ask(s) kept over \(Int(Self.keptAskMaxAge)) s ago: not asked")
+        }
         (unsent, unasked) = ([], [])
         guard !packets.isEmpty || !asks.isEmpty else { return }
         DebugLog.write("chattool: link back; \(packets.count) read message(s) and \(asks.count) QA ask(s) kept while it was down sent now")

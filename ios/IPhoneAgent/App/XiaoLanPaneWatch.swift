@@ -2280,8 +2280,9 @@ extension AppModel {
         // WeChat's title bar; the notice's words were read for the title — a chat 「字，或发送键变成换行），已氵」 with no
         // history — the friend's line reported again under it, answered, and the answer looked for by search four times,
         // WeChat left on its search page): while Echo's own notice is up, a chat never read before is not read (its
-        // title may be the notice's); the next pass reads it
-        if before == nil, Notifier.bannerLeft() > 0 {
+        // title may be the notice's); the next pass reads it. Not one opened from its red mark: that read is the mark's
+        // only one (its own retries wait out a banner), and a new friend's first line would be lost.
+        if before == nil, !fromMark, Notifier.bannerLeft() > 0 {
             DebugLog.write("watch: \(app.rawValue): 「\(name)」, never read before, read while Echo's own notice is up: not read now (its title may be the notice's)")
             return 0
         }
