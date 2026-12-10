@@ -1105,8 +1105,14 @@ enum WatchReport {
         return titles[0]
     }
 
+    /// 241: on the phone, with a chat floated as a sheet over the page (PhoneSheet), the place is the sheet's chat — what
+    /// is typed goes there — and never the page under it, whose title still shows in the navigation bar (大藍 238,
+    /// 12-10 10:01: 「测试群（5人）」 read with 企微测试群's sheet over it). The iPad's windows have their own (XiaoLanPanes).
     static func navigationTitle(in frame: Data) -> String? {
-        navigationTitle(rows: CandidatePicker.rows(in: frame, top: 0.02, bottom: 0.22))
+        #if !XIAOLAN
+        if let sheet = PhoneSheet.title(in: frame) { return sheet }
+        #endif
+        return navigationTitle(rows: CandidatePicker.rows(in: frame, top: 0.02, bottom: 0.22))
     }
 
     static func confirms(_ screen: Screen, chat: String, rules: WatchSettings.Rules, readOnly: Bool = false) -> Bool {

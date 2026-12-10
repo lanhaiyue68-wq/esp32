@@ -3030,11 +3030,33 @@ extension Pointer: Gestures {}
             .hasSuffix("群")
     }
 
+    /// 241: where a chat's sheet begins on this frame (PhoneSheet.top), nil with none. 大藍's only: the iPad's windows
+    /// are XiaoLanPanes'.
+    nonisolated static func sheetEdge(_ frame: Data) -> Double? {
+        #if XIAOLAN
+        return nil
+        #else
+        return WatchOCR.Pixels(frame).flatMap { PhoneSheet.top($0) }
+        #endif
+    }
+
+    /// 241: the chat on this screen by the rows read off it (the whole page's): the chat of a sheet floated over the
+    /// page when there is one — what is typed goes there — and never the page's under it; else the navigation bar's.
+    /// `sheet` is that sheet's top edge.
+    nonisolated static func chatTitle(rows: [[CandidatePicker.Piece]], frame: Data?) -> (title: String?, sheet: Double?) {
+        if let frame, let edge = sheetEdge(frame) {
+            return (PhoneSheet.title(rows: rows, line: edge + PhoneSheet.headerDrop), edge)
+        }
+        return (WatchReport.navigationTitle(rows: rows), nil)
+    }
+
     /// 12-05 round 7 (12:41 over the Duet server: WeChat showed 「企微测试群(6人)」 with WeCom's little mark after it, read
     /// 「企微测试群（6人）Q」; the reply was refused there twice as "not the group the goal names", and the run ended with
     /// 「找不到「企微测试群」」): a letter or two after a title's member count is that mark, not its name.
+    /// 241 (大藍 238, 12-10 05:59: the mark read as a bracket, 「企微测试群（6人）（」, and the server took the place
+    /// for another chat): a sign or two there is the mark as well (anything that is no letter, digit or space).
     nonisolated static func withoutBadge(_ title: String) -> String {
-        title.replacingOccurrences(of: #"(?<=[)）])\s*[A-Za-z@]{1,2}\s*$"#, with: "", options: .regularExpression)
+        title.replacingOccurrences(of: #"(?<=[)）])\s*(?:[A-Za-z@]{1,2}|[^\p{L}\p{N}\s]{1,2})\s*$"#, with: "", options: .regularExpression)
     }
 
     /// D115, s4 on 143: for 测试群's members Doubao opened 137测试群 (left by earlier rounds) and went on there; after
@@ -4004,7 +4026,7 @@ extension Pointer: Gestures {}
             return followStep(frame: frame, rows: rows)
         }
         guard let here = Vision.experienceScene(frame) else { return leaveRoute("the screen could not be read") }
-        let title = WatchReport.navigationTitle(rows: rows)
+        let title = Self.chatTitle(rows: rows, frame: frame).title  // 241: a sheet's chat, never the page's under it
         let inGoalChat = title.map {
             Self.chatCheck(seen: $0, task: task, steps: steps) == .right || Self.sameChatName($0, Self.goalChatNames(task).first)
         } ?? false
@@ -7259,16 +7281,26 @@ extension Pointer: Gestures {}
         if readsScreenText, let list = Self.screenText(readRows) {
             prompt += "\n\nText read on this screen (\"text\" x y, 0-1000; tap these coordinates for a labelled control):\n" + list
         }
+        var sheetUp = false  // 241
         if Self.inChatApp(steps, task: task) {  // D115
-            let title = WatchReport.navigationTitle(rows: readRows)
-            if title == nil, let note = Self.bannerOverTitleNote(readRows) { prompt += "\n\n" + note }  // 230
+            // 241 (大藍 238, 12-10 10:01 on the phone: 企微测试群's sheet over 测试群, and the title read was 测试群's):
+            // with a chat floated as a sheet over the page, the chat is the sheet's, and the planner is told so
+            let place = Self.chatTitle(rows: readRows, frame: readFrame)
+            let title = place.title
+            if let edge = place.sheet {
+                sheetUp = true
+                prompt += "\n\n" + PhoneSheet.note(title, edge: edge)
+            } else if title == nil, let note = Self.bannerOverTitleNote(readRows) {  // 230
+                prompt += "\n\n" + note
+            }
             if let note = Self.inputBarNote(readRows) { prompt += "\n\n" + note }  // 230
             if let line = Self.chatPlaceLine(title, after: lastGroupTitle, task: task, steps: steps) { prompt += "\n\n" + line }
             if let title, Self.looksLikeGroup(title) { lastGroupTitle = title }
         }
         // Only inside a chat app, under a chat title the goal names: a note titled 第5组记录 has a centred title too, and
         // its lines must never be listed as messages.
-        if Self.asksLatestMessages(task), Self.inChatApp(steps, task: task),
+        // 241: not with a sheet over the page: the lines above it are the page's under it, not the sheet's chat's
+        if Self.asksLatestMessages(task), Self.inChatApp(steps, task: task), !sheetUp,
            let title = WatchReport.navigationTitle(rows: readRows), Self.goalNamesChat(title, task: task),
            let chat = Self.chatLines(readRows) {
             prompt += "\n\n" + chat
@@ -7647,8 +7679,16 @@ extension Pointer: Gestures {}
             let targets = Self.readUpTargets(until)  // D133
             var screens: [[String]] = [], last: [String] = [], top = false, still = 0, found = false
             var chat: String?, untitled = 0  // D172
+            var sheetOver = false  // 241
             for i in 0..<Self.readUpScreens {
                 guard let frame = await freshFrame() else { break }
+                // 241: a chat floated as a sheet over the page (PhoneSheet): the lines above it are the page's under it and
+                // the title read is that page's. Nothing is scrolled or read; the planner closes it first.
+                if i == 0, let edge = Self.sheetEdge(frame) {
+                    DebugLog.write("readup: a chat's sheet is over the page (its edge at \(edge)); nothing read")
+                    sheetOver = true
+                    break
+                }
                 // D172: the chat read is the one under the title the read began with (the bar only, not the messages).
                 let title = WatchReport.navigationTitle(rows: await CandidatePicker.rowsOffMain(in: frame, top: 0.02, bottom: 0.12))
                 if i == 0 {
@@ -7677,6 +7717,11 @@ extension Pointer: Gestures {}
                 if rows.contains(where: { Self.readUpHits($0, targets) }) { found = true; break }  // 231
                 try await phone.swipe(Self.readUpX, stroke.fromY, Self.readUpX, stroke.toY, hold: true)  // D164
                 await screen?.settled()
+            }
+            if sheetOver {
+                notes.append("readup read nothing: a chat is open as a sheet over the page (the Sheet note says which). Close "
+                    + "it with its ✕ first, open the chat to read, then readup again.")
+                break
             }
             if !found { readUpDone[readKey] = top ? 2 : (readUpDone[readKey] ?? 0) + 1 }
             notes.append(Self.readUpNote(Self.readUpMerge(screens), screens: screens.count, until: until, top: top))
