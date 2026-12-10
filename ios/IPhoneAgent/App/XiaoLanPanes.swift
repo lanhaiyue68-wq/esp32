@@ -18,6 +18,13 @@ enum EchoPage {
 }
 
 @MainActor enum XiaoLanPanes {
+    /// Whether the field is emptied (cmd+a, backspace, 0.6 s) before the text is typed. Not quoted: emptied, unless the
+    /// send follows my line just sent to this chat (246: its return emptied it). Quoted: only a WeCom field holding its
+    /// 「@name」 (198, 193 N74: elsewhere the backspace would take the quote off).
+    nonisolated static func clearsField(quoted: Bool, followOn: Bool, wework: Bool, atInField: Bool, weComGroup: Bool) -> Bool {
+        quoted ? wework && (atInField || weComGroup) : !followOn
+    }
+
     typealias Piece = CandidatePicker.Piece
     enum View: Equatable { case list, chat(String), unknown }
 

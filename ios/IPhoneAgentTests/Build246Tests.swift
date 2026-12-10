@@ -25,4 +25,14 @@ import UIKit
         // the other window's half of the same screen: nothing there
         XCTAssertNil(Vision.wechatCaret(try pixels("echo246-field-caret"), in: CGRect(x: 0.526, y: 0, width: 0.474, height: 1)))
     }
+
+    /// 246: on a send right after my line to the same chat the field is not emptied; a WeCom group's quote still is.
+    func testTheFieldIsNotEmptiedRightAfterMyLastLineThere() {
+        XCTAssertTrue(XiaoLanPanes.clearsField(quoted: false, followOn: false, wework: true, atInField: false, weComGroup: true))
+        XCTAssertFalse(XiaoLanPanes.clearsField(quoted: false, followOn: true, wework: true, atInField: false, weComGroup: true))
+        XCTAssertFalse(XiaoLanPanes.clearsField(quoted: false, followOn: true, wework: false, atInField: false, weComGroup: false))
+        XCTAssertTrue(XiaoLanPanes.clearsField(quoted: true, followOn: true, wework: true, atInField: false, weComGroup: true))
+        XCTAssertFalse(XiaoLanPanes.clearsField(quoted: true, followOn: false, wework: false, atInField: false, weComGroup: false))
+        XCTAssertFalse(XiaoLanPanes.clearsField(quoted: true, followOn: false, wework: true, atInField: false, weComGroup: false))
+    }
 }

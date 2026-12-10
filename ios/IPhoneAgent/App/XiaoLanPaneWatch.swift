@@ -2749,6 +2749,8 @@ extension AppModel {
     /// A server order. Sending a message is done in its app's window; anything else goes the usual way (runOrder).
     private func paneOrder(_ order: ChatToolLink.Command, _ state: inout PaneWatchState) async {
         let link = order.app == .wework ? weworkTool : chatTool
+        // 246: the window kept from a send is for the next send to that chat only; any other order in between drops it
+        if let s = state.lastShown, s.app != order.app || s.chat != order.chat { state.lastShown = nil }
         // 199 (Echo 198 11-28 18:36: WeChat logged out on the iPad — its QR code page — and the orders after it kept failing
         // on that page): an app logged out does none of its orders until it is back; the owner was told
         // 200: WeChat's watch off: its orders answered at once, nothing done in its window
@@ -2875,8 +2877,17 @@ extension AppModel {
         // 189 (speed): the window just seen showing my line in this chat, the order before being for it too (the field
         // is still found and checked on a new look below)
         var found: PaneLook?
+        // 246 (Echo 245 on the iPad, 12-11 03:10–03:12 台北, three orders to 企微测试群 at once, twice: 3.1–3.6 s from one
+        // sent to the next field click on a still screen — the line shown, 小藍's keyboard down — part of it a text
+        // read of the whole screen's lower part for a system keyboard, then cmd+a, backspace and 0.6 s for an empty field):
+        // the next send to the chat my last line just went to, within 4 s, nothing else done in between (paneOrder drops
+        // the window for any other order): no system keyboard can have come up and the field was seen emptied by that
+        // send's return — neither is looked for or done again.
+        var followOn = false
         if let s = state.lastShown, s.app == app, s.chat == chat, now() - s.at < 4 {
             found = s.look
+            followOn = true
+            DebugLog.write("watch: \(app.rawValue): \(chat): the next line right after my last one there; no keyboard check, no clearing")
         } else {
             found = await paneFind(app, &state)
         }
@@ -3202,7 +3213,7 @@ extension AppModel {
             // white bubble mid-chat taken for the field, nothing sent): a keyboard on the whole screen, not 小藍's, is
             // taken for a system one here and put down as one
             var systemUp = keys != nil
-            if !systemUp, !CandidatePicker.ourKeyboardShown(rows: low), !keyboardBridge.onScreen(),
+            if !systemUp, !followOn, !CandidatePicker.ourKeyboardShown(rows: low), !keyboardBridge.onScreen(),
                let frame = feed.frame, await CandidatePicker.keyboardUpOffMain(in: frame) {
                 DebugLog.write("watch: \(app.rawValue): a keyboard on the screen not told on \(chat)'s window; taken for a system one")
                 systemUp = true
@@ -3384,7 +3395,7 @@ extension AppModel {
         // refused by 小藍's check): a WeCom group's quote always brings its 「@name」, so the field is cleared there
         // without looking for it (a private chat's has none, and its backspace would take the quote off: N74)
         let weComGroup: Bool = { if case .chat(let t) = look.view { return WatchOCR.titled(t).group }; return false }()
-        if !quoted || (app == .wework && (atInField || weComGroup)) {
+        if XiaoLanPanes.clearsField(quoted: quoted, followOn: followOn, wework: app == .wework, atInField: atInField, weComGroup: weComGroup) {
             do {
                 try await pointer.key("cmd+a")
                 try await pointer.key("backspace")
