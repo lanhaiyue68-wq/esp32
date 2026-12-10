@@ -29,8 +29,9 @@ import UIKit
                     [piece("好他那", 0.789, 0.654, 0.202, 0.019)]]
         XCTAssertTrue(CandidatePicker.keyboardUp(rows: rows))
         XCTAssertEqual(CandidatePicker.numbersKey(rows)?.text, ".？123")
-        // a chat's own 「123」 higher up, or right of the corner, is no key
-        XCTAssertFalse(CandidatePicker.keyboardUp(rows: [[piece("123", 0.031, 0.80, 0.05, 0.02)], [piece("123", 0.5, 0.98, 0.05, 0.02)]]))
+        // a chat's own 「123」 higher up, or right of the corner, is no numbers key (a row of digits may still count as
+        // keys by 187's rule: what is told here is the numbers key alone)
+        XCTAssertNil(CandidatePicker.numbersKey([[piece("123", 0.031, 0.80, 0.05, 0.02)], [piece("123", 0.5, 0.98, 0.05, 0.02)]]))
     }
 
     func testTheGlobeIsTheKeyRightOfTheNumbersKey() throws {
