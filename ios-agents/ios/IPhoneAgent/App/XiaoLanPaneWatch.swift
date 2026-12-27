@@ -1544,8 +1544,18 @@ extension AppModel {
         XiaoLanPanes.backFailStreak = 0
         guard let left, !refound else { return true }
         await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
-        guard let after = await paneLooks(side: look.side).first(where: { $0.side == look.side }),
-              case .chat(let t) = after.view, !WatchReport.sameName(WatchOCR.titled(t).name, left) else { return true }
+        guard let after = await paneLooks(side: look.side).first(where: { $0.side == look.side }) else { return true }
+        if after.view == .list { XiaoLanPanes.BackSpot.worked(look.rect, side: look.side) }  // 268: learnt: here it goes back
+        guard case .chat(let t) = after.view else { return true }
+        if WatchReport.sameName(WatchOCR.titled(t).name, left) {
+            // 268 (12-28 05:35: the arrow clicked three times beside itself, each taken for done; the owner: 「小藍的自主學習呢？
+            // 爲什麽這種情況不自己學習」): the chat is still there, so that was not the arrow. Where it last worked is clicked instead.
+            guard let good = XiaoLanPanes.BackSpot.instead(of: look.rect, side: look.side) else { return true }
+            DebugLog.write("watch: \(who): back: the chat is still open: no arrow at \(String(format: "%.3f", Double(look.rect.minX))) from the side; clicked where it last worked (\(String(format: "%.3f", Double(good.minX))))")
+            var again = after
+            again.rect = good
+            return await paneBackClick(again, who)
+        }
         DebugLog.write("watch: \(who): back opened \(t), not the list (a banner clicked?); back once more, nothing read there")
         return await paneBackClick(after, who)
     }

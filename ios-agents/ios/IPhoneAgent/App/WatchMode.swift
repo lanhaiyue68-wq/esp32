@@ -342,10 +342,14 @@ enum WatchSettings {
 
     /// 12-05 list #12: the owner's words in a private chat asking for 小藍 (让/叫/请…小蓝…), without the passcode, for the
     /// server to hand over; nil when they do not name 小藍 first.
+    /// The words without the passcode: it never leaves the phone.
+    static func withoutPin(_ request: String, pin: String) -> String {
+        let text = pin.count >= 4 ? request.replacingOccurrences(of: pinPattern(pin), with: "", options: .regularExpression) : request
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func handOffToXiaolan(_ request: String, pin: String) -> String? {
-        var text = request
-        if pin.count >= 4 { text = text.replacingOccurrences(of: pinPattern(pin), with: "", options: .regularExpression) }
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = withoutPin(request, pin: pin)
         let asks = #"^(?:大[蓝藍][，,\s]*)?(?:你)?(?:去|帮我)?(?:让|讓|叫|请|請|喊|找|通知|交给|交給)\s*小[蓝藍]"#
         return text.range(of: asks, options: .regularExpression) == nil ? nil : text
     }
@@ -2277,6 +2281,9 @@ extension AppModel {
                     // server (not something 小藍 does) or no server: the phone does it itself, as before.
                     DebugLog.write("watch: \(chat): handed to 小蓝 through the server")
                     decided = (WatchSettings.handedToXiaolanReply, "")
+                } else if !screen.group, let request, let said = await cloud.toMuse(WatchSettings.withoutPin(request, pin: WatchSettings.ownerPIN), chat: chat) {
+                    DebugLog.write("watch: \(chat): the owner's task laid before Muse")  // 268
+                    decided = (said, "")
                 } else if let request {
                     decided = (WatchSettings.taskAcknowledgement, request)
                 } else if original != nil {

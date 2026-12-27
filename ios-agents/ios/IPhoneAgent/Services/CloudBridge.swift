@@ -83,6 +83,17 @@ import Foundation
         return (200..<300).contains(code)
     }
 
+    /// 268 (user 12-28: 「我給小藍大藍微信發指令muse也要知道…不論什麽任務還是讓muse來判斷怎麽做合適」): a task the owner gives
+    /// this phone in a private chat is laid before Muse by the server; what to answer him now, or nil — no server, an older
+    /// one, or Muse not there: the phone does it itself, as before.
+    func toMuse(_ text: String, chat: String) async -> String? {
+        guard enabled, configured, !text.isEmpty, !chat.isEmpty else { return nil }
+        let body: [String: Any] = ["device_id": device, "text": text, "chat": chat]
+        guard let (code, data) = try? await send("POST", "/api/v1/devices/\(Self.escaped(device))/owner-said", body), (200..<300).contains(code),
+              let said = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reply"] as? String, !said.isEmpty else { return nil }
+        return said
+    }
+
     /// For as long as the app lives.
     func loop() async {
         while !Task.isCancelled {

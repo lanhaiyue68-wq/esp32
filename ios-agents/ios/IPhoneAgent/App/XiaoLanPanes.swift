@@ -31,6 +31,25 @@ enum EchoPage {
     typealias Piece = CandidatePicker.Piece
     enum View: Equatable { case list, chat(String), unknown }
 
+    /// 268: where a window stood when its back arrow last took 小藍 to the list; kept over a restart. A click that did not
+    /// is done over from there, not a second time on the same spot.
+    enum BackSpot {
+        static let key = "backWorkedAtV1"
+        static func worked(_ r: CGRect, side: Int, in d: UserDefaults = .standard) {
+            var all = d.dictionary(forKey: key) as? [String: [Double]] ?? [:]
+            let v = [Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)]
+            if all["\(side)"] != v { all["\(side)"] = v; d.set(all, forKey: key) }
+        }
+        /// nil: never seen to work, or it is the spot just clicked (within 0.015 both ways), or the windows were moved
+        /// since (their gap is elsewhere: a window stands where it stood while the gap does).
+        static func instead(of r: CGRect, side: Int, in d: UserDefaults = .standard) -> CGRect? {
+            guard let v = (d.dictionary(forKey: key) as? [String: [Double]])?["\(side)"], v.count == 4 else { return nil }
+            let good = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+            guard abs(good.maxX - r.maxX) <= 0.01 else { return nil }
+            return abs(good.minX - r.minX) > 0.015 || abs(good.minY - r.minY) > 0.015 ? good : nil
+        }
+    }
+
     // MARK: Windows
 
     /// The windows on the screen, left to right (fractions of the frame): two when a gap splits it, else the whole.
@@ -46,11 +65,18 @@ enum EchoPage {
         func edge(_ x: Int) -> Double {
             Double(ys.filter { abs(luma(x, $0) - luma(x - 1, $0)) >= 30 }.count) / Double(ys.count)
         }
+        // 268: and through its title bar (0.054–0.076 down), where no bubble and no picture of the page is
+        let bar = stride(from: 0.054, through: 0.076, by: 0.0037).map { Int($0 * Double(h)) }
+        func through(_ x: Int) -> Bool { bar.filter { abs(luma(x, $0) - luma(x - 1, $0)) >= 30 }.count * 10 >= bar.count * 6 }
         let lo = Int(0.12 * Double(w)), hi = Int(0.88 * Double(w))
         let scored = (lo..<hi).map { (x: $0, s: edge($0)) }.filter { $0.s >= 0.7 }
         // The gap: two such edges close together (the wallpaper between them, 0.3–4% of the width).
         var best: (a: Int, b: Int, s: Double)?
-        for e in scored {
+        // 268: two edges that go on through the title bars are the windows' own; only with none such, the others as before
+        // (a long bubble's right side and its window's, 65 px apart, scored as the gap when no gap had been found yet)
+        let whole = scored.filter { through($0.x) }
+        let edges = whole.contains(where: { e in whole.contains { $0.x - e.x >= max(6, w * 6 / 1000) && $0.x - e.x <= w / 10 } }) ? whole : scored
+        for e in edges {
             // 181 (user 11-25: "寬度他可能會自由調整…有時候左邊寬一些，有時候右邊寬一些"): the owner drags the windows;
             // the gap is wherever it is and may be wider than 180's 4% (now up to 10%).
             // 218 (Echo 217, 12-02 18:10 and 18:17, WeChat's album opened for a picture, three orders of three: the album
@@ -59,7 +85,7 @@ enum EchoPage {
             // window was cut at its first column again, 「＋面板的「照片」没打开相册」; on 1,168 frames kept from this iPad
             // every gap between the windows was 12 px wide, 9 px on 11-25): the wallpaper between two windows is 6 px
             // wide at least; the two sides of a thin line are no gap
-            for f in scored where f.x - e.x >= max(6, w * 6 / 1000) && f.x - e.x <= w / 10 {
+            for f in edges where f.x - e.x >= max(6, w * 6 / 1000) && f.x - e.x <= w / 10 {
                 let s = e.s + f.s
                 if best == nil || s > best!.s { best = (e.x, f.x, s) }
             }
@@ -111,8 +137,13 @@ enum EchoPage {
         lastGap = (w, h, gap.a, gap.b)
         // 181: a window moved in from the screen's side has an outer edge too; the wallpaper outside it is no part of
         // it (its taps are fractions of the window). Each window stays at least a fifth of the screen wide.
-        let outerLeft = (1..<max(1, gap.a - w / 5)).first { edge($0) >= 0.7 } ?? 0
-        let outerRight = stride(from: w - 1, to: min(w - 1, gap.b + w / 5), by: -1).first { edge($0) >= 0.7 } ?? w
+        // 268 (267 on the iPad, 12-28 05:35 Taipei: a long answer of ours, one green bubble down the whole chat; its left
+        // side, sharp all the way from 0.12 to 0.85, was taken for the window's: WeChat's window began at 0.061, the back
+        // arrow was looked for at 0.090 and clicked three times beside it, the chat scrolled up by the title): a window's
+        // side goes on up through its title bar, a bubble's ends under it
+        func side(_ x: Int) -> Bool { edge(x) >= 0.7 && through(x) }
+        let outerLeft = (1..<max(1, gap.a - w / 5)).first { side($0) } ?? 0
+        let outerRight = stride(from: w - 1, to: min(w - 1, gap.b + w / 5), by: -1).first { side($0) } ?? w
         let (l0, l1) = (Double(outerLeft) / Double(w), Double(gap.a) / Double(w))
         let (r0, r1) = (Double(gap.b) / Double(w), Double(outerRight) / Double(w))
         let (lt, rt) = (windowTop(px, from: outerLeft, to: gap.a), windowTop(px, from: gap.b, to: outerRight))
@@ -1493,6 +1524,21 @@ enum EchoPage {
         }
     }
 
+    /// 268 (267 on the iPad, 12-28 05:28 Taipei: the owner's row, its last line 「1」 — one thin digit the reading of the
+    /// screen leaves out — was no row at all: 「微信 (1)」 on the title, the mark plain to see on his picture, and the list
+    /// pulled down for two minutes): a title in line with the other rows' with nothing read a row's height about it. Only
+    /// a row whose mark is plain (its shape, or its number) is taken this way (marked).
+    static func loneTitles(_ rows: [[Piece]]) -> [(name: String, box: CGRect)] {
+        let body = listBody(rows), known = entries(rows)
+        guard known.count >= 2 else { return [] }
+        return body.compactMap { t in
+            guard !known.contains(where: { $0.box == t.box }), known.contains(where: { abs($0.box.minX - t.box.minX) <= 0.02 }),
+                  !body.contains(where: { $0.box != t.box && abs($0.box.midY - t.box.midY) <= 0.05 }) else { return nil }
+            let name = listName(t.text)
+            return name.isEmpty ? nil : (name: name, box: t.box)
+        }
+    }
+
     /// Where a row's red mark sits: the avatar's top-right corner, just left of and above the title.
     static func badgeArea(_ title: CGRect) -> CGRect {
         CGRect(x: title.minX - 0.075, y: title.midY - 0.045, width: 0.07, height: 0.05)
@@ -1501,7 +1547,7 @@ enum EchoPage {
     /// 191 (user 11-27: 「未讀…就是帶那個紅色的小點，一個未讀，兩個未讀…一二三四那種的」): the number on a chat's red mark
     /// (「4」, 「99+」 as 99), read in its badge area; nil for a muted chat's bare dot or a number not read.
     static func markCount(_ rows: [[Piece]], name: String) -> Int? {
-        guard let row = entries(rows).first(where: { $0.name == name }) else { return nil }
+        guard let row = (entries(rows) + loneTitles(rows)).first(where: { $0.name == name }) else { return nil }
         let area = badgeArea(row.box).insetBy(dx: -0.01, dy: -0.01)
         for p in rows.joined() where area.contains(CGPoint(x: p.box.midX, y: p.box.midY)) {
             if let n = markNumber(p.text) { return n }
@@ -1535,7 +1581,9 @@ enum EchoPage {
                        service: (CGRect) -> Bool = { _ in false },
                        shape: ((CGRect) -> Double)? = nil,
                        ignore: (String) -> Bool = { _ in false }) -> [(name: String, at: CGPoint)] {
-        let reds = entries(rows).filter { e in
+        let lone = shape.map { s in loneTitles(rows).filter { s(badgeArea($0.box)) >= WatchChatOpen.badgeShare || numberOn(rows, badgeArea($0.box)) } } ?? []  // 268
+        let all = entries(rows) + lone
+        let reds = all.filter { e in
             !notChats.contains(e.name) && !service(e.box) && !ignore(e.name) && red(badgeArea(e.box)) >= WatchChatOpen.badgeShare
         }
         var picked = reds
@@ -1548,7 +1596,7 @@ enum EchoPage {
             // leaving shaped empty and triggering 244's fallback onto CONTACT_EXAMPLE's crimson red avatar): NEVER fall back
             // to raw red-avatar `reds` when another chat on screen (e.g. throttled quiet group or blacklisted chat)
             // already accounts for a real coral-shaped badge.
-            let anyShapedOnScreen = entries(rows).contains { e in
+            let anyShapedOnScreen = all.contains { e in
                 !notChats.contains(e.name) && !service(e.box)
                     && (shape(badgeArea(e.box)) >= WatchChatOpen.badgeShare || numberOn(rows, badgeArea(e.box)))
             }
