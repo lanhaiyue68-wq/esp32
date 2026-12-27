@@ -56,4 +56,53 @@ import UIKit
         XCTAssertNil(XiaoLanPanes.BackSpot.instead(of: wrong, side: 1, in: d))
         XCTAssertNil(XiaoLanPanes.BackSpot.instead(of: CGRect(x: 0.061, y: 0, width: 0.5, height: 0.9), side: 0, in: d), "the windows were moved")
     }
+
+    // MARK: 大藍: the same weekday twice in ten days
+
+    /// Monday 2026-12-28, noon, where the phone was.
+    var monday: Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12))! }
+    var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Seoul")!; return c }
+    func forecast(_ rows: [(String, Int, Int, Int?)], from y: Double) -> [[P]] {
+        rows.enumerated().flatMap { i, r -> [[P]] in
+            let at = y + 0.065 * Double(i)
+            return [[self.at(r.0, 0.10, at, 0.08), self.at("\(r.1)°", 0.43, at, 0.06), self.at("\(r.2)°", 0.83, at, 0.07)]] + (r.3.map { [[self.at("\($0)%", 0.27, at + 0.012, 0.07)]] } ?? [])
+        }
+    }
+    /// 台北 as it stood on the phone at 06:40.
+    var taipei: [[P]] {
+        [[at("台北市", 0.4, 0.1)], [at("11° | 多雲時陰", 0.35, 0.14, 0.3)]]
+            + forecast([("今天", 11, 20, nil), ("週二", 16, 21, 90), ("週三", 18, 25, 75), ("週四", 17, 25, 40), ("週五", 13, 19, 75),
+                        ("週六", 12, 15, 60), ("週日", 11, 16, 60), ("週一", 12, 22, 55), ("週二", 10, 16, 85), ("週三", 9, 12, 50)], from: 0.295)
+    }
+    /// 深圳 at 05:14, scrolled: tomorrow's row cut off above.
+    var shenzhen: [[P]] {
+        forecast([("週三", 17, 22, 35), ("週四", 16, 25, 35), ("週五", 14, 18, nil), ("週六", 11, 17, nil), ("週日", 10, 13, nil),
+                  ("週一", 11, 16, nil), ("週二", 11, 13, 60), ("週三", 10, 17, nil)], from: 0.33)
+    }
+
+    func testWhichDateEachRowIs() {
+        XCTAssertEqual(ForecastDays.rows(taipei, today: monday, calendar: cal).map(\.offset), Array(0...9))
+        XCTAssertEqual(ForecastDays.rows(shenzhen, today: monday, calendar: cal).map(\.offset), Array(2...9), "「今天」 is above the page")
+        let first = ForecastDays.rows(taipei, today: monday, calendar: cal)[0]
+        XCTAssertEqual([first.low, first.high, first.rain], [11, 20, nil])
+        let said = ForecastDays.note(taipei, today: monday, calendar: cal) ?? ""
+        XCTAssertTrue(said.contains("= 12月28日 周一, today") && said.contains("= 1月4日 周一, NEXT week"), said)
+        XCTAssertTrue((ForecastDays.note(shenzhen, today: monday, calendar: cal) ?? "").contains("today's row is above"))
+        XCTAssertNil(ForecastDays.note([[at("今天", 0.1, 0.2)], [at("群里的人：明天见", 0.2, 0.3)]], today: monday, calendar: cal), "a chat is no forecast")
+        XCTAssertEqual(ForecastDays.rows(forecast([("週一", 1, 2, nil), ("週三", 1, 2, nil), ("週五", 1, 2, nil), ("週日", 1, 2, nil)], from: 0.3), today: monday, calendar: cal), [], "days that do not follow")
+    }
+
+    func testAnotherRowsFiguresAreSentBack() {
+        let m = { (t: String, r: [[P]]) in ForecastDays.mismatch(t, rows: r, today: self.monday, calendar: self.cal) }
+        let today = m("台北市今天12月28日（周一）：当前气温11°，最高20°最低11°，降雨概率55%", taipei)
+        XCTAssertTrue(today?.contains("1月4日") == true && today?.contains("11° to 20°, no chance of rain shown") == true, today ?? "let through")
+        let tomorrow = m("明天（12月29日 周二）深圳：低温11°，高温13°，降雨概率60%，会下雨。", shenzhen)
+        XCTAssertTrue(tomorrow?.contains("1月5日") == true && tomorrow?.contains("not on this page") == true, tomorrow ?? "let through")
+        XCTAssertNil(m("台北今天：最低11°，最高20°，今天这行没有降雨概率", taipei), "right")
+        XCTAssertNil(m("明天12月29日：16°到21°，降雨概率90%", taipei), "right")
+        XCTAssertNotNil(m("明天12月29日：10°到16°", taipei), "the second 週二's degrees")
+        XCTAssertNil(m("今天11°到20°，明天16°到21°，降雨90%", taipei), "two days: not told apart here")
+        XCTAssertNil(m("今天的会议改到3点，进度55%", [[at("今天", 0.1, 0.2)]]), "no forecast on the page")
+        XCTAssertTrue(ForecastDays.speaks("明天最高20°") && !ForecastDays.speaks("明天见") && !ForecastDays.speaks("完成 55%"))
+    }
 }

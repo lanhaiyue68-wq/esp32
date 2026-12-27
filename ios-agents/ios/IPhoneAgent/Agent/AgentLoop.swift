@@ -617,6 +617,7 @@ extension Pointer: Gestures {}
         (pasteHopOff, lastTap, typedInto, inkSeen, deadTaps, returnSent) = (false, nil, nil, nil, [], false)
         typedSinceTap = false  // 233 (Gemini review 12-06)
         readUpDone = [:]
+        forecastRefusals = 0
     }
     /// WeChat watch send: the target chat's row (0-1) when this frame is the chat list showing it once; nil otherwise.
     var rowTarget: ((Data) -> CGPoint?)?
@@ -651,6 +652,7 @@ extension Pointer: Gestures {}
     private var pendingRefused = 0
     private var notesTypedRefused = false  // D183
     private var timeLineRefused = false  // D185
+    private var forecastRefusals = 0  // 268
     /// Text already entered by a quick send, handed over for visual inspection without retyping.
     var inputToInspect: String?
     /// A destination-specific receipt, independent of the actor's next navigation/action guess.
@@ -4240,6 +4242,13 @@ extension Pointer: Gestures {}
                     DebugLog.write("note: refused once; what it is about was never on a screen of this run")
                     continue
                 }
+                if !notes.contains(text), forecastRefusals < 3, ForecastDays.speaks(said), let shown = screen?.frame ?? planned.shot,
+                   let why = ForecastDays.mismatch(said, rows: await CandidatePicker.rowsOffMain(in: shown, top: 0.08, bottom: 0.95), today: Date()) {
+                    forecastRefusals += 1  // 268
+                    record(planned.shot, ["action": .str("refused"), "reason": .str(why)])
+                    DebugLog.write("note: refused; a day's weather with another row's figures")
+                    continue
+                }
                 if !notes.contains(text), let guess = Self.guessedFromLooks(said), !guessRefused.contains(guess) {
                     guessRefused.insert(guess)
                     record(planned.shot, ["action": .str("refused"), "reason": .str(Self.guessedReason(guess))])
@@ -4625,6 +4634,15 @@ extension Pointer: Gestures {}
                 timeLineRefused = true
                 record(planned.shot, ["action": .str("done rejected"), "reason": .str(why)])
                 DebugLog.write("done: refused once; the answer took the time line below the message for its time")
+                return false
+            }
+            // 268: today's or tomorrow's weather given with the figures of the same weekday next week
+            if name == "done", endsTask, forecastRefusals < 3, let answer = act["answer"]?.str, ForecastDays.speaks(answer),
+               let shown = screen?.frame ?? planned.shot,
+               let why = ForecastDays.mismatch(answer, rows: await CandidatePicker.rowsOffMain(in: shown, top: 0.08, bottom: 0.95), today: Date()) {
+                forecastRefusals += 1
+                record(planned.shot, ["action": .str("done rejected"), "reason": .str(why)])
+                DebugLog.write("done: refused; a day's weather with another row's figures")
                 return false
             }
             // D114, q143n on 143 (n12): to read 验证群's last message WeChat opened on 测试群 with a 10001 SMS banner over its
@@ -7280,6 +7298,7 @@ extension Pointer: Gestures {}
         }
         if readsScreenText, let list = Self.screenText(readRows) {
             prompt += "\n\nText read on this screen (\"text\" x y, 0-1000; tap these coordinates for a labelled control):\n" + list
+            if let days = ForecastDays.note(readRows, today: Date()) { prompt += "\n\n" + days }  // 268
         }
         var sheetUp = false  // 241
         if Self.inChatApp(steps, task: task) {  // D115
