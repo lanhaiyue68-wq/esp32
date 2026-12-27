@@ -918,7 +918,7 @@ import Foundation
             found = p
             Self.syncPad(p)  // 185 (B16)
         }
-        if stale { pos = nil }  // the tracked units used the wrong span: home before the next gesture
+        if Self.forgetsAfterAim(stale: stale, pad: CommandChannel.onPad()) { pos = nil }  // the tracked units used the wrong span: home before the next gesture
         guard onTarget(found) else {
             if swipeStart {
                 log(String(format: "aim (%.3f, %.3f): still at (%.3f, %.3f); the swipe starts from there", x, y, found.x, found.y))
@@ -973,6 +973,13 @@ import Foundation
             + border + ", calibration marked stale")
         if !stale { stale = true; baseStale = true; quality = miss; save() }
     }
+
+    /// 267 (owner 12-28, watching 小藍: 「他這每次點擊為什么這個郵標要跳好幾次才點上」; Echo 264 and 265 on the iPad: after every
+    /// back click, seen on the arrow, the next tap first looked for the pointer again — right, left, 1.7 s — and found it
+    /// where it had been seen: 17 of 17 on 12-25; 21 looks for 52 clicks on 12-27). On an iPad every calibration counts as
+    /// out of date: the app compares the screen's shape as it starts, before there is a window to ask (DeviceScreen), and
+    /// gets an iPhone's. An iPad's moves go from where the pointer was seen (padPos), not by that span: its place is kept.
+    static func forgetsAfterAim(stale: Bool, pad: Bool) -> Bool { stale && !pad }
 
     /// Wiggle the pointer and find it on screen, near the target first, then anywhere. model: ask the vision
     /// model when the pixels don't show it (~20 s, rarely right); a tap's aim never waits for that.

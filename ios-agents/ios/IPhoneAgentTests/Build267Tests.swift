@@ -62,6 +62,13 @@ import UIKit
         XCTAssertEqual(BoardLink.late(reached: true), .fail, "reached and not up in time: tried anew")
     }
 
+    func testAnIPadKeepsThePointersPlaceAfterAnAim() {
+        XCTAssertFalse(Pointer.forgetsAfterAim(stale: true, pad: true), "seen on its target: known, whatever the calibration says")
+        XCTAssertFalse(Pointer.forgetsAfterAim(stale: false, pad: true))
+        XCTAssertTrue(Pointer.forgetsAfterAim(stale: true, pad: false), "an iPhone's place is reckoned by the span")
+        XCTAssertFalse(Pointer.forgetsAfterAim(stale: false, pad: false))
+    }
+
     func testNoPictureForFourSecondsIsBlind() {
         XCTAssertFalse(VideoFeed.blind(native: true, proofAt: 100, now: 103.9)); XCTAssertTrue(VideoFeed.blind(native: true, proofAt: 100, now: 104.1))
         XCTAssertTrue(VideoFeed.blind(native: true, proofAt: 0, now: 5000), "never a picture")
