@@ -694,6 +694,7 @@ extension AppModel {
         DebugLog.write("open \(name): \(place)")
         let icon = AppPlaces.icon(above: label)
         for aimed in [false, true] {
+            try stopIfBlind(name)
             let home = feed.frame.flatMap(Vision.look)
             pointer.lastArrival = nil
             try await pointer.tap(icon.x, icon.y, aim: aimed)
@@ -757,6 +758,7 @@ extension AppModel {
             try? await Task.sleep(nanoseconds: 550_000_000)
         }
 
+        try stopIfBlind(name)  // 267: nothing typed into what is not seen
         // 254: try ordered Spotlight queries (e.g. ["Twitter", "X"] for X; primary + English fallback for others).
         // Scan FULL Spotlight screen (bottom: 0.98) so hardware-keyboard bottom search bar ("X — 打开") is NEVER cropped off!
         let queries = AppNames.spotlightQueries(name)
@@ -810,6 +812,7 @@ extension AppModel {
             }
             if now() - waitedFrom >= 0.4 { DebugLog.write(String(format: "open %@: Search's results looked for %.1f s more", name, now() - waitedFrom)) }
 
+            try stopIfBlind(name)
             var usedReturn = false, tappedTop = false
             if let spot = AppPlaces.topRowIcon(name, in: rows) {  // 267: its icon in the first row, before any Return
                 try await pointer.tap(spot.x, spot.y)
@@ -872,6 +875,13 @@ extension AppModel {
 
     /// 267: whether Return is pressed once more: Search is still in front and its field still says that Return opens the app.
     static func returnAgain(_ rows: [[CandidatePicker.Piece]]) -> Bool { AppPlaces.inSearch(rows) && AppPlaces.returnOpens(rows) }
+
+    /// 267: an app is not opened by a picture that is no longer the screen (VideoFeed.blind).
+    private func stopIfBlind(_ name: String) throws {
+        guard feed.blind else { return }
+        DebugLog.write("open \(name): the system has sent no picture for over \(Int(VideoFeed.blindAfter)) s; stopped, nothing typed or clicked")
+        throw DeviceError(message: "手机暂时没有送来画面（可能有系统弹窗），先停手，没有继续点")
+    }
 
     private func homeRows(top: Double = 0.07) async -> [[CandidatePicker.Piece]]? {
         guard let frame = await freshFrame() else { return nil }

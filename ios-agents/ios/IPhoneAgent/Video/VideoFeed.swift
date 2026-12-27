@@ -633,6 +633,14 @@ extension ScreenSource {
     /// settle, then wait (bounded) for a frame captured after the action; none while the stream is healthy means
     /// the screen did not change, but a broken stream (waiting for an IDR) needs a snap. Snap: give the UI a moment,
     /// snap, and snap once more if the GOP still ends before the action.
+    /// 267 (Pilot 257 on the owner's iPhone, 12-28 00:08: the system's own question 「停止螢幕共享」 up, no picture from the
+    /// system for 77 s, and an app being opened went on for 71 s by the last picture there was — words typed, five
+    /// clicks — on whatever was in front): nothing shown by the system for this long, by its own word that the screen
+    /// is still or a new picture, and what is on the screen is not known.
+    static let blindAfter = 4.0
+    static func blind(native: Bool, proofAt: Double, now t: Double) -> Bool { native && t - proofAt > blindAfter }
+    var blind: Bool { Self.blind(native: isNative, proofAt: freshnessProofAt, now: now()) }
+
     func afterAction(since: Double) async {
         if isNative {
             // Direct capture publishes at most every 0.25 s, so a quiet of 0.25 s passed between two frames of a page

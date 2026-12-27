@@ -62,6 +62,12 @@ import UIKit
         XCTAssertEqual(BoardLink.late(reached: true), .fail, "reached and not up in time: tried anew")
     }
 
+    func testNoPictureForFourSecondsIsBlind() {
+        XCTAssertFalse(VideoFeed.blind(native: true, proofAt: 100, now: 103.9)); XCTAssertTrue(VideoFeed.blind(native: true, proofAt: 100, now: 104.1))
+        XCTAssertTrue(VideoFeed.blind(native: true, proofAt: 0, now: 5000), "never a picture")
+        XCTAssertFalse(VideoFeed.blind(native: false, proofAt: 0, now: 5000), "the old way by the board has its own check")
+    }
+
     private func row(_ text: String, _ x: Double, _ y: Double) -> [CandidatePicker.Piece] {
         [CandidatePicker.Piece(text: text, box: CGRect(x: x, y: y, width: 0.2, height: 0.02))]
     }
