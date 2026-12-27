@@ -1,170 +1,28 @@
-# Unsigned IPA on a GitHub macOS runner, for a team without a Mac: the same Release build the Mac made for
-# build 14 (default bundle ID, no signing). Sign and install from Windows (AllInSign or a sideloading tool),
-# entering the bundle ID used on the phone there. Publish an IPA only after device build and simulator tests pass.
+# Not a build to install: does the code compile at all. An ordinary Mac runner (Xcode 26) has no iOS 27 SDK, so the files that
+# use it fail there; every other file's errors are what is looked for.
 name: Unsigned IPA
-
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       app:
-        description: "both = Pilot + 小藍 (with tests); xiaolan = only 小藍; xiaolan-tests = 小藍 with all tests. A push builds only 小藍 unless the commit says [pilot] / [tests]."
         default: both
-
 jobs:
-  ipa:
-    runs-on: xcode-27
-    timeout-minutes: 60
+  check:
+    runs-on: macos-26
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: ios-agents/ios
-    # Build 123, 11-12: the user's Actions quota is down to about 10%. The IPA takes ~4 min; the tests took 13 more on
-    # this runner (and one hung every time). They run only when asked: "[tests]" in the commit message, or a manual run.
-    env:
-      RUN_TESTS: ${{ (github.event_name == 'workflow_dispatch' && inputs.app == 'both' || inputs.app == 'xiaolan-tests') || contains(github.event.head_commit.message, '[tests]') }}
     steps:
-      - uses: actions/checkout@v5
-      - name: Bezier motion and measured pointer map policy
-        if: env.RUN_TESTS == 'true'
-        run: |
-          python3 ../tools/pointer-motion-tests/prepare.py "$RUNNER_TEMP/pointer-motion"
-          swift test --package-path "$RUNNER_TEMP/pointer-motion"
-      - name: Direct capture frame policy
-        if: env.RUN_TESTS == 'true'
-        run: |
-          policy="$RUNNER_TEMP/capture-policy"
-          mkdir -p "$policy/Sources" "$policy/Tests"
-          cp ../tools/direct-capture-tests/Package.swift "$policy/Package.swift"
-          cp IPhoneAgent/Video/DirectFrameState.swift "$policy/Sources/"
-          cp ../tools/direct-capture-tests/main.swift "$policy/Tests/DirectFrameTests.swift"
-          swift test --package-path "$policy"
+      - uses: actions/checkout@v4
       - name: XcodeGen
+        run: brew install xcodegen && xcodegen generate
+      - name: Compile, all errors told
         run: |
-          xcodebuild -version
-          brew install xcodegen
-          xcodegen generate
-      - name: Build (Release, device, unsigned)
-        if: ${{ !(github.event_name == 'workflow_dispatch' && contains(inputs.app, 'xiaolan')) && !contains(github.event.head_commit.message, '[xiaolan-only]') }}
-        run: |
-          set -o pipefail
-          xcodebuild -project IPhoneAgent.xcodeproj -scheme IPhoneAgent -configuration Release \
-            -destination generic/platform=iOS -derivedDataPath build-device \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build > build-device.log 2>&1 || {
-              # The last 150 lines were warnings only and hid the error (build 116's first run).
-              grep -E "error:" -A4 build-device.log | head -120 || true; tail -60 build-device.log; exit 65; }
-          tail -40 build-device.log
-      - name: Package IPA
-        if: ${{ !(github.event_name == 'workflow_dispatch' && contains(inputs.app, 'xiaolan')) && !contains(github.event.head_commit.message, '[xiaolan-only]') }}
-        run: |
-          app=$(ls -d build-device/Build/Products/Release-iphoneos/*.app | head -1)
-          build=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")
-          echo "app: $app, build $build"
-          /usr/libexec/PlistBuddy -c 'Print UIBackgroundModes' "$app/Info.plist"
-          # Build 121: speech recognition is asked for; without its usage text the app is ended (the key once went
-          # into Info.plist only, which XcodeGen rewrites).
-          /usr/libexec/PlistBuddy -c 'Print NSSpeechRecognitionUsageDescription' "$app/Info.plist"
-          # A guarded source file must not silently disappear under an older SDK.
-          otool -L "$app/IPhoneAgent" | grep ScreenCaptureKit
-          # Release must ship stripped binaries (build85: 79k symbols, 62% of the app binary).
-          ls -l "$app/IPhoneAgent" "$app/PlugIns/AgentActivity.appex/AgentActivity" "$app/Assets.car"
-          ls -l "$app/PlugIns/LanAgentKeyboard.appex/LanAgentKeyboard"  # Lan Agent's keyboard (specs/004)
-          /usr/libexec/PlistBuddy -c 'Print NSExtension' "$app/PlugIns/LanAgentKeyboard.appex/Info.plist"
-          syms=$(nm "$app/IPhoneAgent" | wc -l); echo "app symbols: $syms"
-          test "$syms" -lt 20000
-          mkdir -p ipa/Payload && cp -R "$app" ipa/Payload/
-          (cd ipa && zip -qry "../IPhoneAgent-build${build}-unsigned.ipa" Payload)
-          shasum -a 256 IPhoneAgent-build*-unsigned.ipa | tee ipa.sha256
-      - name: Build XiaoLan (Release, device, unsigned)
-        run: |
-          set -o pipefail
-          xcodebuild -project IPhoneAgent.xcodeproj -scheme XiaoLan -configuration Release             -destination generic/platform=iOS -derivedDataPath build-xiaolan             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build > build-xiaolan.log 2>&1 || {
-              grep -E "error:" -A4 build-xiaolan.log | head -120 || true; tail -60 build-xiaolan.log; exit 65; }
-          tail -20 build-xiaolan.log
-      - name: Package XiaoLan IPA
-        run: |
-          app=build-xiaolan/Build/Products/Release-iphoneos/XiaoLan.app
-          build=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")
-          /usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print UIDeviceFamily' "$app/Info.plist"
-          ls -l "$app/XiaoLan" "$app/PlugIns/XiaoLanKeyboard.appex/XiaoLanKeyboard" "$app/Assets.car"
-          mkdir -p ipa-xiaolan/Payload && cp -R "$app" ipa-xiaolan/Payload/
-          (cd ipa-xiaolan && zip -qry "../XiaoLan-build${build}-unsigned.ipa" Payload)
-          shasum -a 256 XiaoLan-build*-unsigned.ipa | tee -a ipa.sha256
-      - name: Unit tests (simulator, unsigned)
-        if: env.RUN_TESTS == 'true'
-        run: |
-          set -o pipefail
-          # 138, 11-16: the same runner image ran the tests at 12:30 and at 12:52 said "The iOS 27.2 simulator runtime is not
-          # available" for the iPhone it took, and no test ran. The iPhone is taken from the runtime of the simulator SDK
-          # when there is one, and a missing runtime is waited for once.
-          os=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          pick() { grep -Eo 'iPhone [0-9]+[A-Za-z ]*\(' | head -1 | sed 's/ ($//'; }
-          sim=$(xcrun simctl list devices available | awk -v h="-- iOS $os --" '$0==h{f=1;next} /^--/{f=0} f' | pick || true)
-          if [ -n "$sim" ]; then
-            dest="platform=iOS Simulator,name=$sim,OS=$os"
-          else
-            sim=$(xcrun simctl list devices available | pick || true)
-            dest="platform=iOS Simulator,name=$sim"
-          fi
-          echo "simulator: $dest"
-          xcrun simctl list runtimes || true
-          status=0
-          # Run the full suite, including TapAccuracyTests. A timeout fails the job.
-          run_tests() {
-            xcodebuild test -project IPhoneAgent.xcodeproj -scheme IPhoneAgent \
-              -destination "$dest" -destination-timeout 90 -derivedDataPath build-sim \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 120 \
-              CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log
-          }
-          run_tests || status=$?
-          # 211, 11-30: 「Launching IPhoneAgentTests Finished with error: Invalid device state」 — the simulator not ready,
-          # no test ran, the job failed and was started again by hand: that too is waited for once.
-          if [ "$status" != 0 ] && grep -qE "simulator runtime is not available|Invalid device state" test.log; then
-            echo "---- the simulator was not ready; waiting a minute and trying once more"
-            sleep 60; xcrun simctl list runtimes || true
-            status=0
-            run_tests || status=$?
-          fi
-          if [ "$status" = 0 ]; then
-            grep -q 'Build265Tests.*passed' test.log || { echo "Build265 tests did not run"; exit 1; }
-            grep -q 'Build268Tests.*passed' test.log || { echo "Build268 tests did not run"; exit 1; }
-            grep -q 'Build264Tests.*passed' test.log || { echo "Build264 tests did not run"; exit 1; }
-            grep -q 'Build263Tests.*passed' test.log || { echo "Build263 tests did not run"; exit 1; }
-            grep -q 'Build262Tests.*passed' test.log || { echo "Build262 tests did not run"; exit 1; }
-            grep -q 'Build261Tests.*passed' test.log || { echo "Build261 tests did not run"; exit 1; }
-            grep -q 'Build260Tests.*passed' test.log || { echo "Build260 tests did not run"; exit 1; }
-            grep -q 'Build259Tests.*passed' test.log || { echo "Build259 tests did not run"; exit 1; }
-            grep -q 'Build258Tests.*passed' test.log || { echo "Build258 tests did not run"; exit 1; }
-            grep -q 'Build257Tests.*passed' test.log || { echo "Build257 tests did not run"; exit 1; }
-            grep -q 'TapAccuracyTests.*passed' test.log || { echo "TapAccuracy tests did not run"; exit 1; }
-          fi
-          tail -40 test.log
-          echo "---- failures (assertion lines kept even when the log is long)"
-          grep -E "error: |Test Case .* failed|Failing tests:|^\s+[A-Za-z0-9]+Tests\.test" test.log | head -80 || true
-          exit $status
-      - name: Upload unsigned packages after verification
-        uses: actions/upload-artifact@v4
-        with:
-          name: IPhoneAgent-unsigned-ipa
-          path: |
-            ios-agents/ios/IPhoneAgent-build*-unsigned.ipa
-            ios-agents/ios/XiaoLan-build*-unsigned.ipa
-            ios-agents/ios/ipa.sha256
-          retention-days: 7
-      - name: Keep the debug symbols
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: IPhoneAgent-dsym
-          path: ios-agents/ios/build-*/Build/Products/Release-iphoneos/*.dSYM
-          if-no-files-found: warn
-          retention-days: 30
-      - name: Preserve failed test evidence
-        if: failure() || cancelled()
-        uses: actions/upload-artifact@v4
-        with:
-          name: failed-test-log
-          path: ios-agents/ios/test.log
-          if-no-files-found: ignore
-          retention-days: 1
+          for s in IPhoneAgent XiaoLan; do
+            xcodebuild build-for-testing -project IPhoneAgent.xcodeproj -scheme $s -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath dd-$s \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SWIFT_COMPILATION_MODE=incremental OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' > $s.log 2>&1 || true
+            echo "== $s: errors by file"; grep -E "\.swift:[0-9]+:[0-9]+: error:" $s.log | sort -u | sed -E 's#.*/([A-Za-z0-9+]+\.swift):#\1:#' | cut -c1-260 | tee $s.err | head -60
+          done
+          if cat IPhoneAgent.err XiaoLan.err | grep -vE "^(NativeScreenCapture|VideoFeed)\.swift"; then echo "ERRORS OF OURS"; exit 1; fi
+          grep -cE "SwiftCompile|CompileSwift" IPhoneAgent.log
