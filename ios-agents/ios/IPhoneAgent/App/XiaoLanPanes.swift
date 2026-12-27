@@ -477,8 +477,19 @@ enum EchoPage {
                         let r = Int(px.bytes[i]), g = Int(px.bytes[i + 1]), b = Int(px.bytes[i + 2])
                         return max(r, g, b) - min(r, g, b) >= 40
                     }
+                    // 268 (its own CI on that same frame, the left edge measured 2 px further out: a line between two rows of
+                    // the album's cells at 0.754, colour under 0.51 of it, made the bottom): what lies outside — the
+                    // wallpaper's, the Dock's colour — still begins where the window ended before and not above it: the
+                    // window is as high as it was, and this line is inside it
+                    func stands(_ at: Double) -> Bool {
+                        let y0 = Int((at * Double(h)).rounded())
+                        guard y0 - under > 0, y0 + under < h else { return false }
+                        return Double(xs.filter { coloured($0, y0 - under) }.count) <= 0.3 * Double(xs.count)
+                            && Double(xs.filter { coloured($0, y0 + under) }.count) >= 0.7 * Double(xs.count)
+                    }
                     if let kept = keptBottoms.last(where: { $0.w == w && $0.h == h && abs($0.from - from) <= 6 && abs($0.to - to) <= 6 }),
-                       kept.bottom - bottom > 0.015, Double(xs.filter { coloured($0, y + under) }.count) < 0.5 * Double(xs.count) {
+                       kept.bottom - bottom > 0.015,
+                       Double(xs.filter { coloured($0, y + under) }.count) < 0.5 * Double(xs.count) || stands(kept.bottom) {
                         return kept.bottom
                     }
                     keep(bottom)

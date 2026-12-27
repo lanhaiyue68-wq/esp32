@@ -33,6 +33,18 @@ import UIKit
         XCTAssertEqual(Double(XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanPanes.back, to: wins[0]), in: wins[0]).x), 0.029, accuracy: 0.006)
     }
 
+    /// Two chats kept from the iPad on 12-02 whose pictures stand under one another: their left side was taken for the
+    /// window's too (0.084), unseen till 268's edges were run over every kept frame.
+    func testPicturesUnderOneAnotherAreNoWindowsSide() throws {
+        for name in ["echo218-wechat-transfer-and-red-packet", "echo218-wechat-viewer-closed"] {
+            XiaoLanPanes.forgetGap()
+            let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "jpg"), name)
+            let wins = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(try Data(contentsOf: url))))
+            XCTAssertEqual(wins.count, 2, name)
+            XCTAssertEqual(Double(wins.first?.minX ?? -1), 0, accuracy: 0.003, name)
+        }
+    }
+
     /// The rows as read on the iPad: the owner's title at 0.161, his last line 「1」 not read.
     func testARowWithItsLineNotReadIsARowWhenItsMarkIsPlain() {
         let rows = [[at("微信（1）", 0.42, 0.054)], [at("主人", 0.22, 0.17, 0.25)], [at("甲群", 0.22, 0.26, 0.3)], [at("乙：我也在做", 0.22, 0.29, 0.4)],
