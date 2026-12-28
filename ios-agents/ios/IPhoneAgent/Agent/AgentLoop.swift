@@ -5510,6 +5510,18 @@ extension Pointer: Gestures {}
             let after = await CandidatePicker.rowsOffMain(in: shown, top: 0.055, bottom: 1)
             if Self.sameWords(before, after) { steps[steps.count - 1]["scrolled"] = .bool(false) }
         }
+        // 269 (大藍 268, 12-28: the search field at Weather's foot clicked seven times without effect; the clouds behind it
+        // moved, so each click had "changed" the page and none was a dead one): the second click on a spot is judged by the
+        // page's words, and by the keyboard
+        if let last = steps.last, last["action"]?.str == "tap", last["changed"] != .bool(false),
+           steps.dropLast().suffix(6).contains(where: { Self.sameSpot($0, last) }), let was = seen, let shown = screen?.frame, !(await keyboardNowUp()) {
+            let before = await CandidatePicker.rowsOffMain(in: was, top: 0.055, bottom: 1)
+            let after = await CandidatePicker.rowsOffMain(in: shown, top: 0.055, bottom: 1)
+            if Self.sameWords(before, after) {
+                deadTaps.append((last, screenScene))
+                DebugLog.write("tap: again on this spot and not a word of the page changed: a dead one")
+            }
+        }
         noteDeadTap()
         return false
     }

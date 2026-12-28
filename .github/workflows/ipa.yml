@@ -129,6 +129,7 @@ jobs:
           if [ "$status" = 0 ]; then
             grep -q 'Build265Tests.*passed' test.log || { echo "Build265 tests did not run"; exit 1; }
             grep -q 'Build268Tests.*passed' test.log || { echo "Build268 tests did not run"; exit 1; }
+            grep -q 'Build269Tests.*passed' test.log || { echo "Build269 tests did not run"; exit 1; }
             grep -q 'Build264Tests.*passed' test.log || { echo "Build264 tests did not run"; exit 1; }
             grep -q 'Build263Tests.*passed' test.log || { echo "Build263 tests did not run"; exit 1; }
             grep -q 'Build262Tests.*passed' test.log || { echo "Build262 tests did not run"; exit 1; }

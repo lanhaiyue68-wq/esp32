@@ -502,9 +502,19 @@ enum Vision {
         guard let img = image(jpeg) else { return nil }
         let w = img.width, h = img.height
         let px = rgba(img, w, h)
+        // 269: a phone's pointer is never the red arrow; what red there is, is an icon's (12 of 81 frames kept from 大藍,
+        // the pointer none of the times), and a ring taken for the arrow is told by its top left, 0.027 and 0.013 off
+        if phoneShaped(w, h) { return ringPointer(px, w, h, near: near, window: window, top: top) }
         return redPointer(px, w, h, near: near, window: window, top: top)
             ?? ringPointer(px, w, h, near: near, window: window, top: top)
     }
+
+    static func phoneShaped(_ w: Int, _ h: Int) -> Bool { Double(w) < 0.6 * Double(h) }
+    /// The ring's size goes with the screen's points: an iPad's 960 px are 810 of them, a phone's 592 px 375. 269 (大藍 267
+    /// and 268, 12-28: the pointer made red the day before, a ring 45 px across at 592, was looked for at 15 to 30 px: not
+    /// seen in 8 looks of 10, the search field at Weather's foot clicked seven times just under it; at this scale it is
+    /// found on all 40 of 58 kept frames that show it whole, and nothing else is).
+    static func ringScale(_ w: Int, _ h: Int) -> Double { phoneShaped(w, h) ? Double(w) / 510 : Double(w) / 960 }
 
     /// 184 (C15a; user 11-26: 辅助功能 › 触控 › 辅助触控 turned on, and the iPad's pointer became a disk, a translucent grey
     /// fill in a coloured ring, ~34 px across at 960 wide, blue (14, 125, 234) that day; it clicks at its centre; 183
@@ -536,7 +546,7 @@ enum Vision {
     static func ringPointer(_ px: [UInt8], _ w: Int, _ h: Int, near: CGPoint?, window: Double, top: Double) -> CGPoint? {
         let s = 2, gw = w / s, gh = h / s
         guard gw > 10, gh > 10 else { return nil }
-        let k = Double(w) / 960
+        let k = ringScale(w, h)
         var sat = [Bool](repeating: false, count: gw * gh)
         var hues = [Double](repeating: 0, count: gw * gh)
         var strong = [Bool](repeating: false, count: gw * gh)  // a ring starts only at its full colour, not a blend at its edge
