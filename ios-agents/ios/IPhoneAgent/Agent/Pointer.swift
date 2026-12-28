@@ -1256,6 +1256,24 @@ import Foundation
         if let p = pos { pos = (p.0 + mx, p.1 + my) }
     }
 
+    /// 274: where the pointer was last seen (screen fractions; an iPad's), and what a short hop from there, seen at rest at
+    /// `at`, teaches the pace table. Stopped by the screen's edge it went at least that far: only "too far" counts then.
+    var padPlace: CGPoint? {
+        let s = CommandChannel.padSpan
+        guard CommandChannel.onPad(), let p = CommandChannel.padPos, s.w > 0, s.h > 0 else { return nil }
+        return CGPoint(x: Double(p.x) / Double(s.w), y: Double(p.y) / Double(s.h))
+    }
+    func hopTaught(from start: CGPoint, to at: CGPoint) {
+        guard CommandChannel.onPad(), let p = CommandChannel.padPlanned, p.sends == CommandChannel.padSends else { return }
+        let went = (x: Double(at.x - start.x) * PadPlan.width, y: Double(at.y - start.y) * PadPlan.width / CommandChannel.padAspect)
+        guard Self.hopCounts(predicted: p.predicted, went: went, at: at) else { return }
+        if let said = PadPlan.learnHop(step: p.step, predicted: p.predicted, observed: went) { log("ipad plan: " + said) }
+    }
+    static func hopCounts(predicted p: (x: Double, y: Double), went o: (x: Double, y: Double), at: CGPoint) -> Bool {
+        guard at.x < 0.01 || at.x > 0.99 || at.y < 0.01 || at.y > 0.99 else { return true }
+        return o.x * p.x + o.y * p.y > p.x * p.x + p.y * p.y
+    }
+
     /// 214: the red pointer looked for where it rests near (x, y), in the frame at rest only — no nudge, nothing moved
     /// for the look (~0.2 s for the frame to settle); nil when it is not seen.
     func seenAtRest(_ x: Double, _ y: Double) async -> CGPoint? {

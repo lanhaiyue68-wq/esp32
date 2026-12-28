@@ -125,7 +125,7 @@ import XCTest
         XCTAssertFalse(l.unsure)
         XCTAssertNotNil(l.learn(step: 32, predicted: (373, 0), observed: (246, 2)))
         XCTAssertEqual(l.table[3], t[3] * 1.5, accuracy: 0.0001, "one far reading changes nothing")
-        XCTAssertTrue(l.unsure, "but the table is not trusted near an edge after it")
+        XCTAssertFalse(l.unsure, "274: it fell short, no edge is in danger")
         XCTAssertNotNil(l.learn(step: 25, predicted: (0, -247), observed: (1, -158)))
         for i in t.indices { XCTAssertEqual(l.table[i], t[i] * 1.5 * 0.65, accuracy: t[i] * 0.02, "knot \(i): the whole table with them") }
         // four moves landing as reckoned: sure again
@@ -158,7 +158,11 @@ import XCTest
         _ = l.learn(step: 16, predicted: (110, 0), observed: (78, 0))   // two at the knot by 16 agree: 0.70
         XCTAssertEqual(l.table[1], t[1] * 0.7045, accuracy: 0.01)
         XCTAssertEqual(l.table[4], t[4], accuracy: 0.0001, "the knot by 40 had its own word")
-        XCTAssertEqual(l.table[6], t[6] * 0.7045, accuracy: 0.02, "one with none goes along")
+        XCTAssertEqual(l.table[6], t[6], accuracy: 0.0001, "274: a slow step takes none along")
+        _ = l.learn(step: 32, predicted: (300, 0), observed: (150, 0))
+        _ = l.learn(step: 32, predicted: (310, 0), observed: (158, 0))  // half as fast: the speed itself has changed
+        XCTAssertEqual(l.table[4], t[4], accuracy: 0.0001, "the knot by 40 had its own word")
+        XCTAssertEqual(l.table[6], t[6] * 0.505, accuracy: 0.02, "one with none goes along")
     }
 
     func testSmallDriftIsFollowed() {

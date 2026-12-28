@@ -18,7 +18,7 @@ enum EchoPage {
 }
 
 @MainActor enum XiaoLanPanes {
-    /// 251 (owner 12-11): consecutive back-click pointer failures; reaching 2 resets PadPlan's learned table to self-heal.
+    /// 251 (owner 12-11): consecutive back-click pointer failures; at 2 the pointer is looked for anew (274: PadPlan's table is kept).
     static var backFailStreak = 0
 
     /// Whether the field is emptied (cmd+a, backspace, 0.6 s) before the text is typed. Not quoted: emptied, unless the

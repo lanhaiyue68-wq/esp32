@@ -297,9 +297,11 @@ enum PadPlan {
         var lastKnot: Int?
         var lastRatio = 1.0
         var recent: [Double] = []
+        var hops: [[Double]]  // 274: what the last short hops at each knot said
 
         init(table: [Double]) {
             self.table = table
+            hops = Array(repeating: [], count: table.count)
             far = Array(repeating: [], count: table.count)
             near = Array(repeating: [], count: table.count)
             own = Array(repeating: false, count: table.count)
@@ -314,12 +316,19 @@ enum PadPlan {
         /// After a far reading and until four moves have landed as reckoned: the table is not to be trusted near an edge.
         var unsure: Bool { calm < 4 }
 
-        private mutating func take(_ at: [Int], _ f: Double) -> Int {
+        /// 274 (小藍 273, 12-28 08:55: two corrections at steps by 13–16 went 1.30 of what was reckoned, five other knots were
+        /// taken along ×1.30, and the next long move went 0.78; 6 of the 13 such re-fits of that day came from the two
+        /// slowest knots, whose readings run from 0.3 to 1.7): the other knots go along only when the pointer's speed itself
+        /// has changed (under 0.6 or over 1.6, as `correctionScale`), and never on the word of the slow knots alone.
+        static let slowKnots = 2
+        static func speedChanged(_ f: Double) -> Bool { f < 0.6 || f > 1.6 }
+
+        private mutating func take(_ at: [Int], _ f: Double, others: Bool) -> Int {
             var took = 0
             for j in table.indices {
                 if at.contains(j) {
                     own[j] = true
-                } else if own[j] {
+                } else if own[j] || !others {
                     continue
                 } else {
                     took += 1
@@ -329,6 +338,28 @@ enum PadPlan {
                 near[j] = []
             }
             return took
+        }
+
+        /// 274 (小藍 268 and 273, 12-28): the short hop onto the back arrow, a slow one (steps by 8–16), taught nothing, as it
+        /// ends by the screen's edge. Up to 04:18 all of 38 were on the arrow (0.84–1.05 of the way wanted); then the table
+        /// was put back to its start (two backs failed), the long moves re-fit it for themselves and took the slow knots
+        /// along, and 12 of the next 41 hops went past the arrow (steps by 8: 1.4–2.3 times too far), each a round lost.
+        /// Two hops at one knot that agree put that knot right, and no other: a hop says nothing of the long moves.
+        mutating func learnHop(step c: Int, predicted p: (x: Double, y: Double), observed o: (x: Double, y: Double)) -> String? {
+            let pl = (p.x * p.x + p.y * p.y).squareRoot()
+            guard pl >= 20, table.count == PadPlan.knots.count else { return nil }
+            let along = (o.x * p.x + o.y * p.y) / pl, across = abs(o.x * p.y - o.y * p.x) / pl
+            let r = along / pl
+            guard (0.3...4).contains(r), across <= max(12, 0.35 * pl) else { return nil }
+            let k = Self.knot(c)
+            hops[k] = Array((hops[k] + [r]).suffix(2))
+            guard hops[k].count == 2, let lo = hops[k].min(), let hi = hops[k].max(), hi / lo <= 1.25 else { return nil }
+            let f = (lo * hi).squareRoot()
+            guard abs(f - 1) > Self.farFrom else { return nil }
+            hops[k] = []
+            table[k] = min(12, max(0.02, table[k] * f))
+            own[k] = true
+            return String(format: "two short hops at steps by %.0f went %.2f of what was reckoned: that knot ×%.2f", PadPlan.knots[k], f, f)
         }
 
         /// What a move teaches; a line for the log when something was said.
@@ -342,7 +373,9 @@ enum PadPlan {
             }
             let k = Self.knot(c)
             if abs(r - 1) > Self.farFrom {
-                calm = 0
+                // 274: a slow step's odd reading says nothing of the long moves; and one that fell short is no reason to aim
+                // the next four shorter still (each then needs the short hop, the one that misses)
+                if k >= Self.slowKnots, r > 1 || Self.speedChanged(r) { calm = 0 }
                 recent = []
                 var before: (knot: Int, ratio: Double)?
                 if let was = lastKnot { before = (was, lastRatio) }
@@ -350,7 +383,7 @@ enum PadPlan {
                 lastRatio = r
                 if let b = before, b.knot != k, max(b.ratio, r) / min(b.ratio, r) <= Self.agree {
                     let f = (b.ratio + r) / 2
-                    let took = take([b.knot, k], f)
+                    let took = take([b.knot, k], f, others: min(b.knot, k) >= Self.slowKnots || Self.speedChanged(f))
                     lastKnot = nil
                     return String(format: "two moves in a row went %.2f and %.2f of what was reckoned (steps by %.0f and %.0f): the pointer's speed changed — the table ×%.2f there, %ld knots taken along",
                                   b.ratio, r, PadPlan.knots[b.knot], PadPlan.knots[k], f, took)
@@ -358,7 +391,7 @@ enum PadPlan {
                 far[k] = Array((far[k] + [r]).suffix(2))
                 if far[k].count == 2, let lo = far[k].min(), let hi = far[k].max(), hi / lo <= Self.agree {
                     let f = (far[k][0] + far[k][1]) / 2
-                    let took = take([k], f)
+                    let took = take([k], f, others: k >= Self.slowKnots && Self.speedChanged(f))
                     lastKnot = nil
                     return String(format: "two moves at steps by %.0f went %.2f of what was reckoned: the table ×%.2f there, %ld knots taken along",
                                   PadPlan.knots[k], f, f, took)
@@ -406,6 +439,13 @@ enum PadPlan {
     @MainActor static func learn(step: Int, predicted: (x: Double, y: Double), observed: (x: Double, y: Double)) -> String? {
         let before = learner.table
         let said = learner.learn(step: step, predicted: predicted, observed: observed)
+        if learner.table != before { UserDefaults.standard.set(learner.table, forKey: tableKey) }
+        return said
+    }
+    /// 274: the same for a short hop (Learner.learnHop).
+    @MainActor static func learnHop(step: Int, predicted: (x: Double, y: Double), observed: (x: Double, y: Double)) -> String? {
+        let before = learner.table
+        let said = learner.learnHop(step: step, predicted: predicted, observed: observed)
         if learner.table != before { UserDefaults.standard.set(learner.table, forKey: tableKey) }
         return said
     }

@@ -1533,10 +1533,11 @@ extension AppModel {
             if !refound {
                 XiaoLanPanes.backFailStreak += 1
                 if XiaoLanPanes.backFailStreak >= 2 {
-                    PadPlan.reset()
+                    // 274: the pace table is kept. 251 put it back to its start here, and what a few weeks of moves had
+                    // taught was gone for a pointer misread twice (12-28 04:18); every move and hop puts it right by itself.
                     pointer.forgetPosition()
                     XiaoLanPanes.backFailStreak = 0
-                    DebugLog.write("watch: \(who): back failed twice; reset PadPlan speed table to self-heal")
+                    DebugLog.write("watch: \(who): back failed twice; the pointer looked for anew")
                 }
             }
             return false
@@ -1689,11 +1690,13 @@ extension AppModel {
             DebugLog.write("watch: \(who): back: the arrow's place is the window's own control (its three dots); nothing clicked")
             return false
         }
+        let start = pointer.padPlace ?? s
         do { try await pointer.moveBy(Double(aim.x - s.x), Double(aim.y - s.y)) } catch {
             DebugLog.write("watch: \(who): back: the short hop failed: \(error.localizedDescription)")
             return false
         }
         let rest = await pointer.seenStill(Double(aim.x), Double(aim.y))  // 215: at rest by two frames, not by 0.2 s of quiet
+        if let rest { pointer.hopTaught(from: start, to: rest) }  // 274
         guard let seen = rest, XiaoLanPanes.hopOnArrow(seen, arrow: arrow) else {
             let where_ = rest.map { String(format: "seen at (%.3f, %.3f)", Double($0.x), Double($0.y)) } ?? "not seen"
             DebugLog.write("watch: \(who): back: " + String(format: "after the short hop to (%.3f, %.3f) the pointer is %@; nothing clicked this round",

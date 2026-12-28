@@ -136,6 +136,7 @@ jobs:
             grep -q 'Build271Tests.*passed' test.log || { echo "Build271 tests did not run"; exit 1; }
             grep -q 'Build272Tests.*passed' test.log || { echo "Build272 tests did not run"; exit 1; }
             grep -q 'Build273Tests.*passed' test.log || { echo "Build273 tests did not run"; exit 1; }
+            grep -q 'Build274Tests.*passed' test.log || { echo "Build274 tests did not run"; exit 1; }
             grep -q 'Build264Tests.*passed' test.log || { echo "Build264 tests did not run"; exit 1; }
             grep -q 'Build263Tests.*passed' test.log || { echo "Build263 tests did not run"; exit 1; }
             grep -q 'Build262Tests.*passed' test.log || { echo "Build262 tests did not run"; exit 1; }
