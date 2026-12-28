@@ -578,6 +578,8 @@ import Foundation
     var locate: ((Data) async -> CGPoint?)?
     /// Finds the pointer for an aim instead of wiggling it on the mirrored screen (tests).
     var finder: ((Double, Double) async throws -> CGPoint?)?
+    /// A look at the next frame for `resting` (tests); nil: the iPad's own (padNewerLook), and none on an iPhone.
+    var newerLook: ((Double, Double) async -> (newer: Bool, at: CGPoint?))?
 
     init(device: HIDDevice, calibrationFile: URL, screen: ScreenSource? = nil) {
         self.device = device
@@ -867,6 +869,19 @@ import Foundation
             }
             throw DeviceError(message: "Pointer was lost during correction; no click was sent.")
         }
+        /// 273: off the target, it is looked at until it rests before it is moved (`resting`); on it, as it is.
+        func atRest(_ p: CGPoint) async -> CGPoint? {
+            if onTarget(p) { return p }
+            return await resting(p, x, y)
+        }
+        guard let rest = await atRest(found) else {
+            log(String(format: "aim (%.3f, %.3f): read at (%.3f, %.3f), not seen at rest", x, y, found.x, found.y))
+            guard unseenClicks else {
+                throw DeviceError(message: "Pointer position could not be verified; no click was sent. Keep the current draft and inspect again.")
+            }
+            return
+        }
+        found = rest
         // 185 (B16, Echo 184, 11-26: aiming at WeCom's 取消 (0.96, 0.05) the pointer was seen at 0.929 while the edge
         // gate's tracked place was ~0.99; every move right was cut to nothing): where it is seen is the tracked place.
         Self.syncPad(found)
@@ -887,7 +902,7 @@ import Foundation
                     let h = homeUnits()
                     try await ProbeMotion.move(device, dx(x) - h.0, dy(y) - h.1)
                     pos = (dx(x), dy(y))
-                    guard let p = try await find(x, y) else { return try await lost() }
+                    guard let read = try await find(x, y), let p = await atRest(read) else { return try await lost() }
                     found = p
                     continue
                 }
@@ -912,7 +927,7 @@ import Foundation
                        x, y, fx, fy, tolerance.x, tolerance.y, mx, my))
             if maps != nil { try await ProbeMotion.move(device, mx, my) } else { try await device.send("move \(mx) \(my)") }
             if let p = pos { pos = (p.0 + mx, p.1 + my) }
-            guard let p = try await find(x, y) else { return try await lost() }
+            guard let read = try await find(x, y), let p = await atRest(read) else { return try await lost() }
             if abs(mx) >= 20, let g = measured(mx, fx, Double(p.x), x, gain.w) { gain.w = g }
             if abs(my) >= 20, let g = measured(my, fy, Double(p.y), y, gain.h) { gain.h = g }
             found = p
@@ -946,6 +961,38 @@ import Foundation
     private func find(_ x: Double, _ y: Double) async throws -> CGPoint? {
         if let finder { return try await finder(x, y) }
         return try await measure(x, y, model: false)
+    }
+
+    /// 273 (owner 12-28, watching 小藍: 「又是點了好多次，點不到該點的位置」; Echo 268, that night's log): of 252 aims at WeChat's
+    /// back arrow 223 were on it at the first look; the 29 others were all read somewhere between where the move began and
+    /// the arrow, 0.22–0.45 s after it ended: the frame was of the pointer under way (they come ~0.25 s apart; what 215
+    /// found for the hop). The rest of the way was then sent a second time, and 25 of the 29 went off the screen's edge:
+    /// the pointer lost, looked for right and left, the click 12 s later. Seen off the target, it is looked at in newer
+    /// frames until two in a row have it in one place (stillVerdict), and only what is missing from there is corrected.
+    /// No move is added; one or two frames (0.25–0.5 s), and only when the first look is off. On an iPad only.
+    private func resting(_ first: CGPoint, _ x: Double, _ y: Double) async -> CGPoint? {
+        if newerLook == nil, !CommandChannel.onPad() { return first }
+        var looks: [CGPoint?] = [first]
+        while true {
+            let next: (newer: Bool, at: CGPoint?)
+            if let newerLook { next = await newerLook(x, y) } else { next = await padNewerLook(x, y) }
+            if next.newer { looks.append(next.at) }
+            switch Self.stillVerdict(looks, ended: !next.newer) {
+            case .rest(let at):
+                if abs(Double(at.x - first.x)) > Self.stillWithin || abs(Double(at.y - first.y)) > Self.stillWithin {
+                    log(String(format: "aim (%.3f, %.3f): read at (%.3f, %.3f) on its way; at rest at (%.3f, %.3f)", x, y, first.x, first.y, at.x, at.y))
+                }
+                return at
+            case .unseen: return nil
+            case .more: continue
+            }
+        }
+    }
+
+    private func padNewerLook(_ x: Double, _ y: Double) async -> (newer: Bool, at: CGPoint?) {
+        guard let screen, screen.live, await screen.fresh(since: now(), timeout: Self.stillWait) != nil else { return (false, nil) }
+        let red = screen.frame.flatMap { Vision.seenPointer($0, near: CGPoint(x: x, y: y), window: 0.5) }
+        return (true, red.flatMap { trustedRed($0) })  // 225: not the screen's own red
     }
 
     /// Stopped by the screen border: near the edge and past the target towards it by more than maxMiss (f, t: found,
