@@ -1251,7 +1251,8 @@ enum WatchReport {
     }
 
     static func confirms(_ screen: Screen, chat: String, rules: WatchSettings.Rules, readOnly: Bool = false) -> Bool {
-        !fullTitle(chat).isEmpty && fullTitle(screen.title) == fullTitle(chat)
+        // 271: the bar's title may carry WeChat's mark after a WeCom group's count, the model's read does not (12-28 14:29)
+        !fullTitle(chat).isEmpty && fullTitle(AgentLoop.withoutBadge(screen.title)) == fullTitle(AgentLoop.withoutBadge(chat))
             && (readOnly || !rules.onlyListed || rules.targets.contains(chat))
     }
 
@@ -1809,6 +1810,12 @@ extension AppModel {
         // not clear starts no more until it goes).
         var lastMarkLook = -Double.infinity, markChecks = 0, lastMarkSig: [UInt8]?
         var frontSince: Double?, lastHopTry = -Double.infinity, hopped = false  // 171, 小藍: Echo in front while watching
+        // 271 (大藍 270, 12-28 14:25–14:27). The owner's message came a second after a read's picture was taken: it was part
+        // of the first look after the check, so nothing had "changed", and it waited 26 s. And the pointer's own small move
+        // every 25 s, which keeps the board awake, counted as a change: a chat with nothing new was read by the model every
+        // 26 s, all day. In a chat just read, the screen is held against the picture that was read, and a change no larger
+        // than the pointer is none.
+        var readBase: Data?, inReadChat = false
         OrderLedger.evidence = { [weak self] in self?.feed.frame }  // 199: the screen kept with an order that did not go
         while watching && !Task.isCancelled {
             // 199 (DeviceLock): a hand driving the phone through the test channel goes first; the watch parks meanwhile
@@ -1919,11 +1926,13 @@ extension AppModel {
                 if t < quietUntil {
                     baseline = nil  // after a check the pointer fades and the screen settles: not new messages
                 } else if baseline == nil {
-                    baseline = frame
+                    inReadChat = readBase != nil
+                    baseline = readBase ?? frame
+                    readBase = nil
                     changedAt = nil
                 }
                 var moved = false
-                if let b = baseline, frame != b, Vision.changed(b, frame) {
+                if let b = baseline, frame != b, Vision.changed(b, frame), !(inReadChat && Vision.onlyASpotChanged(b, frame)) {
                     if let c = changedAt { moved = t - c >= 2 } else { changedAt = t }  // lasting, not a passing banner
                 } else {
                     changedAt = nil
@@ -1957,7 +1966,9 @@ extension AppModel {
                     watchStatus = moved || marked ? String(localized: "New activity on WeChat; handling it…") : String(localized: "Regular check…")
                     DebugLog.write("watch: check (\(moved ? "screen changed" : marked ? "red mark on the list" : "interval"))")
                     gate.beginCheck()
+                    watchReadFrame = nil
                     let result = await watchCheck()
+                    readBase = result.ok && watchListReturn.pending == nil ? watchReadFrame : nil  // 271
                     guard watching else { break }
                     if !MockMode.on && UIApplication.shared.applicationState == .active {
                         // A foreground pause during a local tap is deferred, not a failed check.
@@ -2179,7 +2190,9 @@ extension AppModel {
             // Which chat to open depends on the red badges now, never on the last check: no learned route.
             // 270: with one chat chosen there is nothing to choose: the phone walks to it by itself and reads it. The model
             // looks only when that did not get there.
-            if let shown = feed.frame, let other = WatchReport.navigationTitle(in: shown),
+            // 271 (大藍 270, 12-28 14:28: a task had left the phone in Weather, whose city's name sits where a chat's does:
+            // its ✕ clicked for the way back, then 25 s of the model): after a task it is WeChat first (the walk's hop).
+            if !afterPhoneTask, let shown = feed.frame, let other = WatchReport.navigationTitle(in: shown),
                case .chat = WatchListReturn.view(in: shown, chat: other) {
                 DebugLog.write("watch: in a chat that is not listed; back to the list the usual way")
                 watchListReturn.pending = other
@@ -2624,6 +2637,7 @@ extension AppModel {
                         DebugLog.write("watch: read destination mismatch (read “\(screen.title)” for “\(chat)”); ignoring this check")
                         return nil
                     }
+                    watchReadFrame = frame
                     return screen
                 }
                 DebugLog.write("watch: could not read \(chat) (try \(attempt)): \(WatchSettings.hidePIN(reply.text, pin).prefix(200))")

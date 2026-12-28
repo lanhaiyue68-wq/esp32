@@ -274,6 +274,19 @@ enum Vision {
     /// moves never count. The status bar (clock) is ignored too.
     /// caret: a change that is only one thin upright stroke (a blinking text cursor) is no change. Off for the result of
     /// an action: a tap that only placed the cursor did something.
+    /// 271: all that differs lies in one place no larger than the pointer (45 of 592 px across on a phone; a message that
+    /// came has its sender's picture, 64 px, and its bubble beside it). The clock's line is left out, as in `changed`.
+    static func onlyASpotChanged(_ before: Data?, _ after: Data?) -> Bool {
+        guard let before, let after, let a = image(before), let b = image(after), a.width == b.width, a.height == b.height else { return false }
+        let w = a.width / 2, h = a.height / 2
+        let fa = gray(a, w, h), fb = gray(b, w, h)
+        var minX = w, maxX = -1, minY = h, maxY = -1
+        for i in 0..<(w * h) where abs(Int(fa.px[i]) - Int(fb.px[i])) > 25 && Double(i / w) > topMask * Double(h) {
+            (minX, maxX, minY, maxY) = (min(minX, i % w), max(maxX, i % w), min(minY, i / w), max(maxY, i / w))
+        }
+        return maxX < 0 || (Double(maxX - minX) <= 0.10 * Double(w) && Double(maxY - minY) <= 0.05 * Double(h))
+    }
+
     static func changed(_ before: Data?, _ after: Data?, ignore: [CGPoint] = [], threshold: Double = 1.0,
                         caret: Bool = false) -> Bool {
         guard let before, let after, let a = image(before), let b = image(after) else { return true }
