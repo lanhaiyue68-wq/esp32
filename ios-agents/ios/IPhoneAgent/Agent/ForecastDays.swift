@@ -53,9 +53,88 @@ import Foundation
         return "\(cal.component(.month, from: d))月\(cal.component(.day, from: d))日 周\(week[weekday(d, cal)])"
     }
 
+    /// One day's own page of iOS Weather (天氣狀況: a week's strip, the date in full, then the day's figures large).
+    struct Day: Equatable { var offset: Int; var high: Int; var low: Int; var shown: String }
+
+    private static func plain(_ text: String) -> String {
+        var t = AppNames.hans(text).filter { !$0.isWhitespace }
+        for dash in ["−", "–", "—", "－", "﹣"] { t = t.replacingOccurrences(of: dash, with: "-") }
+        return t
+    }
+
+    /// 272 (大藍 271, 12-28 16:14 and 16:19, both times it was asked): the page of 12月30日 says 「3°-6°」, the high and beside it
+    /// the low of minus six. The model took the minus for "to" and told 最高 6° 最低 3°; the next page's 「-5°-12°」 it noted the
+    /// wrong way round. The phone's own text recognition had both right every time (14 looks of 14). nil: no such page, or
+    /// its figures cannot be told for sure.
+    static func dayPage(_ page: [[CandidatePicker.Piece]], today: Date, calendar cal: Calendar = .current) -> Day? {
+        let pieces = page.flatMap { $0 }
+        for p in pieces where p.box.midY < 0.4 {
+            let t = plain(p.text)
+            guard t.range(of: "^\\d{4}年\\d{1,2}月\\d{1,2}日(?:周|星期)", options: .regularExpression) != nil else { continue }
+            let n = all("\\d+", t).compactMap { Int($0) }
+            guard n.count >= 3, let date = cal.date(from: DateComponents(year: n[0], month: n[1], day: n[2])),
+                  let offset = cal.dateComponents([.day], from: cal.startOfDay(for: today), to: cal.startOfDay(for: date)).day,
+                  (0...10).contains(offset) else { continue }
+            for q in pieces where q.box.midX < 0.45 && q.box.midY > p.box.midY + 0.02 && q.box.midY < p.box.midY + 0.13 {
+                let s = plain(q.text)
+                let pair = "(-?\\d{1,2})[°º˚](-?\\d{1,2})[°º˚]"
+                if s.range(of: "^" + pair + "$", options: .regularExpression) != nil,
+                   let high = all(pair, s, 1).first.flatMap({ Int($0) }), let low = all(pair, s, 2).first.flatMap({ Int($0) }), high >= low {
+                    return Day(offset: offset, high: high, low: low, shown: q.text)
+                }
+                if let high = labelled("最高", s), let low = labelled("最低", s), high >= low {
+                    return Day(offset: offset, high: high, low: low, shown: q.text)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The degrees said right after a word: 「最低气温 -5°」 -> -5.
+    private static func labelled(_ word: String, _ text: String) -> Int? {
+        all(word + "[^\\d\\-最°º˚]{0,8}(-?\\d{1,2})(?:[°º˚]|度)", text, 1).first.flatMap { Int($0) }
+    }
+
+    /// The days a text speaks of, as days after today.
+    private static func days(in t: String, today: Date, _ cal: Calendar) -> Set<Int> {
+        var asked = Set<Int>()
+        for (word, n) in [("今天", 0), ("今日", 0), ("明天", 1)] where t.contains(word) { asked.insert(n) }
+        if t.replacingOccurrences(of: "大后天", with: "").contains("后天") { asked.insert(2) }
+        for i in 0..<11 {
+            let d = cal.date(byAdding: .day, value: i, to: today) ?? today
+            let m = cal.component(.month, from: d), n = cal.component(.day, from: d)
+            // 12月30日, and as the model writes it in its notes (272): 12/30, 2026-12-30
+            if t.range(of: "(?<!\\d)0?\(m)(?:月0?\(n)日|[/-]0?\(n)(?![\\d°º˚度%％/-]))", options: .regularExpression) != nil { asked.insert(i) }
+        }
+        return asked
+    }
+
+    /// Why a text about the day whose own page this is cannot stand: its high or low is not the page's.
+    private static func dayMismatch(_ text: String, _ day: Day, today: Date, _ cal: Calendar) -> String? {
+        let t = plain(text).replacingOccurrences(of: "零下", with: "-")
+        guard days(in: AppNames.hans(text), today: today, cal) == [day.offset] else { return nil }
+        // 「最高/最低：3°/-6°」: which is which is not said beside the figures
+        let apart = t.range(of: "最高[^\\d\\-]{0,6}最低|最低[^\\d\\-]{0,6}最高", options: .regularExpression) == nil
+        let high = apart ? labelled("最高", t) : nil, low = apart ? labelled("最低", t) : nil
+        let wrong: Bool
+        if high != nil || low != nil {
+            wrong = (high ?? day.high) != day.high || (low ?? day.low) != day.low
+        } else {
+            let said = Set(all("(-?\\d{1,2})(?:[°º˚]|度)", t, 1).compactMap { Int($0) })
+            wrong = said.count >= 2 && !(said.contains(day.high) && said.contains(day.low))
+        }
+        guard wrong else { return nil }
+        return "Refused: this is the page of \(date(day.offset, today: today, calendar: cal)) and it says “\(day.shown)”: high \(day.high)°, low \(day.low)°. "
+            + "The high stands first, the low after it; a “-” before a number is its minus sign, not “to”. Give those two."
+    }
+
     /// Said beside the page's text.
     static func note(_ page: [[CandidatePicker.Piece]], today: Date, calendar cal: Calendar = .current) -> String? {
         let list = rows(page, today: today, calendar: cal)
+        if list.isEmpty, let d = dayPage(page, today: today, calendar: cal) {  // 272
+            return "This is the page of \(date(d.offset, today: today, calendar: cal)): “\(d.shown)” means high \(d.high)°, low \(d.low)° "
+                + "(a “-” before a number is its minus sign, not “to”)."
+        }
         guard !list.isEmpty else { return nil }
         let days = list.map { r -> String in
             let name = [0: ", today", 1: ", tomorrow", 2: ", the day after tomorrow"][r.offset] ?? (r.offset >= 7 ? ", NEXT week" : "")
@@ -69,18 +148,17 @@ import Foundation
     /// Whether a text gives a day's weather at all (cheap: before the page is read for it).
     static func speaks(_ text: String) -> Bool {
         let t = AppNames.hans(text)
-        return t.range(of: "[°º˚％%度]", options: .regularExpression) != nil && t.range(of: "今天|今日|明天|后天|\\d{1,2}月\\d{1,2}日", options: .regularExpression) != nil
+        return t.range(of: "[°º˚％%度]", options: .regularExpression) != nil
+            && t.range(of: "今天|今日|明天|后天|\\d{1,2}月\\d{1,2}日|\\d{1,2}[/-]\\d{1,2}(?![\\d°º˚度%％])", options: .regularExpression) != nil
     }
 
     /// Why a text about one day cannot stand: its figures are another row's. nil: they are its own, or it cannot be told.
     static func mismatch(_ text: String, rows page: [[CandidatePicker.Piece]], today: Date, calendar cal: Calendar = .current) -> String? {
         let list = rows(page, today: today, calendar: cal)
+        if list.isEmpty, let d = dayPage(page, today: today, calendar: cal) { return dayMismatch(text, d, today: today, cal) }  // 272
         guard !list.isEmpty else { return nil }
         let t = AppNames.hans(text)
-        var asked = Set<Int>()
-        for (word, n) in [("今天", 0), ("今日", 0), ("明天", 1)] where t.contains(word) { asked.insert(n) }
-        if t.replacingOccurrences(of: "大后天", with: "").contains("后天") { asked.insert(2) }
-        for i in 0..<11 { if t.contains(date(i, today: today, calendar: cal).components(separatedBy: " ")[0]) { asked.insert(i) } }
+        let asked = days(in: t, today: today, cal)
         guard asked.count == 1, let day = asked.first else { return nil }  // two days in one text: not told apart here
         let own = list.first { $0.offset == day }
         let rain = Set(all("(\\d{1,3})\\s*[%％]", t, 1).compactMap { Int($0) })

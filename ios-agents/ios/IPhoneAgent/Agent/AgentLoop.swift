@@ -6728,7 +6728,7 @@ extension Pointer: Gestures {}
     /// on screen", twice. What it wrote down and what it sent go with the check now, and why the screen cannot show them.
     static func checkPrompt(goal: String, today: String, answer: String, did: String, notes: [String], sent: [String],
                             parts: Int) -> String {
-        var text = "Goal: \(goal)\n\(today)\n\nIts answer: \(answer)\n\nWhat it did:\n\(did)"
+        var text = "Goal: \(goal)\(screenshotNote(goal))\n\(today)\n\nIts answer: \(answer)\n\nWhat it did:\n\(did)"
         if !notes.isEmpty {
             text += "\n\nWhat it wrote down while it worked (read off earlier screens):\n" + notes.map { "- " + $0 }.joined(separator: "\n")
         }
@@ -6794,12 +6794,22 @@ extension Pointer: Gestures {}
     static let goalAboveLine = "Goal: at the end of the system prompt (GOAL OF THIS RUN)."
 
     static func goalLine(_ task: String) -> String {
-        task.count >= goalInSystemChars ? goalAboveLine : "Goal: \(task)" + onlySendNote(task)
+        task.count >= goalInSystemChars ? goalAboveLine : "Goal: \(task)" + onlySendNote(task) + screenshotNote(task)
     }
 
     static func systemWithGoal(_ system: String, task: String, prompt: String) -> String {
         prompt.hasPrefix(goalAboveLine)
-            ? system + "\n\nGOAL OF THIS RUN (the owner's words, the same for every step):\n" + task + onlySendNote(task) : system
+            ? system + "\n\nGOAL OF THIS RUN (the owner's words, the same for every step):\n" + task + onlySendNote(task) + screenshotNote(task) : system
+    }
+
+    /// 272 (大藍 271, 12-28 16:15, 「…截图回报结果」): both days were noted 32 s in; then 84 s went on side buttons that are not
+    /// there, the same page opened three times and a new plan, all for a screenshot, and the answer said it could not be
+    /// taken. The picture of the last screen goes with every result (270 says so where a message was about to be sent).
+    static func screenshotNote(_ task: String) -> String {
+        let goal = AppNames.hans(task).lowercased()
+        guard onlyReports(task), ["截图", "截屏", "screenshot"].contains(where: { goal.contains($0) }) else { return "" }
+        return "\n(截图: the picture of the screen this run ends on goes with your answer by itself. Nothing here can take a screenshot: "
+            + "no step or part of a plan is for one, and the answer says nothing about it. Once what was asked is noted, finish.)"
     }
 
     /// 12-05 round 7 (12:19 over the TwinBlue server: the reply 「…原文照发：【大蓝】京东和淘宝分别搜… → 失败：部分失败：步骤用完了还没做完。
