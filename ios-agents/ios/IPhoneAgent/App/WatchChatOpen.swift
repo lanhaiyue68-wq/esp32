@@ -152,7 +152,10 @@ import Foundation
         guard !t.isEmpty, !n.isEmpty else { return false }
         if WatchReport.sameName(t, n) { return true }
         // 270: the mark WeChat puts after a WeCom group's name, read as a letter (「…学员元群C」 on 大藍, 12-28)
-        if t.count >= 3, n.count == t.count + 1, n.hasPrefix(t), let mark = n.last, "CQOG0©@".contains(mark) { return true }
+        // and after its count in the title (AgentLoop.withoutBadge)
+        let bare = WatchReport.fullTitle(AgentLoop.withoutBadge(title))
+        if !bare.isEmpty, WatchReport.sameName(bare, n) { return true }
+        if bare.count >= 3, n.count == bare.count + 1, n.hasPrefix(bare), let mark = n.last, "CQOG0©@".contains(mark) { return true }
         let cut = n.replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "")
         return cut != n && cut.count >= 2 && t.hasPrefix(cut)
     }

@@ -87,7 +87,9 @@ import XCTest
     func testALongGroupNameWithItsMarkIsATitle() {
         let title = piece("星河班陪跑学员元群（138人）", 0.514, 0.608)
         XCTAssertEqual(WatchReport.navigationTitle(rows: [[title]]), "星河班陪跑学员元群")
-        XCTAssertEqual(WatchReport.navigationTitle(rows: [[piece("星河班陪跑学员元群（138人）C", 0.53, 0.64)]]), "星河班陪跑学员元群")
+        let marked = [[piece("星河班陪跑学员元群（138人）C", 0.53, 0.64)]], name = WatchReport.navigationTitle(rows: marked)
+        XCTAssertEqual(name, "星河班陪跑学员元群（138人）C", "with its mark read: a title all the same")
+        guard case .chat = WatchListReturn.view(rows: marked, chat: name ?? "") else { return XCTFail("a chat, with its way back") }
         guard case .chat(let back) = WatchListReturn.view(rows: [[title]], chat: "星河班陪跑学员元群") else { return XCTFail("a chat, with its way back") }
         XCTAssertEqual(Double(back.x), 0.06, accuracy: 0.001)
         XCTAssertNil(WatchReport.navigationTitle(rows: [[piece("我接到上面去了，还有最好的那个模型", 0.514, 0.608)]]), "a banner's line, as wide, is none")
@@ -95,6 +97,8 @@ import XCTest
 
     func testTheListsNameWithTheMarkReadAsALetterIsTheSameChat() {
         XCTAssertTrue(WatchChatOpen.sameChat("星河班陪跑学员元群", listName: "星河班陪跑学员元群C"))
+        XCTAssertTrue(WatchChatOpen.sameChat("星河班陪跑学员元群（138人）Q", listName: "星河班陪跑学员元群C"))
+        XCTAssertTrue(WatchChatOpen.sameChat("项目（3）", listName: "项目（3）"), "a count that is part of the name")
         XCTAssertFalse(WatchChatOpen.sameChat("客户群", listName: "客户群二"))
         XCTAssertFalse(WatchChatOpen.sameChat("客户群", listName: "客户群2"))
         XCTAssertFalse(WatchChatOpen.sameChat("张三", listName: "张三C"), "two characters: too short to tell")

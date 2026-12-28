@@ -1160,8 +1160,7 @@ enum WatchReport {
 
     /// Build 117 over Wi-Fi 11-10: WeChat titles a group "测试群（3人）" now, the 人 stayed, and 测试群 was never read.
     static func fullTitle(_ text: String) -> String {
-        // 270: WeChat's mark after a WeCom group's count, read as a letter (C, Q, O…), goes with it
-        text.replacingOccurrences(of: #"\s*[（(]\s*\d+\s*人?\s*[）)]\s*[CQOG0©@]?\s*$"#, with: "", options: .regularExpression)
+        text.replacingOccurrences(of: #"\s*[（(]\s*\d+\s*人?\s*[）)]\s*$"#, with: "", options: .regularExpression)
             .filter { !$0.isWhitespace }
     }
 
