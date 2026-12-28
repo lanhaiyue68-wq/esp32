@@ -151,6 +151,8 @@ import Foundation
         let t = title.filter { !$0.isWhitespace }, n = listName.filter { !$0.isWhitespace }
         guard !t.isEmpty, !n.isEmpty else { return false }
         if WatchReport.sameName(t, n) { return true }
+        // 270: the mark WeChat puts after a WeCom group's name, read as a letter (「…学员元群C」 on 大藍, 12-28)
+        if t.count >= 3, n.count == t.count + 1, n.hasPrefix(t), let mark = n.last, "CQOG0©@".contains(mark) { return true }
         let cut = n.replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "")
         return cut != n && cut.count >= 2 && t.hasPrefix(cut)
     }
@@ -197,7 +199,7 @@ import Foundation
             // chat and no list; the model was sent to look, 174 s and 27 calls through four other chats, the owner's
             // task waiting for the phone all the while): a banner is gone in five seconds, so the screen is looked at
             // again before it is called unknown.
-            for _ in 0..<unknownLooks where seen == .unknown {
+            for _ in 0..<unknownLooks where seen == .unknown && screen.frame.flatMap(anyTitle) == nil {
                 try? await Task.sleep(nanoseconds: unknownPause)
                 await screen.afterAction(since: now())
                 guard allowed() else { return .deferred }

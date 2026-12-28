@@ -1160,7 +1160,8 @@ enum WatchReport {
 
     /// Build 117 over Wi-Fi 11-10: WeChat titles a group "测试群（3人）" now, the 人 stayed, and 测试群 was never read.
     static func fullTitle(_ text: String) -> String {
-        text.replacingOccurrences(of: #"\s*[（(]\s*\d+\s*人?\s*[）)]\s*$"#, with: "", options: .regularExpression)
+        // 270: WeChat's mark after a WeCom group's count, read as a letter (C, Q, O…), goes with it
+        text.replacingOccurrences(of: #"\s*[（(]\s*\d+\s*人?\s*[）)]\s*[CQOG0©@]?\s*$"#, with: "", options: .regularExpression)
             .filter { !$0.isWhitespace }
     }
 
@@ -1204,8 +1205,13 @@ enum WatchReport {
         let header = row.filter {
             (0.055...0.135).contains($0.box.midY) && (0.25...0.75).contains($0.box.midX) && !timeLabel($0.text)
         }
+        // 270 (大藍 269, 12-28 13:09: a WeCom group's name with its count and WeChat's mark after it, read from 0.210 to
+        // 0.818; no title, so the watch did not know where it was and the model was sent to look): what ends with a count
+        // of people is a title and no banner's line, and may reach further.
+        let counted = header.map(\.text).joined().range(of: #"[（(]\s*\d+\s*人?\s*[）)]\s*\S?\s*$"#, options: .regularExpression) != nil
         guard let left = header.map(\.box.minX).min(), let right = header.map(\.box.maxX).max(),
-              left >= 0.22, right <= 0.82, abs((left + right) / 2 - 0.5) <= 0.07 else { return nil }  // B5: long names reach 0.8
+              left >= (counted ? 0.15 : 0.22), right <= (counted ? 0.86 : 0.82),
+              abs((left + right) / 2 - 0.5) <= 0.07 else { return nil }  // B5: long names reach 0.8
         let name = fullTitle(header.map(\.text).joined())
         return name.isEmpty ? nil : name
     }
@@ -2174,10 +2180,15 @@ extension AppModel {
             // Which chat to open depends on the red badges now, never on the last check: no learned route.
             // 270: with one chat chosen there is nothing to choose: the phone walks to it by itself and reads it. The model
             // looks only when that did not get there.
+            if let shown = feed.frame, let other = WatchReport.navigationTitle(in: shown),
+               case .chat = WatchListReturn.view(in: shown, chat: other) {
+                DebugLog.write("watch: in a chat that is not listed; back to the list the usual way")
+                watchListReturn.pending = other
+                return (true, false)
+            }
             var walked: WatchReport.Screen?
             if rules.single, let only = rules.targets.first {
                 DebugLog.write("watch: a screen not told; walking to \(only), the one chat chosen, without the model")
-                afterPhoneTask = true  // no click at the back arrow's place on a screen that is not known
                 let look: () async -> Data? = { [weak self] in
                     guard let self else { return nil }
                     let since = now()
@@ -3213,7 +3224,9 @@ extension AppModel {
             // Another WeChat chat we know, or (twice) a screen we cannot name: the back chevron at the top left. Build 68:
             // the @ task ended in STUDY_GROUP_EXAMPLE, not on the list, so the walk hopped through Lan Agent back to that
             // same group and gave up (7 s), and the agent took 48 s more.
-            if known != nil || blindBacks < 2 {
+            // 270: never on the Home Screen, where an app's icon is beside that spot.
+            let home = known == nil && AppPlaces.looksLikeHome(CandidatePicker.rows(in: frame, top: 0.02, bottom: 1))
+            if known != nil || (blindBacks < 2 && !home) {
                 if known == nil { blindBacks += 1 }
                 DebugLog.write("watch: walk: back from \(known ?? "an unlisted screen")")
                 try? await pointer.tap(0.06, 0.088)

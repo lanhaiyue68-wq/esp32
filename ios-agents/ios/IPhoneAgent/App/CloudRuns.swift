@@ -41,6 +41,7 @@ extension AppModel {
         cloud.giveWay = { [weak self] in await self?.watchGivesWay() ?? false }  // 270
         cloud.start = { [weak self] task, approve in
             guard let self else { return }
+            self.afterPhoneTask = true  // 270: the watch's next walk back starts from wherever this leaves the phone
             // User 11-15: an app the task needs and the phone lacks is asked about through the cloud (install_app).
             let install: (String) async -> Bool? = { [weak self] app in await self?.cloud.askInstall(app, for: task.id) }
             // D28: publishing too, always asked (whether or not the task's messages wait for approval).
