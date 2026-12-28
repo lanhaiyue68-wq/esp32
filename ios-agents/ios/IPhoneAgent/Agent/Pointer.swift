@@ -989,6 +989,23 @@ import Foundation
         }
     }
 
+    /// 275 (Echo 274 on the iPad, 12-28 11:18:52, the screen kept from outside against the log; and the two nights' logs):
+    /// an iPad's pointer left alone is not drawn; it is drawn again as it moves, and the first picture with it comes up
+    /// to 0.5 s later. The look 0.2 s after the move was at the picture from before it, with no pointer in it: taken for
+    /// not seen, nudged right and left, compared with that same picture, and the round given up with the pointer in plain
+    /// sight 0.05 from the arrow. Not seen in 13 of 551 aims at the arrow after 3–10 s of rest, 6 of 50 after 10–20 s, 6 of
+    /// 13 after more. Not seen, the next pictures are looked at before anything is moved; no move is added.
+    func lateLook(_ x: Double, _ y: Double) async -> CGPoint? {
+        for _ in 0..<Self.lateLooks {
+            let next: (newer: Bool, at: CGPoint?)
+            if let newerLook { next = await newerLook(x, y) } else { next = await padNewerLook(x, y) }
+            guard next.newer else { return nil }
+            if let at = next.at { return at }
+        }
+        return nil
+    }
+    static let lateLooks = 2
+
     private func padNewerLook(_ x: Double, _ y: Double) async -> (newer: Bool, at: CGPoint?) {
         guard let screen, screen.live, await screen.fresh(since: now(), timeout: Self.stillWait) != nil else { return (false, nil) }
         let red = screen.frame.flatMap { Vision.seenPointer($0, near: CGPoint(x: x, y: y), window: 0.5) }
@@ -1069,6 +1086,7 @@ import Foundation
         // 184 (user 11-26: the pointer made big and red): seen in the frame at rest, no nudge at all.
         if let frame = screen.frame, let seen = Vision.seenPointer(frame, near: CGPoint(x: x, y: y), window: 0.5),
            let red = trustedRed(seen) { return red }  // 225: not the screen's own red
+        if let red = await lateLook(x, y) { return red }  // 275
         // 227 (226 on the iPad 12-04 05:04Z, WeChat's 腾讯新闻 under its red header: the red pointer on red was not seen,
         // and the 60-unit slow nudge moved it nothing at the fastest speed — 「pointer not seen there」 at the back arrow,
         // and a short unseen tap opened a news story): the nudge the home's (Pointer.padSpotNudge, measured to move it),
