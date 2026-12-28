@@ -155,6 +155,8 @@ import UIKit
     /// D104 (user 11-17): chats asked, during the task now running, whether their new message comes first.
     var watchAsked: [String: Double] = [:]
     var watchPreempt: String?  // the chat whose owner answered 先做: the task running stops for it
+    var watchLooking = false  // 270: the run on is the watch's own look for unread chats: a task of the server's goes first
+    var watchGaveWayAt = -Double.infinity  // 270: when such a look was last given up for one
     var watchPaused: [WatchPausedTask] = []  // tasks stopped for an owner's 先做, done again after it (last in, first out)
     var watchRetries: [String: Int] = [:]  // per chat: replies that did not go out, read again at the next check
     /// A tool call that changes something, waiting for the owner's "确认" (two minutes).

@@ -595,6 +595,8 @@ extension Pointer: Gestures {}
     /// WeChat watch: fewer steps than maxSteps, and no pause for help (nobody is at the phone; a stuck task fails
     /// and the watch goes on). nil for ordinary runs.
     var stepLimit: Int?
+    /// 270: stepLimit holds whatever the plan's parts (the watch's look for unread chats: its four lines of plan made 15 steps 80).
+    var keepsLimit = false
     /// WeChat watch: text goes in without a model look per phrase (typeFast). Off for ordinary runs.
     var fastText = false
     /// Puts a reply on the pasteboard with Lan Agent in front for a moment (AppModel.hopToPaste); nil in tests.
@@ -2673,6 +2675,23 @@ extension Pointer: Gestures {}
         return verbs.contains { t.contains($0) } && places.contains { t.contains($0) }
     }
 
+    static let onlyReportsReason = "Not sent: the goal asks for no message to anyone. 回报／汇报 means your own answer: finish "
+        + "with done and put what you found in the answer; the screenshot goes with it by itself."
+
+    /// 270: the goal asks to be told something (回报, 汇报, 告诉我) and names nobody to write to, nothing said, asked or
+    /// posted, and no app to do it in. Anything that might be a message leaves this false: it waits for approval as before.
+    static func onlyReports(_ task: String) -> Bool {
+        guard !asksToSend(task) else { return false }
+        var t = AppNames.hans(task).lowercased()
+        let told = ["回报", "汇报", "报告结果", "告诉我", "跟我说", "report back", "tell me"]
+        guard told.contains(where: { t.contains($0) }) else { return false }
+        for w in told { t = t.replacingOccurrences(of: w, with: "") }
+        let toOthers = ["微信", "企微", "钉钉", "飞书", "短信", "信息", "私信", "邮件", "邮箱", "聊天", "群", "说", "问", "通知", "转告", "转达", "告诉",
+                        "留言", "评论", "回复", "发", "祝", "联系", "朋友圈", "写给", "whatsapp", "telegram", "line", "message", "mail", "tell",
+                        "ask", "text", "send", "reply", "post", "say"]
+        return !toOthers.contains { t.contains($0) }
+    }
+
     static let untypedSearchReason = "Not searched: nothing was typed in this app yet. Words already in a search box (often grey) "
         + "are the app's own suggestion, not your search. Tap the box, type the words the goal asks for, then search."
 
@@ -3749,7 +3768,8 @@ extension Pointer: Gestures {}
             } else {
                 try await replan()
             }
-            let budget = Self.stepBudget(plan: plan, base: stepLimit ?? maxSteps, goal: presetPlan.isEmpty ? task : "")
+            let budget = keepsLimit ? stepLimit ?? maxSteps
+                                    : Self.stepBudget(plan: plan, base: stepLimit ?? maxSteps, goal: presetPlan.isEmpty ? task : "")
             if budget > (stepLimit ?? maxSteps) { DebugLog.write("run: \(budget) steps for a plan of several parts") }
             var stepsRun = 0
             while stepsRun < budget + installSteps {  // D194: an allowed install adds steps for its download
@@ -5170,6 +5190,24 @@ extension Pointer: Gestures {}
                 }
                 approvalPlace = seenTitle
                 if sending { sendIsMessage = isMessage }
+                // 270 (大藍 269, 12-28 11:58: 「…截图回报结果」 was planned as a part of its own: WeChat opened, the forecast
+                // typed into the chat on screen, and ten minutes' wait for leave to send it): a goal that only asks to be
+                // told gets its answer with done, and nothing is sent.
+                if isMessage, endAfterSend == nil, approveSend != nil, Self.onlyReports(task) {
+                    if unsent != nil {
+                        try? await phone?.key("cmd+a")
+                        try? await phone?.key("backspace")
+                        unsent = nil
+                    }
+                    DebugLog.write("send: the goal asks for no message; the box cleared, the answer goes with done")
+                    sendBlocks += 1
+                    if sendBlocks >= 2 {
+                        sendBlocks = 0
+                        return try await changeOfPlan(planned.shot, "about to send a message the goal does not ask for: \(Self.onlyReportsReason)")
+                    }
+                    record(planned.shot, ["action": .str("send blocked"), "reason": .str(Self.onlyReportsReason)])
+                    return false
+                }
                 var wrongSpot: String?
                 if isMessage, endAfterSend == nil, Self.asksToSend(task) {
                     switch Self.chatCheck(seen: seenTitle, task: task, steps: steps) {

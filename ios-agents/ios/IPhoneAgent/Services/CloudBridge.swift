@@ -38,6 +38,8 @@ import Foundation
     var kinds: () -> [String] = { ["phone_task"] }
     var start: (CloudTask, @escaping (String) async -> Bool) -> Void = { _, _ in }
     var running: () -> Bool = { false }
+    /// 270: what runs now is given up for a task of the server's, if it is something that may be; true when the phone is free.
+    var giveWay: () async -> Bool = { false }
     var outcome: (CloudTask) -> Outcome = { _ in Outcome(status: "failed", answer: "", error: "no run", steps: 0) }
     var stop: () async -> Void = {}
     var lastScreen: () -> Data? = { nil }
@@ -183,6 +185,7 @@ import Foundation
         }
         let needed = Self.screenless.contains(task.kind) ? [] : ["screen_capture", "hid_board", "pointer"]
         let missing = capabilities().filter { needed.contains($0.key) && $0.value != "available" }
+        if running(), missing.isEmpty { _ = await giveWay() }
         if running() || !missing.isEmpty {
             let why = running() ? "busy" : "unavailable: " + missing.keys.sorted().joined(separator: ", ")
             await report(task.id, ["status": "retry_pending", "error_code": running() ? "device_busy" : "capability_unavailable", "detail": why])

@@ -1776,6 +1776,26 @@ extension AppModel {
         #endif
     }
 
+    /// 270 (大藍 269, 12-28: the weather question Muse gave at 11:52:15 began at 11:55:09, the watch's own look for
+    /// unread chats holding the phone): that look, and no other run of the watch's (a reply half typed is finished), is
+    /// given up when the server has a task. True when the phone is free.
+    func watchGivesWay() async -> Bool {
+        guard watching, watchLooking, agent.running || startingAgent else { return false }
+        watchGaveWayAt = now()
+        DebugLog.write("watch: the server has a task; the look for unread chats is given up for it")
+        runStartGate.cancel()
+        agent.stop()
+        try? await Task.sleep(nanoseconds: 100_000_000)  // as in stopAgent: a gesture in flight ends first
+        for _ in 0..<50 where agent.running || startingAgent { try? await Task.sleep(nanoseconds: 100_000_000) }
+        if board.connected && !MockMode.on {
+            do { try await pointer.reset() } catch { DebugLog.write("watch: release failed: \(error.localizedDescription)") }
+        }
+        return !agent.running && !startingAgent
+    }
+
+    /// The moments between giving way and the server's task being held (CloudBridge.current): no check starts in them.
+    var watchJustGaveWay: Bool { now() - watchGaveWayAt < 8 }
+
     private func watchLoop() async {
         var gate = WatchCheckGate()
         var baseline: Data?, changedAt: Double?, lastCheck = -Double.infinity, quietUntil = 0.0, failures = 0
@@ -1794,7 +1814,7 @@ extension AppModel {
             }
             DeviceLock.parked = false
             if UIApplication.shared.applicationState != .active { frontSince = nil }
-            if agent.running || startingAgent || help != nil || cloudHoldsPhone {
+            if agent.running || startingAgent || help != nil || cloudHoldsPhone || watchJustGaveWay {
                 baseline = nil  // a check (or a question to the user) is under way
             } else if !MockMode.on && !(board.connected && feed.watchable) {
                 watchStatus = String(localized: "Waiting for the board and Screen Mirroring…")
@@ -2152,14 +2172,34 @@ extension AppModel {
             // Stop on the destination before the actor can return to the list and consume its unread badge.
             // A local title is only a navigation hint: readChat independently verifies the actual destination.
             // Which chat to open depends on the red badges now, never on the last check: no learned route.
-            guard let opened = await watchRun(WatchSettings.openTask(rules), plan: WatchSettings.openPlan(rules),
-                                             navigation: rules, learnedRoutes: false) else { return (false, false) }
-            guard let open = WatchReport.openedChat(opened).map({ WatchReport.listed($0, rules.targets) }), !open.isEmpty
-            else { return (true, false) }  // nothing unread
-            watchSelfOpened = (open, now())
-            rest(open, rules)
-            guard let look = await readChat(open) else { return skipUnread(open, rules) }
-            (chat, screen) = (open, look)
+            // 270: with one chat chosen there is nothing to choose: the phone walks to it by itself and reads it. The model
+            // looks only when that did not get there.
+            var walked: WatchReport.Screen?
+            if rules.single, let only = rules.targets.first {
+                DebugLog.write("watch: a screen not told; walking to \(only), the one chat chosen, without the model")
+                afterPhoneTask = true  // no click at the back arrow's place on a screen that is not known
+                let look: () async -> Data? = { [weak self] in
+                    guard let self else { return nil }
+                    let since = now()
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    await self.feed.afterAction(since: since)
+                    return self.feed.frame
+                }
+                if await walkToChat(only, look: look) { walked = await readChat(only) }
+            }
+            if let walked, let only = rules.targets.first {
+                watchSelfOpened = (only, now())
+                (chat, screen) = (only, walked)
+            } else {
+                guard let opened = await watchRun(WatchSettings.openTask(rules), plan: WatchSettings.openPlan(rules),
+                                                 navigation: rules, learnedRoutes: false) else { return (watchJustGaveWay, false) }
+                guard let open = WatchReport.openedChat(opened).map({ WatchReport.listed($0, rules.targets) }), !open.isEmpty
+                else { return (true, false) }  // nothing unread
+                watchSelfOpened = (open, now())
+                rest(open, rules)
+                guard let look = await readChat(open) else { return skipUnread(open, rules) }
+                (chat, screen) = (open, look)
+            }
             #endif
         }
         return await finishCheck(chat: chat, screen: screen, rules: rules)
@@ -3221,6 +3261,9 @@ extension AppModel {
         guard watching, !Task.isCancelled else { return nil }
         let began = now(), calls = LLMClient.requests
         defer { logWatchTiming(plan.isEmpty ? "task run" : "fixed-plan run", since: began, calls: calls) }
+        watchLooking = navigation != nil  // 270
+        agent.keepsLimit = navigation != nil
+        defer { (watchLooking, agent.keepsLimit) = (false, false) }
         let words = WatchSettings.privateWords, numbers = WatchSettings.blockNumbers
         let completion: ((Data) -> String?)?
         if returning {

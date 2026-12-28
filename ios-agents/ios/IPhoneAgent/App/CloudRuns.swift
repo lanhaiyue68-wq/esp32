@@ -38,6 +38,7 @@ extension AppModel {
         return
         #endif
         cloud.running = { [weak self] in (self?.agent.running ?? false) || (self?.startingAgent ?? false) }
+        cloud.giveWay = { [weak self] in await self?.watchGivesWay() ?? false }  // 270
         cloud.start = { [weak self] task, approve in
             guard let self else { return }
             // User 11-15: an app the task needs and the phone lacks is asked about through the cloud (install_app).
@@ -185,7 +186,8 @@ extension AppModel {
             "pointer": say(pointer.calibrated),
             "model": say(settings.isConfigured),
             "app_foreground": say(UIApplication.shared.applicationState == .active),
-            "agent": agent.running || startingAgent ? "busy" : "idle",
+            // 270: the watch's own look for unread chats gives way (watchGivesWay); called busy, the server kept its task back
+            "agent": (agent.running || startingAgent) && !watchLooking ? "busy" : "idle",
             "thermal": ["nominal", "fair", "serious", "critical"][min(3, ProcessInfo.processInfo.thermalState.rawValue)],
         ].merging(xiaolanCapabilities()) { _, own in own }
     }

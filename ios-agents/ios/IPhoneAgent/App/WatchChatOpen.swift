@@ -170,6 +170,10 @@ import Foundation
         for old in kept.dropLast(10) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(old)) }
     }
 
+    /// 270: how often, and how far apart, a screen that is neither a chat nor the list is looked at again.
+    static let unknownLooks = 3
+    static var unknownPause: UInt64 = 2_000_000_000
+
     /// One tap on the marked row of the list, verified by the destination's title on a fresh frame. Already in a
     /// listed chat: inChat, and the caller goes back to the list first (or reads it, if this watch just opened it).
     /// `title`: the listed chat on screen; `anyTitle`: any chat's title on screen (never the list's).
@@ -188,8 +192,21 @@ import Foundation
             guard allowed() else { return .deferred }
             guard let frame = screen.frame else { return .fallback }
             if let chat = title(frame) { return .inChat(chat) }
+            var seen = inspectList?(frame) ?? unread(in: frame, rules: rules, missed: missed)
+            // 270 (大藍 269, 12-28 11:52: another group's banner lay over the owner's chat's title, so the screen was no
+            // chat and no list; the model was sent to look, 174 s and 27 calls through four other chats, the owner's
+            // task waiting for the phone all the while): a banner is gone in five seconds, so the screen is looked at
+            // again before it is called unknown.
+            for _ in 0..<unknownLooks where seen == .unknown {
+                try? await Task.sleep(nanoseconds: unknownPause)
+                await screen.afterAction(since: now())
+                guard allowed() else { return .deferred }
+                guard let later = screen.frame else { break }
+                if let chat = title(later) { return .inChat(chat) }
+                seen = inspectList?(later) ?? unread(in: later, rules: rules, missed: missed)
+            }
             let point: CGPoint, landed: (Data) -> String?
-            switch inspectList?(frame) ?? unread(in: frame, rules: rules, missed: missed) {
+            switch seen {
             case .none: return .nothing
             case .unknown: return .fallback
             case .row(let chat, let p):
