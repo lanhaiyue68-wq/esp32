@@ -920,15 +920,28 @@ enum XiaoLanMediaFind {
         return title.isEmpty ? nil : title
     }
 
+    /// 276 (小藍 274 on the iPad, 12-29 07:25 Taipei, the owner's forwarded 「群聊的聊天记录」: its keyboard put down, the
+    /// window read once more, and the card on it 「没在聊天里找到」): the title is read off the screen twice, and had to come
+    /// out the same letter for letter. The start of the title with one letter read another way (two in a line of twelve or
+    /// more), a line of five or more, as long as the title's own first line can be.
+    static func cardTitleAlike(_ line: String, _ title: String) -> Bool {
+        let t = Array(line.filter { !$0.isWhitespace }), want = Array(title.filter { !$0.isWhitespace })
+        guard t.count >= 5, t.count <= want.count else { return false }
+        return zip(t, want).filter { $0 != $1 }.count <= (t.count >= 12 ? 2 : 1)
+    }
+
     /// 198: where to click a card on the window: its first title words (the start of `title`), the `rank`-th from the
     /// newest; window fractions.
     static func cardSpot(_ rows: [[Piece]], title: String, rank: Int) -> CGPoint? {
         let want = title.filter { !$0.isWhitespace }
-        let hits = rows.joined().filter { p in
+        let there = rows.joined().filter { (0.12...0.62).contains(Double($0.box.minX)) && (0.08...0.93).contains(Double($0.box.midY)) }
+            .sorted { $0.box.midY > $1.box.midY }
+        var hits = there.filter { p in
             let t = p.text.filter { !$0.isWhitespace }
-            return t.count >= 3 && want.hasPrefix(t) && (0.12...0.62).contains(Double(p.box.minX))
-                && (0.08...0.93).contains(Double(p.box.midY))
-        }.sorted { $0.box.midY > $1.box.midY }
+            return t.count >= 3 && want.hasPrefix(t)
+        }
+        // 276: none read just as before — one a letter off (cardTitleAlike)
+        if hits.isEmpty { hits = there.filter { cardTitleAlike($0.text, want) } }
         guard let p = rank < hits.count ? hits[rank...].first : hits.first else { return nil }
         return CGPoint(x: p.box.midX, y: p.box.midY)
     }

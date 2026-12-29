@@ -1143,7 +1143,18 @@ extension AppModel {
     private func paneMediaCard(_ job: MediaJob, _ look: PaneLook, title: String) async -> (seen: String?, why: String?) {
         var look = look
         for attempt in 0..<2 {
-            guard let spot = XiaoLanMediaFind.cardSpot(look.rows, title: title, rank: job.rank) else {
+            var found = XiaoLanMediaFind.cardSpot(look.rows, title: title, rank: job.rank)
+            if found == nil {
+                // 276: not on this reading of the window — what was read is logged, and the window read once more
+                let read = look.rows.joined().suffix(14).map { "「\($0.text.prefix(14))」" }.joined()
+                DebugLog.write("watch: \(job.app.rawValue): \(job.chat): the card 「\(title.prefix(20))」 not among \(read); the window read once more")
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                if let again = await paneMediaChatSoon(job) {
+                    look = again
+                    found = XiaoLanMediaFind.cardSpot(look.rows, title: title, rank: job.rank)
+                }
+            }
+            guard let spot = found else {
                 return (nil, "没在聊天里找到这张卡片（「\(title.prefix(20))」）")
             }
             guard await paneTap(spot, in: look.rect, wide: 0.05, tall: 0.006),
