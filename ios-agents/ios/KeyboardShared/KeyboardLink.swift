@@ -27,6 +27,8 @@ enum KeyboardLink {
         /// went nowhere (`doneBlank`). 小藍's sends to WeChat and WeCom, whose fields do show their words (185, 188
         /// B41, 198 B10). Absent in older apps' jobs and in 大藍's typing: as before.
         var strict: Bool? = nil
+        /// Picked mentions required in the focused field before a WeChat send.
+        var mentionCount: Int? = nil
     }
 
     /// 238: a field that shows no words around its caret (`Job.strict`).
@@ -204,6 +206,12 @@ enum KeyboardLink {
         guard s.contains("\u{2005}") else { return false }
         let parts = s.components(separatedBy: "\u{2005}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         return !parts.isEmpty && parts.count <= 5 && parts.allSatisfy { ($0.hasPrefix("@") || $0.hasPrefix("＠")) && (2...31).contains($0.count) }
+    }
+
+    static func hasPickedMentions(_ count: Int, before: String?, after: String?) -> Bool {
+        guard let before, (1...5).contains(count), (after ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              mentionsOnly(before), before.hasSuffix("\u{2005}") else { return false }
+        return before.split(separator: "\u{2005}").count == count
     }
 
     static func fieldMatches(_ text: String, before: String?, after: String?) -> Bool {

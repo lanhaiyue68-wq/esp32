@@ -105,7 +105,7 @@ import XCTest
     func testTheWordsAfterAMention() {
         XCTAssertEqual(XiaoLanPanes.withoutMentions("大家好 @陈小宝", ["陈小宝"]), "大家好")
         XCTAssertEqual(XiaoLanPanes.withoutMentions("@陈小宝 @老王 晚上开会", ["老王", "陈小宝"]), "晚上开会")
-        XCTAssertEqual(XiaoLanPanes.withoutMentions("@陈小宝", ["陈小宝"]), "@陈小宝", "nothing said besides: as written")
+        XCTAssertEqual(XiaoLanPanes.withoutMentions("@陈小宝", ["陈小宝"]), "", "the selected name is already in the field")
         XCTAssertEqual(XiaoLanPanes.withoutMentions("大家好", ["陈小宝"]), "大家好")
     }
 

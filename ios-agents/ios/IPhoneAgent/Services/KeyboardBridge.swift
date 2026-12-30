@@ -69,7 +69,7 @@ import Network
     /// 238: `strict`, the text must show in the keyboard's field before its return goes (小藍's sends); a keyboard whose
     /// field showed nothing types no return and `lastBlank` says so: nothing went anywhere, and it may be typed again.
     func type(_ text: String, enter: Bool, within seconds: Double, dismiss: Bool = false, clear: Bool = false,
-              strict: Bool = false) async -> Bool {
+              strict: Bool = false, mentionCount: Int? = nil) async -> Bool {
         // 218: the keyboard's typing, its return and its going down are Echo's own doing, as the pointer's are (a
         // keyboard that goes down after a long reply is no hand's: AppModel.paneNoteHand); counted till it is done
         CommandChannel.lastActedAt = Date().timeIntervalSince1970
@@ -77,7 +77,7 @@ import Network
         start()
         let job = KeyboardLink.Job(id: UUID().uuidString.prefix(8).lowercased(), text: text, enter: enter,
                                    dismiss: dismiss ? true : nil, clear: clear ? true : nil,
-                                   strict: strict && enter && !text.isEmpty ? true : nil)
+                                   strict: strict && enter && !text.isEmpty ? true : nil, mentionCount: mentionCount)
         lastBlank = false
         pending.append(job)
         queuedAt[job.id] = Date()

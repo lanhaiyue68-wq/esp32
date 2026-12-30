@@ -2611,17 +2611,28 @@ extension AppModel {
         return (nil, nil)
     }
 
+    private func picker(_ l: PaneLook) -> (title: Double, search: CGPoint)? {
+        XiaoLanPanes.mentionSheet(l.rows, pixels: WatchOCR.Pixels(l.crop))
+    }
+
+    private func backInGroup(_ l: PaneLook, chat: String) -> Bool {
+        guard case .chat(let title) = l.view, WatchChatOpen.sameChat(WatchOCR.titled(title).name, listName: chat),
+              let px = WatchOCR.Pixels(l.crop), XiaoLanPanes.sheetClose(px) == nil else { return false }
+        return XiaoLanPanes.mentionSheet(l.rows, pixels: px) == nil
+    }
+
     /// 277: `names` mentioned in the open group's field, one after another, from WeChat's 「选择提醒的人」 (the steps walked by
     /// hand on 12-30: 「@」, the sheet, its search box, the name, its row; the field then holds 「@昵称 」 with the keyboard
     /// up). nil: all of them in; otherwise why not, the sheet closed, and nothing is to be sent.
     private func paneMention(_ names: [String], _ look: PaneLook, chat: String) async -> String? {
         for name in names.prefix(5) {
             guard await typeWithLanAgentKeyboard("@", enter: false) else { return "没有打出「@」，没有发" }
-            guard let sheet = await paneLook(look.side, after: now(), tries: 5, until: { XiaoLanPanes.mentionSheet($0.rows) != nil }),
-                  let spot = XiaoLanPanes.mentionSheet(sheet.rows) else {
-                DebugLog.write("watch: \(chat): 「@」 brought no list of members up")
-                return "打了「@」，没有跳出选人的名单，没有发"
+            guard let sheet = await paneLook(look.side, after: now(), tries: 5, until: { picker($0) != nil }),
+                  let spot = picker(sheet) else {
+                DebugLog.write("watch: \(chat): picker not recognized after @; no member searched")
+                return "已输入「@」，未能识别选人界面，还没搜索群成员，没有发"
             }
+            guard sheet.rect == look.rect else { return "选人时窗口位置变了，没有发" }
             var row = XiaoLanPanes.mentionRow(name, sheet.rows, under: spot.title)
             if row == nil {
                 var up = false
@@ -2634,8 +2645,8 @@ extension AppModel {
                     return "选人名单里没打出「\(name)」，没有发"
                 }
                 if let found = await paneLook(look.side, after: now(), tries: 4, until: { l in
-                    XiaoLanPanes.mentionSheet(l.rows).map { XiaoLanPanes.mentionRow(name, l.rows, under: $0.title) != nil } ?? false
-                }), let there = XiaoLanPanes.mentionSheet(found.rows) {
+                    picker(l).map { XiaoLanPanes.mentionRow(name, l.rows, under: $0.title) != nil } ?? false
+                }), found.rect == look.rect, let there = picker(found) {
                     row = XiaoLanPanes.mentionRow(name, found.rows, under: there.title)
                 }
             }
@@ -2644,10 +2655,10 @@ extension AppModel {
                 await paneCloseMention(look)
                 return "「\(chat)」里没找到「\(name)」（或有两个同名的），没有艾特，也没有发"
             }
-            guard let back = await paneLook(look.side, after: now(), tries: 4, until: { XiaoLanPanes.mentionSheet($0.rows) == nil }),
-                  XiaoLanPanes.mentionSheet(back.rows) == nil else {
+            guard let back = await paneLook(look.side, after: now(), tries: 4, until: { backInGroup($0, chat: chat) }),
+                  back.rect == look.rect, backInGroup(back, chat: chat) else {
                 await paneCloseMention(look)
-                return "选了「\(name)」，名单没有收起来，没有发"
+                return "选了「\(name)」，未能确认已回到原群，没有发"
             }
             DebugLog.write("watch: \(chat): 「\(name)」 picked from the list of members")
         }
@@ -2656,8 +2667,8 @@ extension AppModel {
 
     /// 277: that sheet closed by the ⌄ at its top left.
     private func paneCloseMention(_ look: PaneLook) async {
-        guard let l = await paneLook(look.side, after: now(), tries: 2, until: { XiaoLanPanes.mentionSheet($0.rows) != nil }),
-              let sheet = XiaoLanPanes.mentionSheet(l.rows) else { return }
+        guard let l = await paneLook(look.side, after: now(), tries: 2, until: { picker($0) != nil }),
+              l.rect == look.rect, let sheet = picker(l) else { return }
         _ = await paneTap(CGPoint(x: 0.073, y: sheet.title), in: look.rect, wide: 0.02)
         await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
     }
@@ -3307,7 +3318,10 @@ extension AppModel {
                           hasMorePending: Bool = false, route: GroupRoute? = nil, asked: String = "", at: [String] = [], _ state: inout PaneWatchState) async -> (ok: Bool, why: String, shown: PaneLook?) {
         // 277: those to mention are picked from WeChat's own list; the 「@名字」 written in the words is not typed then
         let mention = !at.isEmpty && app == .wechat && quote.isEmpty && route == nil
-        let text = mention ? XiaoLanPanes.withoutMentions(text, at) : text
+        if mention && at.count > 5 { return (false, "一次最多艾特五人，没有发", nil) }
+        let body = mention ? XiaoLanPanes.withoutMentions(text, at) : text
+        // Keep a nonempty signature for receipt checks even for a mention with no message after it.
+        let text = mention && body.isEmpty ? at.map { "@" + $0 }.joined(separator: " ") : body
         if (app == .wechat && GroupRoute.generic(WatchOCR.titled(chat).name)) != (route != nil) {
             return (false, "无法确认原群，已停止发送", nil)
         }
@@ -3968,9 +3982,13 @@ extension AppModel {
         // 277: those to mention first; one who is not on the list, and nothing goes
         if mention {
             if let why = await paneMention(at, look, chat: chat) {
-                try? await pointer.key("cmd+a")
-                try? await pointer.key("backspace")
-                _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
+                // The picker may still be visible. Never select all or delete in an unidentified field.
+                if let back = await paneLook(look.side, after: now(), tries: 2, until: { backInGroup($0, chat: chat) }),
+                   back.rect == look.rect, backInGroup(back, chat: chat), await smallKeyboard(up: true, within: 0.5) {
+                    try? await pointer.key("cmd+a")
+                    try? await pointer.key("backspace")
+                    _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
+                }
                 return (false, why, nil)
             }
         }
@@ -3990,7 +4008,13 @@ extension AppModel {
         // field — 小藍's keyboard often cannot read WeChat's field back (no words around the caret, hasText false)
         // though what it types goes in. The text was taken out and typed again for nothing (4–6 s), and twice the
         // second try read nothing either and the message was not sent. A field that shows nothing is sent as before.
-        var returned = await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
+        var returned = await keyboardBridge.type(body, enter: true, within: 5, dismiss: true,
+                                                 mentionCount: mention ? at.count : nil)
+        if mention && !returned {
+            // A plain-text retry would lose the selected members. An older identical line is not a receipt.
+            if keyboardBridge.lastBlank { return (false, "没有核对到已选的群成员，没有发", nil) }
+            return (false, "无法确认艾特消息是否发出，请核对原群，不要自动重发", nil)
+        }
         // 238 (Echo 237, 12-09 03:41Z and 04:14Z: two messages 「sent」 by a keyboard whose field showed nothing, seen
         // nowhere after): the keyboard says its text went nowhere — no return was pressed, nothing can have gone —
         // so the field is clicked and the text typed once more, whether or not the field was clicked before

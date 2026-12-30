@@ -127,6 +127,15 @@ final class KeyboardViewController: UIInputViewController {
                 }
                 return
             }
+            if let count = job.mentionCount {
+                guard job.enter, job.clear != true, KeyboardLink.hasPickedMentions(count,
+                        before: self.textDocumentProxy.documentContextBeforeInput,
+                        after: self.textDocumentProxy.documentContextAfterInput) else {
+                    self.status.text = "\(Self.name)：未能核對已選的群成員，沒有發送"
+                    self.exchange(KeyboardLink.doneBlank(job.id)) { _ in self.busy = false }
+                    return
+                }
+            }
             // A return alone (the iPhone watch's own return, a search's return): as before, at once.
             // 234 (R11 19:37:27): clear the stale "已填入：..." label once Return sends so vision done-check never
             // mistakes the keyboard's old status bar for an unsent draft.

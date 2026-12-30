@@ -1845,17 +1845,46 @@ enum EchoPage {
     /// 277 (the owner, 12-30: 「我說艾特，就是要艾特群里面那個人，不是說讓你直接發一個艾特」; walked by hand that day in 测试群,
     /// nothing sent): 「@」 typed in a group brings 「选择提醒的人」 up as a sheet, its search box 0.060 of the window under
     /// that title. nil: no such sheet.
-    static func mentionSheet(_ rows: [[Piece]]) -> (title: Double, search: CGPoint)? {
-        guard let p = rows.joined().first(where: { p in
-            let t = p.text.filter { !$0.isWhitespace }
-            return (t.contains("选择提醒的人") || t.contains("選擇提醒的人")) && Double(p.box.midY) < 0.6
-        }) else { return nil }
-        let title = Double(p.box.midY)
-        let word = rows.joined().first { q in
-            ["搜索", "搜尋"].contains(q.text.filter { !$0.isWhitespace }) && Double(q.box.midY) > title + 0.03 && Double(q.box.midY) < title + 0.09
+    static func mentionSheet(_ rows: [[Piece]], pixels: WatchOCR.Pixels? = nil) -> (title: Double, search: CGPoint)? {
+        let pieces = Array(rows.joined())
+        func compact(_ p: Piece) -> String { p.text.filter { !$0.isWhitespace } }
+        func spot(_ y: Double, _ search: Double? = nil) -> (Double, CGPoint) {
+            (y, CGPoint(x: 0.70, y: search ?? y + 0.060))
         }
-        // its right half: a click on the magnifier and 「搜索」 in the middle twice brought no keyboard, one right of them did
-        return (title, CGPoint(x: 0.70, y: word.map { Double($0.box.midY) } ?? title + 0.060))
+        // Vision can split one heading into several observations on the same baseline.
+        for p in pieces where compact(p).hasPrefix("选") || compact(p).hasPrefix("選") {
+            let y = Double(p.box.midY)
+            guard (0.10...0.59).contains(y) else { continue }
+            let header = pieces.filter { abs(Double($0.box.midY) - y) < 0.012 }
+            let center = header.filter { $0.box.midX > 0.24 && $0.box.midX < 0.76 }.sorted { $0.box.minX < $1.box.minX }
+            guard ["选择提醒的人", "選擇提醒的人"].contains(center.map(compact).joined()) else { continue }
+            let multi = header.contains { $0.box.midX > 0.78 && ["多选", "多選"].contains(compact($0)) }
+            let search = pieces.first { q in
+                ["搜索", "搜尋"].contains(compact(q)) && abs(Double(q.box.midY) - y - 0.060) < 0.025 && abs(q.box.midX - 0.5) < 0.22
+            }
+            if multi || search != nil { return spot(y, search.map { Double($0.box.midY) }) }
+        }
+        // A dimmed sheet alone may be a chat. Check the disclosure, heading, right button and both
+        // sides of the inset search bar. The pointer can hide the magnifier. Never infer a name here.
+        guard let px = pixels, let close = sheetClose(px) else { return nil }
+        let y = Double(close.y)
+        guard (0.15...0.55).contains(y) else { return nil }
+        func gray(_ x: Double, _ dy: Double) -> Int {
+            let c = px.rgb(x, y + dy)
+            return (c.0 + c.1 + c.2) / 3
+        }
+        func ink(_ left: Double, _ right: Double) -> Bool {
+            for x in stride(from: left, through: right, by: 0.004) {
+                for dy in stride(from: -0.010, through: 0.010, by: 0.001) where gray(x, dy) < 120 { return true }
+            }
+            return false
+        }
+        guard ink(0.055, 0.095), ink(0.38, 0.46), ink(0.54, 0.62), ink(0.86, 0.96) else { return nil }
+        for x in [0.08, 0.20, 0.80, 0.92] {
+            guard gray(x, 0.022) > 246, gray(x, 0.096) > 246,
+                  (215...244).contains(gray(x, 0.052)), (215...244).contains(gray(x, 0.066)) else { return nil }
+        }
+        return spot(y)
     }
 
     /// The row of `name` on that sheet: the name shown there, or the 「昵称：」／「群昵称：」 under it. Two rows of one name, or
@@ -1866,11 +1895,13 @@ enum EchoPage {
         guard !want.isEmpty else { return nil }
         let pieces = rows.joined().filter { Double($0.box.midY) > title + 0.085 && Double($0.box.minX) > 0.12 && Double($0.box.minX) < 0.6 }
         let shown = pieces.filter { plain($0.text) == want }
-        if shown.count == 1 { return CGPoint(x: 0.45, y: shown[0].box.midY) }
-        guard shown.isEmpty else { return nil }
         let called = pieces.filter { p in
             let t = plain(p.text)
             return ["昵称：", "昵称:", "昵稱：", "群昵称：", "群昵称:"].contains { t.hasPrefix($0) && String(t.dropFirst($0.count)) == want }
+        }
+        if let one = shown.first {
+            guard shown.count == 1, called.allSatisfy({ abs($0.box.midY - one.box.midY) < 0.035 }) else { return nil }
+            return CGPoint(x: 0.45, y: one.box.midY)
         }
         return called.count == 1 ? CGPoint(x: 0.45, y: max(title + 0.10, called[0].box.midY - 0.015)) : nil
     }
@@ -1880,11 +1911,12 @@ enum EchoPage {
         var t = text
         for n in names.sorted(by: { $0.count > $1.count }) {
             for at in ["@", "＠"] {
-                for tail in ["\u{2005}", " ", ""] { t = t.replacingOccurrences(of: at + n + tail, with: "") }
+                let token = NSRegularExpression.escapedPattern(for: at + n)
+                t = t.replacingOccurrences(of: token + #"(?=$|[\s@＠，。！？、,.!?])\s*"#, with: "", options: .regularExpression)
             }
         }
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? text : t  // a mention with nothing said: as it was written
+        return t  // a picked mention needs no copy of its name typed after it
     }
 
     static func searchBox(_ rows: [[Piece]]) -> CGPoint? {
