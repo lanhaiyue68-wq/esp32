@@ -151,6 +151,10 @@ import Foundation
     /// 小藍's page — and was dropped; the line was opened and asked again 14 s later): an order handed back unsent, with
     /// nothing typed, goes first again, its turn and tally kept.
     func retry(_ c: Command) {
+        if isStopped(c.deliveryId) {
+            finish(c, ok: false, reason: Self.stopReason)
+            return
+        }
         pending.insert(c, at: 0)
     }
 
@@ -609,7 +613,41 @@ import Foundation
 
     /// Takes a packet from the server: queues what watch types and answers the rest. Returns what went back at once
     /// (the receipt first, then results of orders done on the spot).
+    static let stopReason = "已按原单停止，未发送"
+    private static let stoppedKey = "echo.stopped.v280"
+
+    func isStopped(_ id: String) -> Bool {
+        guard !id.isEmpty else { return false }
+        return UserDefaults.standard.stringArray(forKey: Self.stoppedKey)?.contains(id) == true
+    }
+
+    /// Same delivery across the socket and heartbeat. Only the original command can report its result.
+    func stopDelivery(_ id: String) {
+        guard UUID(uuidString: id) != nil else { return }
+        if !isStopped(id) {
+            var ids = UserDefaults.standard.stringArray(forKey: Self.stoppedKey) ?? []
+            ids.append(id)
+            UserDefaults.standard.set(Array(ids.suffix(512)), forKey: Self.stoppedKey)
+        }
+        let removed = pending.filter { $0.deliveryId == id }
+        pending.removeAll { $0.deliveryId == id }
+        for c in removed { finishStopped(c) }
+    }
+
+    func finishStopped(_ c: Command) {
+        switch RelayLedger.shared.prior(c.deliveryId) {
+        case .confirmed: finish(c, ok: true)
+        case .unknown: finish(c, ok: false, reason: OrderOutcome.unknownMark + "发送结果待核对")
+        case .send: finish(c, ok: false, reason: Self.stopReason)
+        }
+    }
+
     @discardableResult func accept(_ text: String, now: Date = Date()) -> [String] {
+        if text.contains("stopDelivery"), let control = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String],
+           control.count == 1, let id = control["stopDelivery"] {
+            stopDelivery(id)
+            return []
+        }
         let got = Self.incoming(text, app: app)
         var out: [String] = []
         if got.socketType == Self.listSocket, !got.messageId.isEmpty, let r = Self.receiptPacket(got.messageId) { out.append(r) }
@@ -752,6 +790,10 @@ import Foundation
         if tallies[c.key] == nil { tallies[c.key] = Tally(left: 0, messageId: c.messageId, type: c.type, raw: c.raw, started: now) }
         tallies[c.key]?.left += 1
         pending.append(c)
+        if isStopped(c.deliveryId) {
+            stopDelivery(c.deliveryId)
+            return
+        }
         OrderLedger.received(c, label: XiaoLanOrders.label(c.type, app) ?? "\(c.type)", now: now.timeIntervalSince1970)  // 199
     }
 

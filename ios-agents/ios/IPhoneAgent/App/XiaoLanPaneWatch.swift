@@ -1040,7 +1040,7 @@ extension AppModel {
     /// newest line already shows the text (it went after all: the caller's own check says so) — unless the keyboard
     /// answered before any return (`noReturn`: nothing went, an older line that ends alike proves nothing) — nor when
     /// the window shows another chat. True: typed and sent this time.
-    func paneRetypeAfterFieldTap(_ side: Int, _ text: String, _ chat: String, noReturn: Bool) async -> Bool {
+    func paneRetypeAfterFieldTap(_ side: Int, _ text: String, _ chat: String, noReturn: Bool, deliveryId: String = "") async -> Bool {
         guard let l = await paneLook(side, after: now(), tries: 2, until: { _ in true }), case .chat(let t) = l.view,
               WatchChatOpen.sameChat(WatchOCR.titled(t).name, listName: chat) else { return false }
         let sig = XiaoLanSelf.sendSignature(text)
@@ -1058,6 +1058,7 @@ extension AppModel {
         try? await pointer.key("backspace")
         try? await Task.sleep(nanoseconds: XiaoLanPanes.keysLand)  // 239: the keys land before the text (keysLand)
         guard await showLanAgentKeyboard() else { return false }
+        guard !chatTool.isStopped(deliveryId) else { return false }
         // 239: not strict (238's strict sends taken back: see the send's own note)
         return await keyboardBridge.type(text, enter: true, within: 5, dismiss: true)
     }
@@ -3147,6 +3148,7 @@ extension AppModel {
     /// A server order. Sending a message is done in its app's window; anything else goes the usual way (runOrder).
     private func paneOrder(_ order: ChatToolLink.Command, _ state: inout PaneWatchState) async {
         let link = order.app == .wework ? weworkTool : chatTool
+        if link.isStopped(order.deliveryId) { link.finishStopped(order); return }
         // 246: the window kept from a send is for the next send to that chat only; any other order in between drops it
         if let s = state.lastShown, s.app != order.app || s.chat != order.chat { state.lastShown = nil }
         // 199 (Echo 198 11-28 18:36: WeChat logged out on the iPad — its QR code page — and the orders after it kept failing
@@ -3251,8 +3253,13 @@ extension AppModel {
             : link.pending.filter { $0 != order && $0.app == order.app && $0.chat == order.chat && $0.quote == order.quote }.count
         let moreForChat = link.pending.contains { $0 != order && $0.app == order.app && $0.chat == order.chat }
         var sent = await paneSend(order.text, to: order.chat, app: order.app, quote: order.quote, quoteFromEnd: 1 + sameKind, hasMorePending: moreForChat, route: order.groupRoute,
-                                  asked: ChatToolLink.isQA(order.messageId) ? order.asked : "", at: order.at, &state)
+                                  asked: ChatToolLink.isQA(order.messageId) ? order.asked : "", at: order.at, deliveryId: order.deliveryId, &state)
         RelayLedger.shared.finish(order.deliveryId, sent: sent.ok, typed: state.typed != typedBefore)
+        if !sent.ok, link.isStopped(order.deliveryId) {
+            state.retried[order.key] = nil
+            link.finishStopped(order)
+            return
+        }
         // 264: the owner answered the line this reply was for by hand — his to give: not tried again, nobody told
         if !sent.ok, sent.why == XiaoLanSelf.ownerAnswered {
             state.retried[order.key] = nil
@@ -3315,7 +3322,9 @@ extension AppModel {
     /// Open `chat` in its app's window (already open, or a row on its list), type `text` and send it. `shown`: the
     /// window showing the line sent (its keyboard is put down after the answer).
     private func paneSend(_ text: String, to chat: String, app: XiaoLanOrders.App, quote: String = "", quoteFromEnd: Int = 1,
-                          hasMorePending: Bool = false, route: GroupRoute? = nil, asked: String = "", at: [String] = [], _ state: inout PaneWatchState) async -> (ok: Bool, why: String, shown: PaneLook?) {
+                          hasMorePending: Bool = false, route: GroupRoute? = nil, asked: String = "", at: [String] = [], deliveryId: String = "", _ state: inout PaneWatchState) async -> (ok: Bool, why: String, shown: PaneLook?) {
+        let deliveryLink = app == .wework ? weworkTool : chatTool
+        if deliveryLink.isStopped(deliveryId) { return (false, ChatToolLink.stopReason, nil) }
         // 277: those to mention are picked from WeChat's own list; the 「@名字」 written in the words is not typed then
         let mention = !at.isEmpty && app == .wechat && quote.isEmpty && route == nil
         if mention && at.count > 5 { return (false, "一次最多艾特五人，没有发", nil) }
@@ -3997,6 +4006,8 @@ extension AppModel {
             _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
             return (false, why, nil)
         }
+        // The keyboard submits text and Return as one operation. After this boundary only a receipt counts.
+        if deliveryLink.isStopped(deliveryId) { return (false, ChatToolLink.stopReason, nil) }
         state.mentioned = mention
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
         state.typedTexts.removeAll { now() - $0.at > XiaoLanSelf.typedWindow }
@@ -4029,7 +4040,7 @@ extension AppModel {
         // focused, not clicked; what was typed then showed nowhere on the screen (tried by hand 16:58: typed with no
         // click, nothing in the field; after a click on the field, the words went in): the field never clicked in
         // this send and nothing quoted, it is clicked and the text typed once more.
-        if !returned, !fieldTapped || blank, !quoted, await paneRetypeAfterFieldTap(look.side, text, chat, noReturn: noReturn) { returned = true }
+        if !returned, !deliveryLink.isStopped(deliveryId), !fieldTapped || blank, !quoted, await paneRetypeAfterFieldTap(look.side, text, chat, noReturn: noReturn, deliveryId: deliveryId) { returned = true }
         guard returned else {
             // 238: said nowhere twice (or quoted, where the field is not cleared for another try): nothing was typed,
             // nothing is in the field to empty, and the reason says so

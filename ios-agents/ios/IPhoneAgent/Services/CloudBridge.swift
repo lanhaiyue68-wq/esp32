@@ -42,6 +42,7 @@ import Foundation
     var giveWay: () async -> Bool = { false }
     var outcome: (CloudTask) -> Outcome = { _ in Outcome(status: "failed", answer: "", error: "no run", steps: 0) }
     var stop: () async -> Void = {}
+    var stopDelivery: (String) -> Void = { _ in }
     var lastScreen: () -> Data? = { nil }
     /// The network; tests pass their own. (method, path, body) → (HTTP status, body)
     var send: (String, String, [String: Any]?) async throws -> (Int, Data)
@@ -128,6 +129,7 @@ import Foundation
         }
         // A retry and a repeated offer in the same heartbeat share one terminal report.
         // The historical finished entry deliberately omits images and must not race the outbox.
+        for id in (reply["stop_deliveries"] as? [String]) ?? [] { stopDelivery(id) }
         let offered = Self.task(from: reply["task"])
         let retryingOffer = offered.map { pendingReports[$0.id] != nil } ?? false
         await flushPendingReports()

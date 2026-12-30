@@ -76,11 +76,16 @@ struct GroupRoute: Codable, Equatable {
         }
         store.set(entries, forKey: key)
     }
-    func begin(_ id: String) -> Decision {
+    func prior(_ id: String) -> Decision {
         if id.isEmpty { return .send }
         if let prior = (store.dictionary(forKey: key) as? [String: Double])?[id] {
             return prior > 0 ? .confirmed : .unknown
         }
+        return .send
+    }
+    func begin(_ id: String) -> Decision {
+        let existing = prior(id)
+        guard !id.isEmpty, existing == .send else { return existing }
         update(id, value: -Date().timeIntervalSince1970)
         return .send
     }

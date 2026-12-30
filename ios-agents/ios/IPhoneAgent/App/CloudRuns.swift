@@ -84,6 +84,10 @@ extension AppModel {
     /// 229: the bridge's hooks for 小藍 — its three kinds, its own busy flag and outcome.
     func connectXiaoLanCloud() {
         cloud.kinds = { XiaoLanCloudState.kinds }
+        cloud.stopDelivery = { [weak self] id in
+            self?.chatTool.stopDelivery(id)
+            self?.weworkTool.stopDelivery(id)
+        }
         cloud.running = { [weak self] in self?.xiaolanCloud.busy ?? false }
         cloud.start = { [weak self] task, _ in self?.xiaolanCloudStart(task) }
         cloud.outcome = { [weak self] _ in

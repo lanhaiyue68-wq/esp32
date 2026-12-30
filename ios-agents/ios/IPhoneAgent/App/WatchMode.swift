@@ -2841,6 +2841,7 @@ extension AppModel {
     /// privacy first, its files fetched first, a read answered with its data bean, a 跟圈 run reported to its backend.
     func runOrder(_ send: ChatToolLink.Command) async {
         let link = send.app == .wework ? weworkTool : chatTool
+        if link.isStopped(send.deliveryId) { link.finishStopped(send); return }
         let label = XiaoLanOrders.label(send.type, send.app) ?? "\(send.type)"
         watchStatus = String(localized: "Server order: \(label) · \(send.chat)")
         DebugLog.write("watch: order \(send.type) (\(send.app.rawValue)) for \(send.chat)")
@@ -2852,7 +2853,7 @@ extension AppModel {
             } else {
                 // 165: 小藍 has no fixed steps for WeChat's @ picker yet: the text goes out without the @.
                 let note = send.at.isEmpty ? "" : ChatToolLink.reasonNoAt
-                let sent = await sendReply(send.text, chat: send.chat, back: !WatchSettings.rules.single)
+                let sent = await sendReply(send.text, chat: send.chat, back: !WatchSettings.rules.single, deliveryId: send.deliveryId)
                 link.finish(send, ok: sent, reason: sent ? note : ChatToolLink.reasonNotSent)
             }
             return
@@ -2964,11 +2965,14 @@ extension AppModel {
     /// Types one message into the chat and sends it (fixed plan, no planner call).
     /// The quick way first when the destination is on screen (its title checked); otherwise, or when any of its checks
     /// fails, the agent run finds the chat and sends.
-    private func sendReply(_ text: String, chat: String, back: Bool, quick: Bool = true, after: WatchReport.Line? = nil) async -> Bool {
+    private func sendReply(_ text: String, chat: String, back: Bool, quick: Bool = true, after: WatchReport.Line? = nil, deliveryId: String = "") async -> Bool {
         guard watching, !Task.isCancelled else { return false }
         guard PrivacyGuard.check(text, words: WatchSettings.privateWords, numbers: WatchSettings.blockNumbers) == nil else { return false }
         if quick {
-            switch await quickSend(text, chat: chat, after: after) {
+            guard !chatTool.isStopped(deliveryId) else { return false }
+            switch await quickSend(text, chat: chat, after: after, deliveryId: deliveryId) {
+            case .sent where chatTool.isStopped(deliveryId): return true
+            case _ where chatTool.isStopped(deliveryId): return false
             case .sent:
                 if back { watchListReturn.pending = chat }
                 return true
@@ -3019,7 +3023,10 @@ extension AppModel {
                 return false
             }
             if let frame = await freshFrame(), let box = WatchOCR.inputBox(frame) { WatchSettings.inputBox = box }
-            switch await quickSend(text, chat: chat, after: after) {
+            guard !chatTool.isStopped(deliveryId) else { return false }
+            switch await quickSend(text, chat: chat, after: after, deliveryId: deliveryId) {
+            case .sent where chatTool.isStopped(deliveryId): return true
+            case _ where chatTool.isStopped(deliveryId): return false
             case .sent, .returned:
                 if back { watchListReturn.pending = chat }
                 return true
@@ -3032,6 +3039,7 @@ extension AppModel {
                 return false
             }
         }
+        guard !chatTool.isStopped(deliveryId) else { return false }
         // Return-sending intentionally ends the send run. Returning is a separate, verified stage.
         let ok = await watchRun(WatchSettings.sendTask(chat: chat, text: text, back: false), plan: WatchSettings.sendPlan(chat: chat, back: false),
                                 stepLimit: 25, returnSends: true, sendTo: chat) != nil
@@ -3047,7 +3055,7 @@ extension AppModel {
     /// whose title is on screen. Each step is checked on the phone and any doubt hands over to the agent run: tap the box; put the text on the pasteboard (Lan Agent in
     /// front for a moment); tap the box again; paste, and go on only if exactly this text newly shows; Return; then
     /// read the chat, and it counts as sent only when the newest own message is this text.
-    private func quickSend(_ text: String, chat: String, after: WatchReport.Line?) async -> QuickSend {
+    private func quickSend(_ text: String, chat: String, after: WatchReport.Line?, deliveryId: String = "") async -> QuickSend {
         // 165: 小藍 has no agent run to type plain ASCII on the board, so all text goes the quick way there.
         guard let box = WatchSettings.inputBox, Pasteboard.needed(text) || WatchSettings.noModel,
               UIApplication.shared.applicationState != .active else { return .notTried }
@@ -3127,10 +3135,12 @@ extension AppModel {
             // the box); the keyboard's own return is what a keyboard sends with in WeChat.
             // Build 117 and 118 on the phone: a return sent together with the text did not send in WeChat (the reply stayed
             // in the box, and the board's Enter did nothing either); a return of its own a moment later did.
+            guard !chatTool.isStopped(deliveryId) else { return .needsInspection }
             var landed = await typeWithLanAgentKeyboard(text, enter: false)
             var keyboardReturned = false
             if landed {
                 try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !chatTool.isStopped(deliveryId) else { return .needsInspection }
                 keyboardReturned = await keyboardBridge.type("", enter: true, within: 4)
                 DebugLog.write("watch: quick send: typed with Lan Agent's keyboard; its return \(keyboardReturned ? "pressed" : "not confirmed")")
             }
@@ -3148,6 +3158,7 @@ extension AppModel {
                 traces.write(feed.frame, kind: "input verification", ["method": .str("quick paste"), "verified": .bool(false)])
                 return .needsInspection
             }
+            guard !chatTool.isStopped(deliveryId) else { return .needsInspection }
             if !keyboardReturned { try await pointer.key("enter") }
             try? await Task.sleep(nanoseconds: 700_000_000)
             var sent = await sentAlready(text, chat: chat, after: after, titleSeen: true)
@@ -3155,11 +3166,13 @@ extension AppModel {
                 // The keyboard's return did not send here: the board's Enter once (an empty box sends nothing, so a
                 // reply that did go out is never sent twice).
                 DebugLog.write("watch: quick send: not seen after the keyboard's return; its return once more")
+                guard !chatTool.isStopped(deliveryId) else { return .needsInspection }
                 _ = await keyboardBridge.type("", enter: true, within: 4)
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 sent = await sentAlready(text, chat: chat, after: after, titleSeen: true)
                 if !sent {
                     DebugLog.write("watch: quick send: still not seen; the board's Enter once")
+                    guard !chatTool.isStopped(deliveryId) else { return .needsInspection }
                     try await pointer.key("enter")
                     try? await Task.sleep(nanoseconds: 700_000_000)
                     sent = await sentAlready(text, chat: chat, after: after, titleSeen: true)
