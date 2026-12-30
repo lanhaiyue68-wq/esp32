@@ -3783,18 +3783,39 @@ extension AppModel {
             guard let px = WatchOCR.Pixels(look.crop), var field = XiaoLanPanes.inputField(px, above: keys.map { $0 - 0.005 } ?? 1) else {
                 return (false, "\(appName)里没找到输入框", nil)
             }
+            // 278 (Echo 277, 12-30 09:35Z, 示例甲's group: the look before told no keyboard; 简体拼音 then rose by itself as the
+            // chat opened, the input bar under it. The looks below read the window's own letters only, half a keyboard's,
+            // and did not tell it: a white key, then a bubble taken for the field, 「输入框没找准」, nothing sent): a keyboard
+            // come up since is looked for on the whole screen as the one before was, put down the same way, and the
+            // field found again at the window's bottom. Once a send.
+            var lowered = false, stuck = false, moved = false
+            func lowerLateKeyboard() async -> CGPoint? {
+                guard !lowered, !followOn, !CandidatePicker.ourKeyboardShown(rows: low), !keyboardBridge.onScreen(),
+                      let frame = feed.frame, await CandidatePicker.keyboardUpOffMain(in: frame) else { return nil }
+                (lowered, stuck) = (true, true)  // until the field is found again at the bottom, nothing is clicked
+                DebugLog.write("watch: \(app.rawValue): a system keyboard came up over \(chat) after it was looked at; switched to 小藍 and put down, the field found again")
+                guard await showLanAgentKeyboard(), await keyboardBridge.type("", enter: false, within: 2, dismiss: true),
+                      await smallKeyboard(up: false, within: 1.5) else { return nil }
+                await feed.settled(quiet: 0.4, least: 0.3, most: 2.0)
+                guard let again = await paneLook(look.side, after: now(), tries: 2, until: { _ in true }),
+                      XiaoLanPanes.keyboardTop(again.rows) == nil, let px = WatchOCR.Pixels(again.crop),
+                      let f = XiaoLanPanes.inputField(px, above: 1), Double(f.y) >= 0.8 else { return nil }
+                (look, low, keys, stuck) = (again, again.rows, nil, false)
+                return f
+            }
             // 186 (B23, Echo 185, 11-26: the field was found on a look taken while a keyboard was still going down —
             // after 小藍 put the system keyboard down, and right after a send — and clicked where it had been: a message
             // bubble twice, then a voice note and a .docx above the bar, which opened): found again on a new look before
             // the click, at the same height; moved, the new place is checked once more; never still, nothing is clicked.
             var still = false
-            for _ in 0..<3 {
+            for _ in 0..<4 {
                 // 188 night: only the window's lower half is read (the field, the quick bar and any keyboard are there;
                 // its picture is whole): the check stays, at about half the reading (0 moves found in 83 WeCom sends)
                 guard let again = await paneLook(look.side, after: now(), tries: 2, band: (0.45, 1), until: { _ in true }),
                       let px2 = WatchOCR.Pixels(again.crop) else { break }
                 let keys2 = XiaoLanPanes.keyboardTop(again.rows)
                 if keys2 != nil, !CandidatePicker.ourKeyboardShown(rows: again.rows) {
+                    if let f = await lowerLateKeyboard() { field = f; continue }
                     DebugLog.write("watch: \(app.rawValue): a system keyboard over \(chat) again before the field's click; not clicked")
                     return (false, "\(appName)的系统键盘又盖住了输入框，没有点", nil)
                 }
@@ -3806,8 +3827,12 @@ extension AppModel {
                 guard let f2 = XiaoLanPanes.inputField(px2, above: keys2.map { $0 - 0.005 } ?? 1) else { break }
                 if abs(Double(f2.y - field.y)) <= 0.01 { still = true; break }
                 DebugLog.write("watch: \(app.rawValue): the field moved (\(String(format: "%.3f", Double(field.y))) → \(String(format: "%.3f", Double(f2.y)))); looked at again")
-                (field, look, low, keys) = (f2, again, again.rows, keys2)
+                (field, look, low, keys, moved) = (f2, again, again.rows, keys2, true)
+                if Double(f2.y) < 0.8, let f = await lowerLateKeyboard() { field = f }
+                if stuck { break }
             }
+            if keys == nil, moved || Double(field.y) < 0.8, let f = await lowerLateKeyboard() { (field, still) = (f, true) }
+            if stuck { return (false, "\(appName)的系统键盘盖住了输入框，没能收起来（没有点）", nil) }
             guard still else { return (false, "\(appName)的输入框位置还在变（键盘在收起或弹出），没有点", nil) }
             // 187 (B23, Echo 186, 11-26: with no keyboard up, a "field" half way up the chat — a white bubble — was
             // clicked twice): with no keyboard of any kind seen, the field is at the window's bottom; higher up, not clicked.
