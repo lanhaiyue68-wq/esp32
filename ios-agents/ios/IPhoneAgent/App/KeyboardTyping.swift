@@ -85,6 +85,16 @@ extension AppModel {
                         DebugLog.write("keyboard: Lan Agent's keyboard on screen after \(click) globe click(s)")
                         return true
                     }
+                    // 277 (小藍 276, 12-30 14:10: the first order in 9 h; three globe clicks, 1.2 s each, brought nothing that
+                    // answered, and the message was given up): 小藍's keyboard on screen and not asking yet is waited for —
+                    // the next click on its globe would put it away
+                    if await ourKeyboardShownNow() {
+                        if await lanAgentKeyboardUp(within: 6) {
+                            DebugLog.write("keyboard: Lan Agent's keyboard on screen after \(click) globe click(s), slow to ask")
+                            return true
+                        }
+                        break
+                    }
                 }
                 DebugLog.write("keyboard: three globe clicks did not bring Lan Agent's keyboard; its menu next")
                 continue

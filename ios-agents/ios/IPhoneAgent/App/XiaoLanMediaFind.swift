@@ -920,6 +920,15 @@ enum XiaoLanMediaFind {
         return title.isEmpty ? nil : title
     }
 
+    /// 277: the words of a private chat wait for what came with them; a group's do not (its lines are many people's), nor
+    /// does the owner's own hand.
+    static func wordsWait(group: Bool, jobs: Int, byHand: Bool) -> Bool { !group && jobs > 0 && !byHand }
+    /// What was seen goes over the words, in the order it was looked at: the words are mostly about it.
+    static func seenBeforeWords(_ held: [ReadMessage], _ seen: ReadMessage) -> [ReadMessage] {
+        let at = held.lastIndex { kind(of: $0.text) != nil }.map { $0 + 1 } ?? 0
+        return Array(held[..<at]) + [seen] + Array(held[at...])
+    }
+
     /// 276 (小藍 274 on the iPad, 12-29 07:25 Taipei, the owner's forwarded 「群聊的聊天记录」: its keyboard put down, the
     /// window read once more, and the card on it 「没在聊天里找到」): the title is read off the screen twice, and had to come
     /// out the same letter for letter. The start of the title with one letter read another way (two in a line of twelve or

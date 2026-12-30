@@ -126,14 +126,29 @@ enum WatchSettings {
         return had
     }
     /// What the server has from the desktop of each chat: its last lines, and when the last came (epoch seconds).
-    static func keepCovered(_ items: [[String: Any]], in d: UserDefaults = .standard) {
+    static func keepCovered(_ items: [[String: Any]], at taken: Double? = nil, in d: UserDefaults = .standard) {
         var all: [String: [String: Any]] = [:]
         for i in items.prefix(200) {
             guard let n = i["chat_name"] as? String, !n.isEmpty, all[n] == nil else { continue }
             all[n] = ["lines": ((i["lines"] as? [String]) ?? []).prefix(12).map { String($0.prefix(200)) }, "at": (i["at"] as? NSNumber)?.doubleValue ?? 0]
         }
         d.set(all, forKey: coveredKey)
+        if let taken { d.set(taken, forKey: coveredAtKey) }  // 277
     }
+    /// 277 (小藍 276, 12-29 12:37 Taipei: a new friend wrote four lines; the desktop takes only the chats ticked there and
+    /// had none of them, and 小藍 waited her three minutes): whether the desktop has anything of this chat — by its name as
+    /// read here, a letter or two other or its end lost (「示例Abc不」).
+    static let coveredAtKey = "wechatCoveredAtV1"
+    static func deskHas(_ name: String, in d: UserDefaults = .standard) -> Bool {
+        func plain(_ s: String) -> String { String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }).lowercased() }
+        let n = plain(name)
+        return (d.dictionary(forKey: coveredKey) ?? [:]).keys.contains { k in
+            let p = plain(k)
+            return p == n || (min(p.count, n.count) >= 3 && (p.hasPrefix(n) || n.hasPrefix(p))) || p.commonPrefix(with: n).count >= 5
+        }
+    }
+    /// A list of what the desktop has, taken this long after a mark came, would have its line (it is there within 10 s).
+    static let deskSoon = 10.0
     /// Whether a marked row's line is one the desktop has read. Unreadable or too short to tell: false.
     static func covered(_ name: String, preview: String?, in d: UserDefaults = .standard) -> Bool {
         guard let chat = d.dictionary(forKey: coveredKey)?[name] as? [String: Any], let lines = chat["lines"] as? [String], var shown = preview else { return false }
@@ -160,6 +175,7 @@ enum WatchSettings {
             return t - markedFor <= d.double(forKey: tookOverKey) && covered(name, preview: preview, in: d) ? .clear : .read
         }
         if covered(name, preview: preview, in: d) { return .clear }
+        if markedFor >= deskSoon, d.double(forKey: coveredAtKey) >= t - markedFor + deskSoon, !deskHas(name, in: d) { return .read }  // 277
         if markedFor < deskWait { return .wait }
         let had = ((d.dictionary(forKey: coveredKey)?[name] as? [String: Any])?["at"] as? NSNumber)?.doubleValue ?? 0
         return had > t - markedFor ? .clear : .read

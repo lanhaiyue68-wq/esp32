@@ -46,12 +46,36 @@ extension AppModel {
             let jobs = state.media
             state.media.removeAll()
             await paneMediaJobs(jobs, &state)
+            paneTellHeld(&state)
             await paneReadAfterMedia(jobs, &state)
+        }
+        paneTellHeld(&state)
+    }
+
+    /// 277: what was held is told, whatever became of the look.
+    private func paneTellHeld(_ state: inout PaneWatchState) {
+        let held = state.heldWords
+        state.heldWords.removeAll()
+        for h in held where !h.messages.isEmpty {
+            ReadLog.append(h.messages)
+            watchRead += h.messages.count
+            (h.app == .wework ? weworkTool : chatTool).report(h.messages)
+            DebugLog.write("watch: \(h.app.rawValue): \(h.chat): \(h.messages.count) message(s) told together")
         }
     }
 
     private func paneMediaJobs(_ jobs: [MediaJob], _ state: inout PaneWatchState) async {
-        for job in jobs {
+        for (n, job) in jobs.enumerated() {
+            // 277: the last of its chat looked at (or left): what was seen and the words that came with it, in one go
+            defer {
+                if !jobs[(n + 1)...].contains(where: { $0.app == job.app && $0.chat == job.chat }),
+                   let i = state.heldWords.firstIndex(where: { $0.app == job.app && $0.chat == job.chat }) {
+                    let h = state.heldWords.remove(at: i)
+                    var one = PaneWatchState()
+                    one.heldWords = [h]
+                    paneTellHeld(&one)
+                }
+            }
             let began = now()
             watchStatus = "看\(XiaoLanMediaFind.label(job.kind))：\(job.chat)…"
             // 192 (user 11-27: 「別人發了一個…過一段時間我會問你，你也能知道」): what was seen in a message is kept per chat;
@@ -83,11 +107,16 @@ extension AppModel {
             let text = job.question.isEmpty ? XiaoLanMediaFind.report(job.text, kind: job.kind, seen: got.seen, failed: got.why)
                 : XiaoLanMediaFind.quotedReport(question: job.question, quoted: job.text, kind: job.kind, seen: got.seen, failed: got.why)
             let message = ReadMessage(chat: job.chat, group: job.group, sender: job.sender, text: text, atMe: job.atMe)
-            ReadLog.append([message])
-            watchRead += 1
-            (job.app == .wework ? weworkTool : chatTool).report([message])
+            let with = state.heldWords.firstIndex { $0.app == job.app && $0.chat == job.chat }  // 277: before the words, told with them
+            if let with {
+                state.heldWords[with].messages = XiaoLanMediaFind.seenBeforeWords(state.heldWords[with].messages, message)
+            } else {
+                ReadLog.append([message])
+                watchRead += 1
+                (job.app == .wework ? weworkTool : chatTool).report([message])
+            }
             DebugLog.write("watch: \(job.app.rawValue): \(job.chat): \(job.kind.rawValue) "
-                + (got.seen == nil ? "not read (\(got.why ?? "-"))" : "read") + " in \(Int(now() - began)) s; reported")
+                + (got.seen == nil ? "not read (\(got.why ?? "-"))" : "read") + " in \(Int(now() - began)) s; " + (with == nil ? "reported" : "kept for its words"))
         }
     }
 

@@ -1815,6 +1815,78 @@ enum EchoPage {
     // MARK: Search (173, user 11-25: a chat not in view is found by the list's search box, "這不是兩邊都有嗎")
 
     /// The list's search box.
+    // MARK: 277: still the chat that was opened
+
+    /// 277 (小藍 276 on the iPad, 12-30 06:36Z: 示例甲陪跑学员元群 opened, its title read; the window was back on the list four
+    /// seconds later — by hand — and the looks for the field read the window's lower half only: a row of the list, white
+    /// between its two lines, passed for the field, its click opened 小丙老师's group, and the words were typed there):
+    /// a window's title bar as numbers, its middle where a title is written, to tell on any later picture — in a
+    /// millisecond, nothing read — whether it is still that page's.
+    static func titleMark(_ px: WatchOCR.Pixels) -> [UInt8] {
+        var out: [UInt8] = []
+        for row in 0..<16 {
+            for column in 0..<100 {
+                let (r, g, b) = px.rgb(0.18 + 0.64 * Double(column) / 100, 0.043 + 0.030 * Double(row) / 16)
+                out.append(UInt8(max(0, min(255, (r * 3 + g * 6 + b) / 10))))
+            }
+        }
+        return out
+    }
+
+    /// The same title: as good as every one of its points alike (another title, a list's, a pointer or a banner over it
+    /// changes 3 in 100 or more; then the title is read).
+    static func sameTitleMark(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        guard a.count == b.count, !a.isEmpty else { return false }
+        return zip(a, b).filter { abs(Int($0) - Int($1)) > 40 }.count * 100 <= a.count
+    }
+
+    // MARK: 277: a member mentioned for real, from WeChat's own list
+
+    /// 277 (the owner, 12-30: 「我說艾特，就是要艾特群里面那個人，不是說讓你直接發一個艾特」; walked by hand that day in 测试群,
+    /// nothing sent): 「@」 typed in a group brings 「选择提醒的人」 up as a sheet, its search box 0.060 of the window under
+    /// that title. nil: no such sheet.
+    static func mentionSheet(_ rows: [[Piece]]) -> (title: Double, search: CGPoint)? {
+        guard let p = rows.joined().first(where: { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            return (t.contains("选择提醒的人") || t.contains("選擇提醒的人")) && Double(p.box.midY) < 0.6
+        }) else { return nil }
+        let title = Double(p.box.midY)
+        let word = rows.joined().first { q in
+            ["搜索", "搜尋"].contains(q.text.filter { !$0.isWhitespace }) && Double(q.box.midY) > title + 0.03 && Double(q.box.midY) < title + 0.09
+        }
+        // its right half: a click on the magnifier and 「搜索」 in the middle twice brought no keyboard, one right of them did
+        return (title, CGPoint(x: 0.70, y: word.map { Double($0.box.midY) } ?? title + 0.060))
+    }
+
+    /// The row of `name` on that sheet: the name shown there, or the 「昵称：」／「群昵称：」 under it. Two rows of one name, or
+    /// none: nil — nobody is mentioned by a guess.
+    static func mentionRow(_ name: String, _ rows: [[Piece]], under title: Double) -> CGPoint? {
+        func plain(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace && $0 != "\u{2005}" } }
+        let want = plain(name)
+        guard !want.isEmpty else { return nil }
+        let pieces = rows.joined().filter { Double($0.box.midY) > title + 0.085 && Double($0.box.minX) > 0.12 && Double($0.box.minX) < 0.6 }
+        let shown = pieces.filter { plain($0.text) == want }
+        if shown.count == 1 { return CGPoint(x: 0.45, y: shown[0].box.midY) }
+        guard shown.isEmpty else { return nil }
+        let called = pieces.filter { p in
+            let t = plain(p.text)
+            return ["昵称：", "昵称:", "昵稱：", "群昵称：", "群昵称:"].contains { t.hasPrefix($0) && String(t.dropFirst($0.count)) == want }
+        }
+        return called.count == 1 ? CGPoint(x: 0.45, y: max(title + 0.10, called[0].box.midY - 0.015)) : nil
+    }
+
+    /// The words to type after the mentions: 「@名字」 written out in them is taken out (it goes in from the list).
+    static func withoutMentions(_ text: String, _ names: [String]) -> String {
+        var t = text
+        for n in names.sorted(by: { $0.count > $1.count }) {
+            for at in ["@", "＠"] {
+                for tail in ["\u{2005}", " ", ""] { t = t.replacingOccurrences(of: at + n + tail, with: "") }
+            }
+        }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? text : t  // a mention with nothing said: as it was written
+    }
+
     static func searchBox(_ rows: [[Piece]]) -> CGPoint? {
         rows.joined().first { p in p.box.midY < 0.25 && ["搜索", "搜尋", "Search"].contains { p.text.contains($0) } }
             .map { CGPoint(x: 0.5, y: $0.box.midY) }

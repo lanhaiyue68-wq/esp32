@@ -198,6 +198,14 @@ enum KeyboardLink {
     /// 185: the field holds exactly `text` (what it shows before and after the cursor). A field that shows nothing at
     /// all around the cursor (the app gives no context) counts as holding it: sent as before. Anything else there, words
     /// dictated into it (iOS 语音控制, 11-26) or left from before, and it is not sent.
+    /// 277: nothing but mentions picked from WeChat's list (several, or a name with a space in it): each ends in WeChat's
+    /// own thin space (U+2005), so words left behind after one are told from a name.
+    static func mentionsOnly(_ s: String) -> Bool {
+        guard s.contains("\u{2005}") else { return false }
+        let parts = s.components(separatedBy: "\u{2005}").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return !parts.isEmpty && parts.count <= 5 && parts.allSatisfy { ($0.hasPrefix("@") || $0.hasPrefix("＠")) && (2...31).contains($0.count) }
+    }
+
     static func fieldMatches(_ text: String, before: String?, after: String?) -> Bool {
         let b = before ?? "", a = after ?? ""
         if b.isEmpty && a.isEmpty { return true }
@@ -205,8 +213,10 @@ enum KeyboardLink {
         // iOS may hand only the end of a long field (its last sentence): that end being this text's end is enough.
         if text.hasSuffix(b) { return b.count >= min(text.count, 8) }
         if b.hasSuffix(text) {
-            let rest = b.dropLast(text.count).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{2005}")))
+            let left = String(b.dropLast(text.count))
+            let rest = left.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{2005}")))
             if rest.isEmpty { return true }
+            if mentionsOnly(left) { return true }  // 277
             // 198 (B10, Echo 197 11-28 15:42: WeCom's group quote left 「@主人 」 before the reply, the field was not taken
             // for this text and nothing went): a lone mention of one name before it is the quote's own, sent with it
             return rest.range(of: #"^[@＠][^@＠\s]{1,30}$"#, options: .regularExpression) != nil

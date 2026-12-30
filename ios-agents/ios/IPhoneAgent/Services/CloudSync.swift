@@ -258,7 +258,7 @@ extension ExperienceStore.Entry: Learned { var learnedKey: String { id } }
             log("sync: how far the desktop has read is not known")
             return
         }
-        WatchSettings.keepCovered(items, in: defaults)
+        WatchSettings.keepCovered(items, at: now(), in: defaults)
         if over { log("sync: the desktop had read \(items.count) chats; read on from there") }
     }
 

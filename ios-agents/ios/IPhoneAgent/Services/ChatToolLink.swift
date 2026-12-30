@@ -154,6 +154,11 @@ import Foundation
         pending.insert(c, at: 0)
     }
 
+    /// 277: a send that failed before a word was typed, at the search box or for want of 小藍's keyboard.
+    static func worthAnotherTry(_ why: String) -> Bool {
+        !why.hasPrefix(OrderOutcome.unknownMark) && ["没有打出字", "没点到搜索框"].contains { why.contains($0) }
+    }
+
     /// 189: an order the QA callback's reply made (its result stays on the iPad).
     static func isQA(_ messageId: String) -> Bool { messageId.hasPrefix(qaPrefix) }
 

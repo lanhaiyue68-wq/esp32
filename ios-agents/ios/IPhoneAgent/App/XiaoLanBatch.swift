@@ -26,7 +26,7 @@ import Foundation
     static func pick(_ lines: [WatchReport.Line], history: [WatchReport.Line]?, opened: Opened, firstSinceLaunch: Bool = false,
                      seen: Set<String> = [], isEcho: (WatchReport.Line) -> Bool = { _ in false },
                      avatarTops: [Double]? = nil, previewY: Double? = nil, justRead: Bool = false, stale: Bool = false,
-                     justSent: Bool = false, afterSend: Bool = false) -> Pick {
+                     justSent: Bool = false, afterSend: Bool = false, listenOnly: Bool = false) -> Pick {
         let mineAt = lines.lastIndex { $0.mine }
         let afterMine = mineAt.map { $0 + 1 } ?? 0
         let start = anchor(lines, history: history ?? [])
@@ -66,7 +66,22 @@ import Foundation
                 return Pick(lines: Array(lines[afterMine...].suffix(5)), anchored: false,
                             why: "no number read on its mark: what came after my last line")
             }
-            return Pick(lines: Array(lines.filter { !$0.mine && !isEcho($0) }.suffix(1)), anchored: false,
+            let theirs = lines.filter { !$0.mine && !isEcho($0) }
+            // 277 (小藍 276, 12-30, the desktop away from 01:18: a muted group's mark is a bare dot and the group is read
+            // every three minutes; in 27 of 79 reads the last line read had gone off the window, and its newest line alone
+            // was told, the others never): a group read here before and only listened to — each of theirs on the window
+            // never read here; a picture or a card only when it is the newest (no more of them opened than before)
+            if listenOnly, !stale, !(history ?? []).isEmpty {
+                let fresh = theirs.enumerated().filter { i, l in
+                    i == theirs.count - 1 || (!XiaoLanSelf.readBefore(l.text, known: seen) && !XiaoLanMediaFind.quoteHead(l.text)
+                                              && !WatchOCR.mediaLine(l.text))
+                }.map(\.element)
+                if fresh.count > 1 {
+                    return Pick(lines: fresh, anchored: false,
+                                why: "no number read on its mark, the last line read gone off the window: all of theirs on it never read here")
+                }
+            }
+            return Pick(lines: Array(theirs.suffix(1)), anchored: false,
                         why: "no number read on its mark, nothing read before or mine on the window: its newest line")
         case .live, .missed:
             if firstSinceLaunch { return Pick(lines: [], anchored: start != nil, why: "open when watching started, no red mark") }

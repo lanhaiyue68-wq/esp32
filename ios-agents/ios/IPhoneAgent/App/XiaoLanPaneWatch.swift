@@ -9,6 +9,8 @@ import UIKit
 /// are read on the device and reported to that app's server (type 101 and the QA callback); the server's replies and
 /// orders come back as commands and are typed in that app's window; then back to the list.
 struct PaneWatchState {
+        /// 277: the last send picked its 「@」 from the group's own list.
+        var mentioned = false
     var groupRoutes: [GroupRoute] = []
     /// Which app each side holds (0 left, 1 right, 2 the whole screen), from its tab bar when last on a list.
     var apps: [Int: XiaoLanOrders.App] = [:]
@@ -103,6 +105,8 @@ struct PaneWatchState {
     /// 188: voice notes, videos, pictures, files and links read and not reported yet: opened, looked at and reported
     /// right after the read (XiaoLanMediaRead), the other window waiting meanwhile.
     var media: [MediaJob] = []
+    /// 277: words of a private chat that came with something to open and look at: reported right after it (paneMediaJobs).
+    var heldWords: [(app: XiaoLanOrders.App, chat: String, messages: [ReadMessage])] = []
     var mediaFound: [String: (theirs: Int?, at: Double)] = [:]  // 245: theirs under my newest line when a chat's media were found
     /// 188 (user 11-27): what WeCom's window shows this pass (its marked chats, the chat it has open), and when WeChat
     /// first saw each WeCom group's mark: WeChat leaves such a mark to WeCom first.
@@ -2607,6 +2611,57 @@ extension AppModel {
         return (nil, nil)
     }
 
+    /// 277: `names` mentioned in the open group's field, one after another, from WeChat's 「选择提醒的人」 (the steps walked by
+    /// hand on 12-30: 「@」, the sheet, its search box, the name, its row; the field then holds 「@昵称 」 with the keyboard
+    /// up). nil: all of them in; otherwise why not, the sheet closed, and nothing is to be sent.
+    private func paneMention(_ names: [String], _ look: PaneLook, chat: String) async -> String? {
+        for name in names.prefix(5) {
+            guard await typeWithLanAgentKeyboard("@", enter: false) else { return "没有打出「@」，没有发" }
+            guard let sheet = await paneLook(look.side, after: now(), tries: 5, until: { XiaoLanPanes.mentionSheet($0.rows) != nil }),
+                  let spot = XiaoLanPanes.mentionSheet(sheet.rows) else {
+                DebugLog.write("watch: \(chat): 「@」 brought no list of members up")
+                return "打了「@」，没有跳出选人的名单，没有发"
+            }
+            var row = XiaoLanPanes.mentionRow(name, sheet.rows, under: spot.title)
+            if row == nil {
+                var up = false
+                for x in [spot.search.x, 0.80] where !up {
+                    guard await paneTap(CGPoint(x: x, y: spot.search.y), in: look.rect, wide: 0.05) else { continue }
+                    up = await smallKeyboard(up: true, within: 1.5)
+                }
+                guard up, await typeWithLanAgentKeyboard(name, enter: false) else {
+                    await paneCloseMention(look)
+                    return "选人名单里没打出「\(name)」，没有发"
+                }
+                if let found = await paneLook(look.side, after: now(), tries: 4, until: { l in
+                    XiaoLanPanes.mentionSheet(l.rows).map { XiaoLanPanes.mentionRow(name, l.rows, under: $0.title) != nil } ?? false
+                }), let there = XiaoLanPanes.mentionSheet(found.rows) {
+                    row = XiaoLanPanes.mentionRow(name, found.rows, under: there.title)
+                }
+            }
+            guard let row, await paneTap(row, in: look.rect, tall: 0.02) else {
+                DebugLog.write("watch: \(chat): 「\(name)」 is not on the list of members, or there are two; nobody mentioned")
+                await paneCloseMention(look)
+                return "「\(chat)」里没找到「\(name)」（或有两个同名的），没有艾特，也没有发"
+            }
+            guard let back = await paneLook(look.side, after: now(), tries: 4, until: { XiaoLanPanes.mentionSheet($0.rows) == nil }),
+                  XiaoLanPanes.mentionSheet(back.rows) == nil else {
+                await paneCloseMention(look)
+                return "选了「\(name)」，名单没有收起来，没有发"
+            }
+            DebugLog.write("watch: \(chat): 「\(name)」 picked from the list of members")
+        }
+        return nil
+    }
+
+    /// 277: that sheet closed by the ⌄ at its top left.
+    private func paneCloseMention(_ look: PaneLook) async {
+        guard let l = await paneLook(look.side, after: now(), tries: 2, until: { XiaoLanPanes.mentionSheet($0.rows) != nil }),
+              let sheet = XiaoLanPanes.mentionSheet(l.rows) else { return }
+        _ = await paneTap(CGPoint(x: 0.073, y: sheet.title), in: look.rect, wide: 0.02)
+        await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
+    }
+
     /// 246: WeChat's caret seen in `rect` on one of the frames of the next 1.2 s (it blinks, ~0.5 s on and off).
     func paneCaretSeen(_ rect: CGRect) async -> Bool {
         let until = now() + 1.2
@@ -2781,7 +2836,9 @@ extension AppModel {
                                      // 218: a message was sent to this chat by this watch in the last 20 s
                                      justSent: state.sent.contains { $0.app == app && now() - $0.at < 20 && WatchChatOpen.sameChat($0.chat, listName: name) },
                                      // 241: the read made right after a send, from the history before it
-                                     afterSend: afterSend)
+                                     afterSend: afterSend,
+                                     // 277: a group not joined in on
+                                     listenOnly: read.group && !WatchSettings.isChimeInGroup(name))
         var fresh = pick.lines
         // 245 (12-10 09:54, OWNER_WECHAT_REMARK: one picture answered three times, each read after its look taking it for new): read
         // right after the chat's media were looked at, only media lines new and as many of theirs under my newest line as
@@ -3039,13 +3096,21 @@ extension AppModel {
         if let route = groupRoute {
             for i in messages.indices { messages[i].groupRoute = route }
         }
-        ReadLog.append(messages)
-        watchRead += messages.count
-        (app == .wework ? weworkTool : chatTool).report(messages)
+        // 277 (小藍 276, 12-29 12:41 Taipei: a card, a picture and 「這是個啥」 read in one go; the words went first and were
+        // answered 「我也没看懂」, the picture told 50 s later and passed over, a reply having just gone out)
+        let held = XiaoLanMediaFind.wordsWait(group: read.group, jobs: jobs.count, byHand: messages.contains { $0.ownerManual || $0.ownerHere })
+        if held {
+            state.heldWords.append((app: app, chat: name, messages: messages))
+        } else {
+            ReadLog.append(messages)
+            watchRead += messages.count
+            (app == .wework ? weworkTool : chatTool).report(messages)
+        }
         // 189 (N22): what someone else said, reported, is never the owner's words seen on the other app (a reply quoting it)
         for m in messages where !m.ownerManual { state.reportedLines[XiaoLanSelf.plain(m.text)] = t }  // 242: the owner's no one else's
         state.reportedLines = state.reportedLines.filter { t - $0.value < XiaoLanSelf.sentWindow }
-        DebugLog.write("watch: \(app.rawValue): \(name): \(messages.count) new message(s) reported")
+        DebugLog.write("watch: \(app.rawValue): \(name): \(messages.count) new message(s) "
+            + (held ? "told with the \(jobs.map { $0.kind.rawValue }.joined(separator: ", ")) that came with them, once looked at" : "reported"))
         return messages.count + jobs.count
     }
 
@@ -3168,13 +3233,14 @@ extension AppModel {
         case .send: break
         }
         let typedBefore = state.typed
+        state.mentioned = false  // 277
         // 197 (N78): answers to the same kind of line (two 「[图片]」) still waiting for this chat after this one: this one
         // quotes that many up from the newest (answers go oldest first)
         let sameKind = order.quote.isEmpty ? 0
             : link.pending.filter { $0 != order && $0.app == order.app && $0.chat == order.chat && $0.quote == order.quote }.count
         let moreForChat = link.pending.contains { $0 != order && $0.app == order.app && $0.chat == order.chat }
         var sent = await paneSend(order.text, to: order.chat, app: order.app, quote: order.quote, quoteFromEnd: 1 + sameKind, hasMorePending: moreForChat, route: order.groupRoute,
-                                  asked: ChatToolLink.isQA(order.messageId) ? order.asked : "", &state)
+                                  asked: ChatToolLink.isQA(order.messageId) ? order.asked : "", at: order.at, &state)
         RelayLedger.shared.finish(order.deliveryId, sent: sent.ok, typed: state.typed != typedBefore)
         // 264: the owner answered the line this reply was for by hand — his to give: not tried again, nobody told
         if !sent.ok, sent.why == XiaoLanSelf.ownerAnswered {
@@ -3200,6 +3266,16 @@ extension AppModel {
                 link.retry(order)
                 return
             }
+            // 277 (小藍 276, 12-30 14:10: 「發消息」 given up at the search box after one try; the same order four minutes later
+            // went at once): an order of the server's too, once more, when nothing was typed and what failed was the
+            // search box or the keyboard — not a chat that is not there
+            if !ChatToolLink.isQA(order.messageId), state.typed == typedBefore, tries < 1, ChatToolLink.worthAnotherTry(sent.why) {
+                state.retried[order.key] = tries + 1
+                DebugLog.write("watch: nothing was typed for it; the order for \(order.chat) goes again, first (try 2 of 2)")
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                link.retry(order)
+                return
+            }
             if ChatToolLink.isQA(order.messageId) {
                 DebugLog.write("watch: \(order.app.rawValue): the reply to \(order.chat) not sent after \(tries + 1) tries; the owner is told")
                 notifier.post(.failed, title: "小蓝有一条回复没发出去",
@@ -3207,7 +3283,7 @@ extension AppModel {
             }
         }
         state.retried[order.key] = nil
-        var said = sent.ok ? (order.at.isEmpty ? "" : ChatToolLink.reasonNoAt) : sent.why
+        var said = sent.ok ? (order.at.isEmpty || state.mentioned ? "" : ChatToolLink.reasonNoAt) : sent.why
         if sent.ok, order.type == ChatToolLink.replyMessage, !state.lastQuoted, !state.lastQuoteSkipped {  // 198, 253
             said = "聊天里没找到原消息「\(order.quote.prefix(20))」，没有引用，已直接发送"
         }
@@ -3228,7 +3304,10 @@ extension AppModel {
     /// Open `chat` in its app's window (already open, or a row on its list), type `text` and send it. `shown`: the
     /// window showing the line sent (its keyboard is put down after the answer).
     private func paneSend(_ text: String, to chat: String, app: XiaoLanOrders.App, quote: String = "", quoteFromEnd: Int = 1,
-                          hasMorePending: Bool = false, route: GroupRoute? = nil, asked: String = "", _ state: inout PaneWatchState) async -> (ok: Bool, why: String, shown: PaneLook?) {
+                          hasMorePending: Bool = false, route: GroupRoute? = nil, asked: String = "", at: [String] = [], _ state: inout PaneWatchState) async -> (ok: Bool, why: String, shown: PaneLook?) {
+        // 277: those to mention are picked from WeChat's own list; the 「@名字」 written in the words is not typed then
+        let mention = !at.isEmpty && app == .wechat && quote.isEmpty && route == nil
+        let text = mention ? XiaoLanPanes.withoutMentions(text, at) : text
         if (app == .wechat && GroupRoute.generic(WatchOCR.titled(chat).name)) != (route != nil) {
             return (false, "无法确认原群，已停止发送", nil)
         }
@@ -3445,6 +3524,33 @@ extension AppModel {
             }
             look = open
             (openedHere, banded) = (!keyboardBefore, true)
+        }
+        // 277: the title bar as it is now, with the chat's title just read on it; looked at again before every step that
+        // could touch another page (`movedAway`).
+        var mark = WatchOCR.Pixels(look.crop).map { XiaoLanPanes.titleMark($0) }
+        /// nil: still this chat. Otherwise why nothing may be clicked or typed. The picture as it is now is compared with
+        /// `mark` (no wait, nothing read); only when it differs is the title read, and a title that cannot be read — not a
+        /// list, not another chat's — holds nothing up, as before.
+        func movedAway(_ step: String) async -> String? {
+            if let mark, let frame = feed.frame, let crop = XiaoLanPanes.crop(frame, look.rect), let px = WatchOCR.Pixels(crop),
+               XiaoLanPanes.sameTitleMark(mark, XiaoLanPanes.titleMark(px)) { return nil }
+            var seen = await paneLook(look.side, after: now(), tries: 2, band: (0, XiaoLanPanes.topBand), until: isChat)
+            if let s = seen, !isChat(s) { seen = await paneLook(look.side, after: now(), tries: 1, until: isChat) }
+            guard let s = seen else { return "\(appName)的窗口不见了，没有打字" }
+            if isChat(s) {
+                mark = WatchOCR.Pixels(s.crop).map { XiaoLanPanes.titleMark($0) }
+                return nil
+            }
+            switch s.view {
+            case .chat(let t) where XiaoLanPanes.typingTitle(t): return nil
+            case .chat(let t):
+                DebugLog.write("watch: \(app.rawValue): \(step): the window shows 「\(t)」 now, not \(chat); nothing typed")
+                return "\(appName)的窗口换成了「\(t)」，不是「\(chat)」，没有打字"
+            case .list:
+                DebugLog.write("watch: \(app.rawValue): \(step): \(chat) was closed, the window is on its list; nothing typed")
+                return "「\(chat)」中途被关回了列表（可能有人在动），没有打字"
+            case .unknown: return nil
+            }
         }
         // 183: the lower part read once when only the title band was (the voice bar, a system keyboard).
         var low = look.rows
@@ -3762,6 +3868,8 @@ extension AppModel {
                     field.y = CGFloat((mid - Double(r.minY)) / Double(r.height))
                 }
             }
+            // 277: the looks above read the window's lower half only
+            if let why = await movedAway("before the field's click") { return (false, why, nil) }
             guard await paneTap(field, in: look.rect, wide: 0.15, tall: Self.fieldTall) else { return (false, ChatToolLink.reasonNotSent, nil) }
             fieldTapped = true
             // 187 (B34, Echo 186, 11-26: WeCom's 简体拼音 came up after 0.8 s, unseen by the check, and the second click
@@ -3779,6 +3887,11 @@ extension AppModel {
             }
         }
         try? await Task.sleep(nanoseconds: 250_000_000)  // 182: was 0.4 s
+        // 277: nor is a draft in another chat to be emptied
+        if let why = await movedAway("before the field is emptied") {
+            _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
+            return (false, why, nil)
+        }
         // 188: quoted on WeChat the field is empty, and a backspace in an empty field takes the quote off (WeCom's 「@名字」
         // is cleared as any text: its quote stays until a second backspace, measured 11-27).
         // 193 (N74, Echo 193 11-27 21:36, the owner: 「企微裡面他會引用這個消息，然後再粘貼他說的話發出去，但是發出去之後，他
@@ -3827,6 +3940,21 @@ extension AppModel {
                 return (false, "发送前无法核对原群和原消息，已停止发送", nil)
             }
         }
+        // 277: those to mention first; one who is not on the list, and nothing goes
+        if mention {
+            if let why = await paneMention(at, look, chat: chat) {
+                try? await pointer.key("cmd+a")
+                try? await pointer.key("backspace")
+                _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
+                return (false, why, nil)
+            }
+        }
+        // 277: the last look before the words go in
+        if let why = await movedAway("before typing") {
+            _ = await keyboardBridge.type("", enter: false, within: 1.5, dismiss: true)
+            return (false, why, nil)
+        }
+        state.mentioned = mention
         state.typed += 1  // 189 (N16): from here a failed order may have typed something; it is not sent again
         state.typedTexts.removeAll { now() - $0.at > XiaoLanSelf.typedWindow }
         state.typedTexts.append(XiaoLanSelf.Sent(app: app, chat: chat, text: text, at: now()))  // 242
