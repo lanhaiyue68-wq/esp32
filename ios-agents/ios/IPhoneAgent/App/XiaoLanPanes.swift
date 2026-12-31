@@ -2526,6 +2526,18 @@ enum EchoPage {
 /// and WeCom side by side without pushing an edge (the board's Cmd+H, Cmd+Tab, Esc and a Home key do nothing on this
 /// iPad): 辅助触控's floating button (its 轻点一下 set to 主屏幕) shows the home screen and the Dock; WeCom's icon there
 /// brings its window back on the right, then WeChat's on the left. Done by hand on the customer's iPad 11-26, 14:50.
+/// 287: how the two windows are looked for again when something covers them, with nobody by.
+extension XiaoLanPanes {
+    /// Three tries 20 s apart, then one every two minutes for as long as it takes (it was three and no more).
+    static func recallDue(tries: Int, sinceLast: Double) -> Bool { sinceLast >= (tries < 3 ? 20 : 120) }
+    /// How long they must be out of view first: `usual` seconds, 3 when a back arrow of 小藍's own has just lost them.
+    static func goneWait(_ usual: Double, since lost: Double) -> Double { (0..<90).contains(lost) ? 3 : usual }
+    /// The notice that brings Echo to the front is not sent again within a minute and a half.
+    static let noticeAgain = 90.0
+    /// Echo in front this soon after its own notice was opened by it, not by a hand.
+    static let noticeOpensWithin = 20.0
+}
+
 @MainActor enum XiaoLanRecall {
     /// 185 (Echo 184, 11-26: the owner had moved the button from over the Dock's Echo icon to the bottom-right corner;
     /// 184's fixed spot, (0.655, 0.956), would have clicked whatever was there): 辅助触控's button found on the screen,
@@ -2641,7 +2653,58 @@ enum EchoPage {
         set { UserDefaults.standard.set(newValue.map { [Double($0.x), Double($0.y)] }, forKey: echoDockKey) }
     }
 
+    /// 287 (12-31 12:14Z and, the same again on purpose, 19:53Z: the Home Screen, both icons plain in the Dock, WeCom's not
+    /// told, nothing clicked). The Dock had grown to eleven icons, each 62 px where they were 70: the box
+    /// around WeCom's took in the Dock's pink, and the middle hue of its coloured points was the pink's. One not found is
+    /// looked for in a smaller box, by how many of the points are its colour, not by the middle one. On 265 kept frames the
+    /// two ways told the same icons at the same places; on the grown Dock this one tells both.
     static func dockIcons(_ px: WatchOCR.Pixels) -> (wechat: CGPoint?, wework: CGPoint?) {
+        let a = dockIconsLarge(px)
+        if a.wechat != nil, a.wework != nil { return a }
+        let b = dockIconsSmall(px)
+        return (a.wechat ?? b.wechat, a.wework ?? b.wework)
+    }
+
+    static func dockIconsSmall(_ px: WatchOCR.Pixels) -> (wechat: CGPoint?, wework: CGPoint?) {
+        var best: [Int: (count: Int, x: Double, y: Double)] = [:]
+        let fx = 1 / 960.0, fy = Double(px.w) / 960 / Double(px.h)
+        for y in [0.93, 0.94, 0.95, 0.96] {
+            var runs: [Int: [Double]] = [0: [], 1: []]
+            for x in stride(from: 0.03, through: 0.97, by: 0.005) {
+                var n = 0, white = 0, coloured = 0, green = 0, blue = 0
+                for dy in stride(from: -22, through: 22, by: 4) {
+                    for dx in stride(from: -22, through: 22, by: 4) {
+                        let (r, g, b) = px.rgb(x + Double(dx) * fx, y + Double(dy) * fy)
+                        let mx = max(r, g, b), mn = min(r, g, b)
+                        n += 1
+                        if mx > 216 && Double(mx - mn) < 0.12 * Double(mx) { white += 1 }
+                        guard mx > 153 && Double(mx - mn) > 0.6 * Double(mx) else { continue }
+                        coloured += 1
+                        let hue = Vision.hue(r, g, b)
+                        if (140...158).contains(hue) { green += 1 }
+                        if (195...220).contains(hue) { blue += 1 }
+                    }
+                }
+                if green * 100 >= n * 45 && green * 5 >= coloured * 4 { runs[0]!.append(x) }
+                if white * 100 >= n * 55 && blue * 100 >= n * 8 && blue * 5 >= coloured * 3 { runs[1]!.append(x) }
+            }
+            for (app, xs) in runs { longestRun(xs, app, y, &best) }
+        }
+        return (best[0].map { CGPoint(x: $0.x, y: $0.y) }, best[1].map { CGPoint(x: $0.x, y: $0.y) })
+    }
+
+    /// Of the spots along a row that look so, the longest run's middle, kept when it is longer than the best so far.
+    private static func longestRun(_ xs: [Double], _ app: Int, _ y: Double, _ best: inout [Int: (count: Int, x: Double, y: Double)]) {
+        guard let first = xs.first else { return }
+        var groups: [[Double]] = [[first]]
+        for v in xs.dropFirst() {
+            if v - groups[groups.count - 1].last! <= 0.011 { groups[groups.count - 1].append(v) } else { groups.append([v]) }
+        }
+        guard let g = groups.max(by: { $0.count < $1.count }), g.count >= 4 else { return }
+        if best[app] == nil || g.count > best[app]!.count { best[app] = (g.count, g.reduce(0, +) / Double(g.count), y) }
+    }
+
+    static func dockIconsLarge(_ px: WatchOCR.Pixels) -> (wechat: CGPoint?, wework: CGPoint?) {
         var best: [Int: (count: Int, x: Double, y: Double)] = [:]
         for y in [0.93, 0.94, 0.95, 0.96] {
             var runs: [Int: [Double]] = [0: [], 1: []]
@@ -2651,14 +2714,7 @@ enum EchoPage {
                 if l.coloured >= 0.45 && (140...158).contains(hue) { runs[0]!.append(x) }
                 if l.white >= 0.6 && l.coloured >= 0.08 && (195...220).contains(hue) { runs[1]!.append(x) }
             }
-            for (app, xs) in runs where !xs.isEmpty {
-                var groups: [[Double]] = [[xs[0]]]
-                for v in xs.dropFirst() {
-                    if v - groups[groups.count - 1].last! <= 0.011 { groups[groups.count - 1].append(v) } else { groups.append([v]) }
-                }
-                guard let g = groups.max(by: { $0.count < $1.count }), g.count >= 4 else { continue }
-                if best[app] == nil || g.count > best[app]!.count { best[app] = (g.count, g.reduce(0, +) / Double(g.count), y) }
-            }
+            for (app, xs) in runs { longestRun(xs, app, y, &best) }
         }
         return (best[0].map { CGPoint(x: $0.x, y: $0.y) }, best[1].map { CGPoint(x: $0.x, y: $0.y) })
     }

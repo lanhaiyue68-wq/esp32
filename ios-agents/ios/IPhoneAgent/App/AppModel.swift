@@ -112,6 +112,9 @@ import UIKit
     let testChannel = TestChannel()        // tasks and gestures from the USB computer, with the token on the phone
     let cloud = CloudBridge()              // tasks from the customer's cloud (CloudBridge.swift), off until turned on
     let xiaolanCloud = XiaoLanCloudState() // 229: 小藍's own cloud task under way (CloudRuns.swift)
+    var watchOffItself = false             // 287: the watch is off and no hand put it off (stopWatch)
+    var watchCovered = false               // 287: it is on, but not both of WeChat and WeCom are in view (paneNoAppsCheck)
+    var watchResuming = false              // 287: a watch that is off is waiting to come back (resumeWatchAfterRelaunch); one wait at a time
     var cloudSink: AnyCancellable?
     /// WeChat watch (WatchMode.swift): waiting on WeChat, a short run whenever new messages show up.
     @Published var watching = false

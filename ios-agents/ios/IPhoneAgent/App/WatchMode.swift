@@ -1610,9 +1610,12 @@ extension AppModel {
     /// starts again by itself once the board and the screen sharing are back, tried every 10 s for 20 minutes.
     static let resumeWatchKey = "watchResumeV1"
     static let resumeWatchTries = 4320  // every 10 s: 12 hours (was 120: 20 minutes)
-    func resumeWatchAfterRelaunch() {
+    /// 287: `relaunched` false: Echo is running and its watch stopped by itself (no picture came any more).
+    func resumeWatchAfterRelaunch(relaunched: Bool = true) {
         guard UserDefaults.standard.bool(forKey: Self.resumeWatchKey) else { return }
-        DebugLog.write("watch: was on when the app went away; it comes back once the board and the screen sharing are")
+        DebugLog.write(relaunched ? "watch: was on when the app went away; it comes back once the board and the screen sharing are"
+                       : "watch: stopped by itself; it comes back once the screen is shared again")
+        watchOffItself = true  // 287: off, and not by a hand
         // 12-05 list #15 (Echo 228 on the iPad 12-05 01:11: iOS stopped Echo for its CPU; relaunched, the board came back
         // but not the sharing, and this waited 20 minutes unseen, then gave up — five hours of nothing, nobody told): it
         // waits up to 12 hours, and with no sharing the owner is told once (the notice lived only in the watch loop,
@@ -1621,7 +1624,10 @@ extension AppModel {
         // owner opened it at 18:31Z and it still waited for a hand to share the screen): 小藍 in front after a relaunch
         // shares the screen itself, every click seen by its own window (paneShareSeen) — tried once Echo is in front, a
         // minute apart; in the background nothing is clicked, as before
+        guard !watchResuming else { return }
+        watchResuming = true
         Task { @MainActor [weak self] in
+            defer { self?.watchResuming = false }
             var told = false
             #if XIAOLAN
             var shareTries = 0
@@ -1631,16 +1637,19 @@ extension AppModel {
             #endif
             for k in 0..<Self.resumeWatchTries {
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
-                guard let self, !self.watching else { return }
+                // 287: a hand that stops it while it waits is heard (stopWatch takes the key away)
+                guard let self, !self.watching, UserDefaults.standard.bool(forKey: Self.resumeWatchKey) else { return }
                 if self.startWatch() == nil {
-                    DebugLog.write("watch: resumed after a relaunch")
+                    DebugLog.write(relaunched ? "watch: resumed after a relaunch" : "watch: started again by itself")
                     return
                 }
-                if !told, k >= 2, !self.feed.watchable {
+                // 287: said once and then never, a notice missed left it waiting; again every ten minutes while behind
+                let again = k > 2 && k % 60 == 0 && UIApplication.shared.applicationState != .active
+                if !told || again, k >= 2, !self.feed.watchable {
                     told = true
-                    DebugLog.write("watch: relaunched with no screen sharing; the owner told")
+                    DebugLog.write("watch: \(relaunched ? "relaunched" : "stopped by itself") with no screen sharing; the owner told")
                     #if XIAOLAN
-                    let title = "小蓝被系统重启了，屏幕共享断了"
+                    let title = relaunched ? "小蓝被系统重启了，屏幕共享断了" : "小蓝的屏幕共享断了"
                     let body = "请打开 Echo：它到最前面后会自己重新共享整个屏幕、接着守候。没有恢复的话，请手动共享。"
                     #else
                     let title = "Pilot 被系统重启了，屏幕共享断了"
@@ -1721,6 +1730,8 @@ extension AppModel {
             return String(localized: "Enter the WeCom order server's address and robot code.")
         }
         watching = true
+        watchOffItself = false
+        watchCovered = false
         UserDefaults.standard.set(true, forKey: Self.resumeWatchKey)  // 180: back after a relaunch
         watchHandled = 0
         watchRead = 0
@@ -1769,10 +1780,17 @@ extension AppModel {
         return nil
     }
 
-    func stopWatch(_ why: String) {
-        guard watching else { return }
+    /// 287: `itself`: no hand stopped it, so it is to come back by itself, and the server is told which it was
+    /// (watch_off; it took every stop with the screen still shared for a hand's, and left the iPad so all night).
+    func stopWatch(_ why: String, itself: Bool = false) {
+        if !itself { UserDefaults.standard.set(false, forKey: Self.resumeWatchKey) }  // 180: stopped on purpose, stays stopped
+        guard watching else {
+            if !itself { watchOffItself = false }
+            return
+        }
         watching = false
-        UserDefaults.standard.set(false, forKey: Self.resumeWatchKey)  // 180: stopped on purpose, stays stopped
+        watchOffItself = itself
+        watchCovered = false
         watchJob?.cancel()
         watchJob = nil
         chatTool.disconnect()

@@ -81,6 +81,8 @@ struct PaneWatchState {
     var noAppsSince: Double?, noAppsTold = false
     /// 184 (C15b): how often 小藍 tried to bring the two windows back itself since they went, and when last.
     var recallTries = 0, lastRecall = -Double.infinity
+    /// 287: when Echo's own notice last asked for Echo to be brought to the front (paneAskFront).
+    var askedFrontAt = -Double.infinity
     /// 184 (C13): when a red mark's row was clicked on each side and the chat was not seen open then.
     var markTapped: [Int: Double] = [:]
     /// 185 (B17): the 取消 of a search page clicked in vain on each side in a row, and until when it is left alone.
@@ -166,6 +168,8 @@ struct PaneWatchState {
 @MainActor private var paneShadowSaid: Int?
 /// 265: the title last read by its band alone (CandidatePicker.titleBand), its word in the log once a title.
 @MainActor private var paneTitleBandSaid: String?
+/// 287: when a back arrow last left the two windows out of view; they are looked for at once then, not after 30 s.
+@MainActor private var paneWindowsGoneAt = -Double.infinity
 
 extension AppModel {
     /// A window seen once: where it is, its picture and words, what it shows.
@@ -299,9 +303,20 @@ extension AppModel {
                         state.reshareAt = now()
                         // the Dock in view within ten minutes before the sharing went: Echo's icon is still where it was seen
                         if await paneReshare(attempt: state.reshareTries, dockSeen: now() - state.echoDockSeenAt < 600) { continue }
+                    } else if state.reshareWanted, state.reshareTries >= 3, now() - state.reshareAt >= 600 {
+                        // 287: three tries and no more left it so till a hand came. Every ten minutes on: Echo's notice, the
+                        // iPad's rule brings Echo to the front, and there it shares with every click seen (paneShareSeen)
+                        state.reshareTries += 1
+                        state.reshareAt = now()
+                        state.askedFrontAt = now()
+                        notifier.post(.mirroring, title: "小蓝的屏幕共享停了",
+                                      body: "请回到 Echo 重新共享整个屏幕，守候会自己接着做。", run: "xiaolan-watch")
+                        for _ in 0..<40 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 200_000_000) }
+                        if await paneShareSeen("no screen sharing", attempt: state.reshareTries) { continue }
                     }
                     if !shareGoneTold, XiaoLanPanes.shareGoneSay(now() - since) {
                         shareGoneTold = true
+                        state.askedFrontAt = now()  // 287: the iPad's rule opens Echo at this notice; no hand
                         DebugLog.write("watch: no screen sharing for 20 s; the owner told (N79)")
                         notifier.post(.mirroring, title: "小蓝的屏幕共享停了",
                                       body: "请回到 Echo 重新共享整个屏幕，守候会自己接着做。", run: "xiaolan-watch")
@@ -324,7 +339,8 @@ extension AppModel {
             if await paneShareLost(&state) { break }  // 193 (N65)
             // 218: Echo's own page brought to the front by no doing of its own (a hand, a notice tapped) is a hand
             let active = UIApplication.shared.applicationState == .active
-            if active, !state.wasActive, WatchSettings.handPause > 0, now() - CommandChannel.lastActedAt > 3 {
+            if active, !state.wasActive, WatchSettings.handPause > 0, now() - CommandChannel.lastActedAt > 3,
+               now() - state.askedFrontAt > XiaoLanPanes.noticeOpensWithin {  // 287: its own notice opened it
                 state.wasActive = true
                 paneHandSeen("Echo's own page came to the front with no click of Echo's", &state)
                 continue
@@ -466,19 +482,23 @@ extension AppModel {
            UIApplication.shared.applicationState != .inactive {
             let t = now()
             if state.oneAppSince == nil { state.oneAppSince = t }
-            guard let since = state.oneAppSince, t - since > 10 else { return }
-            if state.recallTries < 3, t - state.lastRecall >= 20 {
+            guard let since = state.oneAppSince, t - since > XiaoLanPanes.goneWait(10, since: t - paneWindowsGoneAt) else { return }
+            if XiaoLanPanes.recallDue(tries: state.recallTries, sinceLast: t - state.lastRecall) {
+                watchCovered = true
                 state.recallTries += 1
                 DebugLog.write("watch: only \(told.first.map(\.rawValue) ?? "") in view for 10 s while both are watched; the other brought back")
                 if await paneRecall(attempt: state.recallTries) {
                     (state.oneAppSince, state.noAppsTold, state.recallTries) = (nil, false, 0)
+                    watchCovered = false
                     return
                 }
                 state.lastRecall = now()
+                paneAskFront(&state)
                 if state.recallTries < 3 { return }
             }
             guard !state.noAppsTold else { return }
             state.noAppsTold = true
+            state.askedFrontAt = now()  // 287: the iPad's rule opens Echo at this notice too; no hand
             watchStatus = "只看到一个 App 的窗口：小蓝自己切回没成功，请手动切回微信＋企业微信左右分屏"
             DebugLog.write("watch: one app alone in view; brought back itself: no; the owner is asked")
             notifier.post(.failed, title: "小蓝只看到一个 App",
@@ -486,28 +506,49 @@ extension AppModel {
             return
         }
         state.oneAppSince = nil
-        guard !appShown else { (state.noAppsSince, state.noAppsTold, state.recallTries) = (nil, false, 0); return }
+        guard !appShown else {
+            if watchCovered { DebugLog.write("watch: WeChat or WeCom in view again; the watch goes on") }
+            watchCovered = false
+            (state.noAppsSince, state.noAppsTold, state.recallTries) = (nil, false, 0)
+            return
+        }
         // 185 (B2, Echo 184, 11-26: iOS's local network question over Echo made it inactive; 30 s later 小藍 went for
         // 辅助触控's button): a system question over Echo is no app over the windows; nothing is clicked for it.
         if UIApplication.shared.applicationState == .inactive { return }
         let t = now()
         if state.noAppsSince == nil { state.noAppsSince = t }
-        guard let since = state.noAppsSince, t - since > 30 else { return }
-        if state.recallTries < 3, t - state.lastRecall >= 20 {
+        guard let since = state.noAppsSince, t - since > XiaoLanPanes.goneWait(30, since: t - paneWindowsGoneAt) else { return }
+        if XiaoLanPanes.recallDue(tries: state.recallTries, sinceLast: t - state.lastRecall) {
+            watchCovered = true  // 287: told to the server too
             state.recallTries += 1
             if await paneRecall(attempt: state.recallTries) {
                 (state.noAppsSince, state.noAppsTold, state.recallTries) = (nil, false, 0)
+                watchCovered = false
                 return
             }
             state.lastRecall = now()
+            paneAskFront(&state)
             if state.recallTries < 3 { return }
         }
         watchStatus = "看不到微信和企业微信的窗口：小蓝自己切回没成功，请手动切回微信＋企业微信左右分屏"
         guard !state.noAppsTold else { return }
         state.noAppsTold = true
+        state.askedFrontAt = now()  // 287
         DebugLog.write("watch: no window of WeChat or WeCom on the screen for 30 s; brought back itself: no; the owner is asked")
         notifier.post(.failed, title: "小蓝看不到微信和企业微信",
                       body: "屏幕被别的 App 盖住了，小蓝用辅助触控自己切回试了 3 次没成功。请手动切回微信和企业微信左右分屏。", run: "xiaolan-watch")
+    }
+
+    /// 287 (285 on the iPad 12-31 12:14Z: the Home Screen over both windows, 辅助触控's button not seen on it, and nothing else
+    /// was tried): Echo's own notice. The iPad's rule 「收到 Echo
+    /// 的通知 → 打开 Echo」 brings Echo to the front with no pointer (12-28, three of three, 1.5 s), and Echo in front opens
+    /// both apps by their URLs (paneLeaveEcho). With no such rule it is a notice to the owner, as it was.
+    private func paneAskFront(_ state: inout PaneWatchState) {
+        guard UIApplication.shared.applicationState != .active, now() - state.askedFrontAt >= XiaoLanPanes.noticeAgain else { return }
+        state.askedFrontAt = now()
+        DebugLog.write("watch: not brought back by a click; Echo's own notice asks for Echo in front")
+        notifier.post(.mirroring, title: "小蓝被别的画面盖住了",
+                      body: "小蓝正在自己回到微信和企业微信。如果一直没回来，请打开 Echo。", run: "xiaolan-watch")
     }
 
     /// 192 (N46, Echo 191 15:58: 主人's mark showed 「2」, not among the window's words): the number on a chat's red
@@ -589,7 +630,10 @@ extension AppModel {
         DebugLog.write(String(format: "watch: no frame from the screen sharing for %.0f s, the stream started again in vain: sharing lost; the watch stops (N65)", quiet))
         notifier.post(.failed, title: "小蓝的屏幕共享断了",
                       body: "已经很久收不到画面，小蓝先停止守候，免得盲点。请回到 Echo 重新共享整个屏幕，再开始守候。", run: "xiaolan-watch")
-        stopWatch("屏幕共享断了，请重新共享整个屏幕")
+        // 287: stopped by itself, so it also starts by itself: the dead stream let go, then as after a relaunch
+        stopWatch("屏幕共享断了，请重新共享整个屏幕", itself: true)
+        feed.stopNativeSharing()
+        resumeWatchAfterRelaunch(relaunched: false)
         return true
     }
 
@@ -611,7 +655,13 @@ extension AppModel {
         var icons = await dock()
         if icons.wechat == nil || icons.wework == nil {
             // 185: the button where it is seen now (the owner may move it); not seen, nothing is clicked.
-            guard let frame = feed.frame, let px = WatchOCR.Pixels(frame), let at = XiaoLanRecall.assistiveTouchButton(px) else {
+            // 287 (12-31 12:14:35Z: looked for once, 0.3 s after the windows went, and given up): four looks in two seconds
+            var button: CGPoint?
+            for k in 0..<4 where button == nil {
+                if k > 0 { try? await Task.sleep(nanoseconds: 600_000_000) }
+                button = feed.frame.flatMap { WatchOCR.Pixels($0) }.flatMap { XiaoLanRecall.assistiveTouchButton($0) }
+            }
+            guard let at = button else {
                 log("辅助触控's button not seen on the screen; nothing clicked")
                 return false
             }
@@ -619,6 +669,11 @@ extension AppModel {
             guard await paneSeenTap(at, half: (0.035, 0.025), blindOK: true) else { log("its button not clicked"); return false }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             icons = await dock()
+            // 287: a page over the screen (the notices) goes at that click and leaves the two windows as they were, no Dock
+            if icons.wechat == nil {
+                let there = Set(await paneLooks(after: now()).compactMap { XiaoLanPanes.toldApp($0.rows, crop: $0.crop) })
+                if there.contains(.wechat), there.contains(.wework) { log("both in view once what covered them was gone"); return true }
+            }
             // 221 (220 on the iPad, 12-03 16:31: 辅助触控 clicked over 腾讯视频, the Home Screen still sliding in a second on —
             // 「WeChat's icon not seen in the Dock」, the owner asked; the next try 20 s later found both at once): the Dock
             // looked at again for three seconds more before it is given up
@@ -851,8 +906,11 @@ extension AppModel {
             DebugLog.write("watch: both windows back after the back arrow; the watch goes on")
             return
         }
-        DebugLog.write("watch: a window is gone after the back arrow and not brought back; watch stopped")
-        stopWatch("有一个窗口不见了：请点 Dock 上它的图标叫回来，再开守候")
+        // 287 (285 on the iPad 12-31 12:14:35Z: one look 0.3 s after, then stopped for good, and the server took it
+        // for a stop by hand): the watch stays on. Its loop looks for the
+        // windows again and again (paneNoAppsCheck) and clicks nothing on what it does not know.
+        paneWindowsGoneAt = now()
+        DebugLog.write("watch: a window is gone after the back arrow and not brought back yet; the watch stays on and tries again")
     }
 
     func panePulledBackOnto(_ s: CGPoint, half: (x: Double, y: Double), blindOK: Bool, at: String) async -> Bool {

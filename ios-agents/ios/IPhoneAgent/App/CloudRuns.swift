@@ -12,7 +12,13 @@ import UIKit
     var busy = false
     var outcome: CloudBridge.Outcome?
     var waitingFor: String?   // the local order's messageId a wechat_send waits on
-    static let kinds = ["device_status", "watch_settings", "wechat_send"]
+    static let kinds = ["device_status", "watch_settings", "wechat_send", "watch_start"]
+
+    /// 287: what every heartbeat says of the watch: off, whether a hand put it off; on, whether the two apps are in view
+    /// (12-31: 「守候停了」 with the screen still shared was taken for a hand's doing).
+    static func watchSaid(on: Bool, itself: Bool, covered: Bool) -> [String: String] {
+        on ? ["watching": "on", "windows": covered ? "covered" : "seen"] : ["watching": "off", "watch_off": itself ? "itself" : "hand"]
+    }
 }
 
 extension AppModel {
@@ -133,6 +139,8 @@ extension AppModel {
             }
             UserDefaults.standard.set(v, forKey: WatchSettings.wechatOffKey)
             xiaolanCloudDone(true, v ? "已暂停守候个人微信" : "已恢复守候个人微信")
+        case "watch_start":
+            Task { [weak self] in await self?.xiaolanCloudWatch() }
         case "wechat_send":
             let app: XiaoLanOrders.App = task.params["app"] == "wework" ? .wework : .wechat
             let chat = task.params["chat"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -160,6 +168,24 @@ extension AppModel {
         default:
             xiaolanCloudDone(false, "小蓝不做这种任务（\(task.kind)）", error: "kind_unsupported")
         }
+    }
+
+    /// 287 (12-31: the watch off, and nothing far away could start it): the watch started from the server.
+    /// No screen shared: as after a relaunch — Echo's notice brings it to the front, it shares the screen itself — and it
+    /// is said to be on only when it is.
+    func xiaolanCloudWatch() async {
+        if watching { xiaolanCloudDone(true, "小蓝本来就在守候"); return }
+        var why = startWatch()
+        if why != nil, board.commands.connected, !feed.watchable {
+            UserDefaults.standard.set(true, forKey: Self.resumeWatchKey)
+            resumeWatchAfterRelaunch(relaunched: false)
+        }
+        for _ in 0..<75 where !watching {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard xiaolanCloud.busy else { return }  // stopped meanwhile
+        }
+        if watching { why = nil }
+        xiaolanCloudDone(why == nil, why.map { "守候没开成：" + $0 } ?? "守候已经开了", error: why == nil ? nil : "watch_not_started")
     }
 
     /// 229: 小藍 at a glance, for the cloud.
@@ -200,7 +226,8 @@ extension AppModel {
     /// 229: 小藍's: busy with its own cloud task (not the agent's), and whether it watches its two WeChats.
     func xiaolanCapabilities() -> [String: String] {
         #if XIAOLAN
-        return ["agent": xiaolanCloud.busy ? "busy" : "idle", "watching": watching ? "on" : "off"]
+        return XiaoLanCloudState.watchSaid(on: watching, itself: watchOffItself, covered: watchCovered)
+            .merging(["agent": xiaolanCloud.busy ? "busy" : "idle"]) { own, _ in own }
         #else
         return [:]
         #endif

@@ -17,7 +17,7 @@ import Foundation
     }
     static let phoneTask = "phone_task"
     /// 229: the kinds that need no screen, board or pointer (小藍's status and settings)
-    static let screenless: Set<String> = ["device_status", "watch_settings"]
+    static let screenless: Set<String> = ["device_status", "watch_settings", "watch_start"]
     struct Outcome: Equatable {
         var status: String     // succeeded | failed | cancelled
         var answer: String
