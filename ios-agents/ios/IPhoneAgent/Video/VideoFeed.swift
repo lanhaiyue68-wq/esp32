@@ -11,6 +11,8 @@ import UIKit
     var updated: Double { get }
     var capturedAt: Double { get }
     var freshnessProofAt: Double { get }
+    /// 282: when the system last said that nothing on the screen changes, every picture taken before it being out; 0: never said.
+    var stillAt: Double { get }
     var aspect: Double { get }
     /// When the screen last visibly changed; `updated` unless the source tells them apart (VideoFeed: a blinking
     /// text cursor or the status bar alone is no change).
@@ -84,6 +86,7 @@ enum CaptureSource: String, CaseIterable {
 extension ScreenSource {
     var freshnessProofAt: Double { capturedAt > 0 ? capturedAt : updated }
     var changedAt: Double { updated }
+    var stillAt: Double { 0 }
     func afterAction(since: Double) async { await settled() }
     func requireFrame(after: Double? = nil) async throws {
         try Task.checkCancellation()
@@ -148,6 +151,7 @@ extension ScreenSource {
     private(set) var updated = 0.0
     /// The last frame that visibly changed (VideoFeed.visiblyChanged): settling waits on this, not on new bytes.
     private(set) var changedAt = 0.0
+    private(set) var stillAt = 0.0
     private var lastLook: [UInt8]?
     /// When the board received the shown frame, in local time (≈; see `boardClock`).
     private(set) var capturedAt = 0.0
@@ -317,6 +321,8 @@ extension ScreenSource {
         case .idle(let id, let seq, let timestamp):
             guard directState.idle(id, sequence: seq, confirmedAt: timestamp, at: now()) else { return }
             // No duplicate JPEG publications: settling and recording depend on actual changed pixels.
+        case .still(let id, let timestamp):
+            if directState.generation == id, directState.hasFrame, timestamp <= now() + 0.05 { stillAt = max(stillAt, timestamp) }
         case .unavailable(let id, let seq, let reason):
             guard directState.generation == id, seq > directState.sequence else { return }
             directState.invalidate(id, sequence: seq)

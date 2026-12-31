@@ -427,14 +427,22 @@ enum PadPlan {
     }
 
     static let tableKey = "padPlanTableV1"
-    /// The table in use and what the last moves said (kept across launches: the table only).
+    /// 282: the table as 小藍 had learned it on the owner's iPad 9 by 12-31, its 跟踪速度 about the middle: the shape is not
+    /// the fastest's made smaller (0.98 of it at 8 counts a report, 0.42 at 62).
+    static let middle: [Double] = [0.4528, 0.5347, 0.5837, 0.7413, 0.8688, 0.9649, 1.0219, 1.1894]
+    /// The table in use and what the last moves said (kept across launches: the table only; 282: and across an update that
+    /// empties the app's settings, in SettingsKeep's file).
     @MainActor static var learner: Learner = {
-        if let v = UserDefaults.standard.array(forKey: PadPlan.tableKey) as? [Double], v.count == PadPlan.knots.count,
-           v.allSatisfy({ $0 > 0 }) {
-            return Learner(table: v)
-        }
-        return Learner(table: PadPlan.fastest)
+        func good(_ v: [Double]?) -> [Double]? { v.flatMap { $0.count == PadPlan.knots.count && $0.allSatisfy { $0 > 0 } ? $0 : nil } }
+        return Learner(table: good(UserDefaults.standard.array(forKey: PadPlan.tableKey) as? [Double]) ?? PadPlan.fastest)
     }()
+    /// 282 (小藍 277, 12-30 09:09Z: the update emptied the settings, the table with them; calibration found the pointer at
+    /// 0.55 of the fastest's and made the whole of that table 0.55 as large — a third too much for the long moves, too
+    /// little for the short. 27 of the next hour's 49 long moves fell short, 2 of the 690 in the twenty hours before):
+    /// what calibration's first move says of a table nothing was ever learned on. About half the fastest: the middle's own.
+    @MainActor static func startFrom(_ f: Double) {
+        if learner.table == fastest, (0.38...0.66).contains(f) { put(Learner(table: middle)) } else { rescale(f) }
+    }
     /// What a planned move, seen where it stopped, teaches; the table kept when it changed. A line for the log, or nil.
     @MainActor static func learn(step: Int, predicted: (x: Double, y: Double), observed: (x: Double, y: Double)) -> String? {
         let before = learner.table

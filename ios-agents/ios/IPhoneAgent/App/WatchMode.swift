@@ -1759,6 +1759,7 @@ extension AppModel {
         #endif
         let r = WatchSettings.rules, pin = WatchSettings.ownerPIN
         // What owner authority hangs on, once per start (build 64–65: a passcode task never ran, and nothing said why).
+        SettingsKeep.save()  // 282
         DebugLog.write("watch: started; chats \(r.targets), senders \(r.senders), phone tasks \(r.phoneTasks), "
                        + "passcode \(pin.count >= 4 ? "set" : "NOT SET")")
         if r.phoneTasks, pin.count < 4 { DebugLog.write("watch: phone tasks are on but no passcode is set: no task can run") }

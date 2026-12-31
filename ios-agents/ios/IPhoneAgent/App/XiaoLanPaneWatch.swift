@@ -2195,7 +2195,11 @@ extension AppModel {
                 k.hasPrefix("\(app.rawValue)|") && !WatchChatOpen.sameChat(WatchOCR.titled(chatTitle).name, listName: String(k.dropFirst(app.rawValue.count + 1)))
             }
             // 253 (Plan C speedup): tighten quiet dwell before returning to list (5 s -> 2.8 s; 1 s -> 0.8 s when others marked).
-            if let quiet = state.quietSince[look.side], now() - quiet > (othersMarked ? 0.8 : 2.8), !ordersWaiting {
+            // 282: the server has said there is nothing to send since: 1.5 s (what is written after opens the chat again by
+            // its mark, as ever).
+            let link = app == .wework ? weworkTool : chatTool
+            let told = link.nothingAt[WatchOCR.titled(chatTitle).name].map { $0 >= (state.quietSince[look.side] ?? .infinity) } ?? false
+            if let quiet = state.quietSince[look.side], now() - quiet > (othersMarked ? 0.8 : told ? 1.5 : 2.8), !ordersWaiting {
                 DebugLog.write("watch: \(app.rawValue): \(chatTitle) quiet; back to the list")
                 _ = await paneBack(look, app.rawValue)
                 state.quietSince[look.side] = nil

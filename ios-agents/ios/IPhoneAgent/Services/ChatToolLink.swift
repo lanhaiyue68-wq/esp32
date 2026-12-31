@@ -62,6 +62,8 @@ import Foundation
 
     let app: XiaoLanOrders.App
     @Published private(set) var state = State.off { didSet { if state != oldValue { EchoPage.changed() } } }  // 230
+    /// 282: by chat, when the server last answered a reported message with nothing to send.
+    private(set) var nothingAt: [String: Double] = [:]
     @Published private(set) var pending: [Command] = [] { didSet { if pending.count != oldValue.count { EchoPage.changed() } } }
     @Published private(set) var reported = 0
     private var task: URLSessionWebSocketTask?
@@ -492,6 +494,7 @@ import Foundation
                 return
             }
             guard (200..<300).contains(code), let text = Self.qaReply(data) else {
+                if (200..<300).contains(code) { nothingAt[m.chat] = now() }
                 DebugLog.write("chattool: QA callback for \(m.chat) gave nothing to send (HTTP \(code))")  // 189 (N16)
                 return
             }

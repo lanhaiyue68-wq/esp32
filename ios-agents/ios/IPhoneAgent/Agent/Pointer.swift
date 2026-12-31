@@ -122,7 +122,7 @@ import Foundation
                    let f = PadPlan.homeSpeed(predicted: plan.predicted,
                                              observed: (mx * PadPlan.width, my * PadPlan.width / CommandChannel.padAspect),
                                              stopped: (stoppedX, stoppedY)) {
-                    PadPlan.rescale(f)
+                    PadPlan.startFrom(f)
                     log(String(format: "ipad home: the pointer went %.2f of what was reckoned; the speed table ×%.2f", f, f))
                 }
             } else {
@@ -2003,6 +2003,11 @@ import Foundation
         guard await screen.fresh(since: began, timeout: wait) != nil else { return nil }
         let answered = now(), cap = answered + 0.8
         while now() < cap, now() - max(answered, screen.updated) < Self.publishQuiet {
+            // 282 (owner 12-31: 「點擊速度能不能變快一點…在保證不出錯的情況下」; two days' log, 934 clicks that landed at once:
+            // 0.69 s of each one's 1.30 went from the move's end to here): the system itself says when nothing on the
+            // screen changes any more. Said for `stillFor` after the move's end and after the last picture, which was
+            // taken since the move began: the pointer rests, and the picture is of it. Not said: waited as before.
+            if Self.restsNow(stillAt: screen.stillAt, captured: Self.capturedAt(screen), began: began, answered: answered) { break }
             if Task.isCancelled { break }
             try? await Task.sleep(nanoseconds: 30_000_000)
         }
@@ -2069,6 +2074,10 @@ import Foundation
     static let jumpLimit = 0.04       // a reading that moved more than this, and over 3 times the correction, is not the pointer
     static let leftMargin = 0.03      // a swipe from here presses no button (measured in Settings and on the Home Screen, 11-09)
     static let unitsPerCount = 4      // the board's BLE_MOVE_DIV: 4 app units make one HID count over Bluetooth
+    static let stillFor = 0.08
+    static func restsNow(stillAt: Double, captured: Double, began: Double, answered: Double) -> Bool {
+        captured > began && stillAt - max(captured, answered) >= stillFor
+    }
     static let publishQuiet = 0.35    // direct capture publishes at most every 0.25 s; one period and the encode
 
     /// Press and hold at a spot, then let go: the globe key shows its keyboard menu only on a long press (a click

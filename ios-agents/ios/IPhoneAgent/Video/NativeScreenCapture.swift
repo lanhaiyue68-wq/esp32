@@ -11,6 +11,7 @@ enum DirectCaptureEvent {
     case began(UUID)
     case frame(UUID, UInt64, Data, Int, Int, Double, Double)
     case idle(UUID, UInt64, Double)
+    case still(UUID, Double)  // 282: the same word as `idle`, oftener, for Pointer.stopped alone (no freshness, no pacing by it)
     case unavailable(UUID, UInt64, String)
     case stopped(UUID?, String)
 }
@@ -214,6 +215,7 @@ private final class DirectScreenOutput: NSObject, SCStreamOutput {
     private var pending: (CVPixelBuffer, Double, Int32)?
     private var pendingConfirmation: Double?
     private var lastProof = -Double.infinity
+    private var lastStill = -Double.infinity
     private var flushScheduled = false
 
     init(generation: UUID, deliver: @escaping (DirectCaptureEvent) -> Void) {
@@ -257,7 +259,13 @@ private final class DirectScreenOutput: NSObject, SCStreamOutput {
             if pending != nil {
                 // The scheduled flush publishes the last changed pixels before this proof.
                 pendingConfirmation = captured
-            } else if now() - lastProof >= 0.25 {
+                return
+            }
+            if now() - lastStill >= 0.05, now() - lastRender < 1.5 {  // only after something changed, not all day
+                lastStill = now()
+                deliver(.still(generation, captured))
+            }
+            if now() - lastProof >= 0.25 {
                 lastProof = now()
                 sequence += 1; deliver(.idle(generation, sequence, captured))
             }
