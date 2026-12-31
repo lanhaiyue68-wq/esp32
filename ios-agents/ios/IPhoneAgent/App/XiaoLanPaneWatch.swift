@@ -2612,8 +2612,8 @@ extension AppModel {
         return (nil, nil)
     }
 
-    private func picker(_ l: PaneLook) -> (title: Double, search: CGPoint)? {
-        XiaoLanPanes.mentionSheet(l.rows, pixels: WatchOCR.Pixels(l.crop))
+    private func picker(_ l: PaneLook, typed: String? = nil) -> (title: Double, search: CGPoint)? {
+        XiaoLanPanes.mentionSheet(l.rows, pixels: WatchOCR.Pixels(l.crop), typed: typed)
     }
 
     private func backInGroup(_ l: PaneLook, chat: String) -> Bool {
@@ -2634,31 +2634,31 @@ extension AppModel {
                 return "已输入「@」，未能识别选人界面，还没搜索群成员，没有发"
             }
             guard sheet.rect == look.rect else { return "选人时窗口位置变了，没有发" }
-            var row = XiaoLanPanes.mentionRow(name, sheet.rows, under: spot.title)
-            if row == nil {
-                var up = false
-                for x in [spot.search.x, 0.80] where !up {
-                    guard await paneTap(CGPoint(x: x, y: spot.search.y), in: look.rect, wide: 0.05) else { continue }
-                    up = await smallKeyboard(up: true, within: 1.5)
-                }
-                guard up, await typeWithLanAgentKeyboard(name, enter: false) else {
-                    await paneCloseMention(look)
-                    return "选人名单里没打出「\(name)」，没有发"
-                }
-                if let found = await paneLook(look.side, after: now(), tries: 4, until: { l in
-                    picker(l).map { XiaoLanPanes.mentionRow(name, l.rows, under: $0.title) != nil } ?? false
-                }), found.rect == look.rect, let there = picker(found) {
-                    row = XiaoLanPanes.mentionRow(name, found.rows, under: there.title)
-                }
+            // 281: always searched for. A name seen once on the list as it opens may have a namesake further down it,
+            // and one mentioned lately stands on it twice (「最常提醒」, then under its letter): only the search shows all.
+            var row: CGPoint?
+            var up = false
+            for x in [spot.search.x, 0.80] where !up {
+                guard await paneTap(CGPoint(x: x, y: spot.search.y), in: look.rect, wide: 0.05) else { continue }
+                up = await smallKeyboard(up: true, within: 1.5)
+            }
+            guard up, await typeWithLanAgentKeyboard(name, enter: false) else {
+                await paneCloseMention(look, typed: name)
+                return "选人名单里没打出「\(name)」，没有发"
+            }
+            if let found = await paneLook(look.side, after: now(), tries: 4, until: { l in
+                picker(l, typed: name).map { XiaoLanPanes.mentionRow(name, l.rows, under: $0.title) != nil } ?? false
+            }), found.rect == look.rect, let there = picker(found, typed: name) {
+                row = XiaoLanPanes.mentionRow(name, found.rows, under: there.title)
             }
             guard let row, await paneTap(row, in: look.rect, tall: 0.02) else {
                 DebugLog.write("watch: \(chat): 「\(name)」 is not on the list of members, or there are two; nobody mentioned")
-                await paneCloseMention(look)
+                await paneCloseMention(look, typed: name)
                 return "「\(chat)」里没找到「\(name)」（或有两个同名的），没有艾特，也没有发"
             }
             guard let back = await paneLook(look.side, after: now(), tries: 4, until: { backInGroup($0, chat: chat) }),
                   back.rect == look.rect, backInGroup(back, chat: chat) else {
-                await paneCloseMention(look)
+                await paneCloseMention(look, typed: name)
                 return "选了「\(name)」，未能确认已回到原群，没有发"
             }
             DebugLog.write("watch: \(chat): 「\(name)」 picked from the list of members")
@@ -2667,9 +2667,9 @@ extension AppModel {
     }
 
     /// 277: that sheet closed by the ⌄ at its top left.
-    private func paneCloseMention(_ look: PaneLook) async {
-        guard let l = await paneLook(look.side, after: now(), tries: 2, until: { picker($0) != nil }),
-              l.rect == look.rect, let sheet = picker(l) else { return }
+    private func paneCloseMention(_ look: PaneLook, typed: String) async {
+        guard let l = await paneLook(look.side, after: now(), tries: 2, until: { picker($0, typed: typed) != nil }),
+              l.rect == look.rect, let sheet = picker(l, typed: typed) else { return }
         _ = await paneTap(CGPoint(x: 0.073, y: sheet.title), in: look.rect, wide: 0.02)
         await feed.settled(quiet: 0.3, least: 0.3, most: 1.5)
     }

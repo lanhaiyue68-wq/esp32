@@ -1845,7 +1845,11 @@ enum EchoPage {
     /// 277 (the owner, 12-30: 「我說艾特，就是要艾特群里面那個人，不是說讓你直接發一個艾特」; walked by hand that day in 测试群,
     /// nothing sent): 「@」 typed in a group brings 「选择提醒的人」 up as a sheet, its search box 0.060 of the window under
     /// that title. nil: no such sheet.
-    static func mentionSheet(_ rows: [[Piece]], pixels: WatchOCR.Pixels? = nil) -> (title: Double, search: CGPoint)? {
+    /// 281 (Echo 280, 12-30 17:48Z, the test group: a member typed in the sheet's search box, its one row there, and the page not
+    /// told): `typed`, what was just typed in that box. The page then has no button by its heading; the words typed stand
+    /// in the box, and under it 「搜索结果」 with 「多选」 at its right — or nothing at all when nobody is found. Walked by hand
+    /// 12-31, window fractions: heading 0.219, box 0.279, 「搜索结果」 0.328, the first name 0.375.
+    static func mentionSheet(_ rows: [[Piece]], pixels: WatchOCR.Pixels? = nil, typed: String? = nil) -> (title: Double, search: CGPoint)? {
         let pieces = Array(rows.joined())
         func compact(_ p: Piece) -> String { p.text.filter { !$0.isWhitespace } }
         func spot(_ y: Double, _ search: Double? = nil) -> (Double, CGPoint) {
@@ -1857,7 +1861,9 @@ enum EchoPage {
             guard (0.10...0.59).contains(y) else { continue }
             let header = pieces.filter { abs(Double($0.box.midY) - y) < 0.012 }
             let center = header.filter { $0.box.midX > 0.24 && $0.box.midX < 0.76 }.sorted { $0.box.minX < $1.box.minX }
-            guard ["选择提醒的人", "選擇提醒的人"].contains(center.map(compact).joined()) else { continue }
+            // 281: the iPad reads the heading 「选择提醒人」, four times of four on 12-31
+            guard ["选择提醒的人", "選擇提醒的人", "选择提醒人", "選擇提醒人"].contains(center.map(compact).joined()) else { continue }
+            if let typed, mentionSearched(pieces, typed: typed, under: y) { return spot(y) }
             let multi = header.contains { $0.box.midX > 0.78 && ["多选", "多選"].contains(compact($0)) }
             let search = pieces.first { q in
                 ["搜索", "搜尋"].contains(compact(q)) && abs(Double(q.box.midY) - y - 0.060) < 0.025 && abs(q.box.midX - 0.5) < 0.22
@@ -1869,6 +1875,7 @@ enum EchoPage {
         guard let px = pixels, let close = sheetClose(px) else { return nil }
         let y = Double(close.y)
         guard (0.15...0.55).contains(y) else { return nil }
+        if let typed, mentionSearched(pieces, typed: typed, under: y) { return spot(y) }
         func gray(_ x: Double, _ dy: Double) -> Int {
             let c = px.rgb(x, y + dy)
             return (c.0 + c.1 + c.2) / 3
@@ -1885,6 +1892,16 @@ enum EchoPage {
                   (215...244).contains(gray(x, 0.052)), (215...244).contains(gray(x, 0.066)) else { return nil }
         }
         return spot(y)
+    }
+
+    /// 281: under a heading at `y`, the search box holds `typed`, or the results' own heading is under it.
+    private static func mentionSearched(_ pieces: [Piece], typed: String, under y: Double) -> Bool {
+        func plain(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
+        let want = plain(typed)
+        return !want.isEmpty && pieces.contains { p in
+            let t = plain(p.text), dy = Double(p.box.midY) - y, x = Double(p.box.minX)
+            return t == want && x < 0.12 && abs(dy - 0.060) < 0.022 || ["搜索结果", "搜尋結果"].contains(t) && x < 0.12 && abs(dy - 0.109) < 0.025
+        }
     }
 
     /// The row of `name` on that sheet: the name shown there, or the 「昵称：」／「群昵称：」 under it. Two rows of one name, or
