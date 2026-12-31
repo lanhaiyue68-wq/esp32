@@ -160,7 +160,8 @@ private final class Transcript: @unchecked Sendable {
     /// under a minute, and the subtitles read off the frames once a second.
     /// 192: `ended`, a line read on the frame that says the video is over (Douyin's 「重播」, the 「离开微信」 sheet that
     /// Kuaishou and Xiaohongshu raise at their end): the listen stops there.
-    static func listen(seconds: Double, frame: () -> Data?, ended: ((String) -> Bool)? = nil) async -> String {
+    /// 284: `stop`, asked once a second: something else cannot wait; the listen ends there with what it has.
+    static func listen(seconds: Double, frame: () -> Data?, ended: ((String) -> Bool)? = nil, stop: (() -> Bool)? = nil) async -> String {
         let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
         let canSpeak = authorized && (recognizer?.isAvailable ?? false)
         var spoken: [String] = []
@@ -198,6 +199,7 @@ private final class Transcript: @unchecked Sendable {
                 ScreenAudio.shared.attach(r)
             }
             while Date() < segmentEnd, !Task.isCancelled, !over {
+                if stop?() == true { over = true; break }
                 if let shown = frame() {
                     for row in await CandidatePicker.rowsOffMain(in: shown, top: 0.3, bottom: 0.93) {
                         let line = row.map(\.text).joined()

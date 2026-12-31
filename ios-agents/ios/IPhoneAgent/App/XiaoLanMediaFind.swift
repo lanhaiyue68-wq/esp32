@@ -1908,6 +1908,23 @@ enum XiaoLanMediaFind {
     static let videoMost = 120
     static let videoShortMost = 120
     static let videoAskOwnerMin = 600
+
+    /// 284 (owner 12-31, his own video of 5:59 sent to 小藍, its cover alone looked at and 大藍 sent to search for it:
+    /// 「像這種的話，就讓他看完吧」): how much of a video sent into a chat is watched, in seconds; nil: its cover only. The
+    /// owner's own is watched to its end, ten minutes at most; anyone else's as before (255).
+    static func videoSpan(_ length: Int, eligible: Bool, owner: Bool) -> Int? {
+        guard eligible, owner || length <= videoShortMost else { return nil }
+        return max(1, min(length, owner ? videoAskOwnerMin : videoShortMost))
+    }
+
+    /// The pictures taken while `span` seconds of it play, after the first.
+    static func videoLooks(_ span: Int) -> Int { span <= videoShortMost ? 2 : min(7, span / 60 + 1) }
+
+    /// Its length, and how much of it was watched when that was not all of it.
+    static func videoWatched(_ length: Int, span: Int, stoppedAt: Int?) -> String {
+        if let at = stoppedAt, at + 5 < span { return "时长 \(clock(length))（看到 \(clock(at)) 有别的消息要发，先停了）" }
+        return "时长 \(clock(length))" + (length > span ? "（只看了前 \(span / 60) 分钟）" : "")
+    }
     static let pageVideoMost = 120
     static let channelsOwnerShortMost = 120
 

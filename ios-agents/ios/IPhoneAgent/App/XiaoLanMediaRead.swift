@@ -481,7 +481,9 @@ extension AppModel {
         // 255 (owner 12-12): <=120 s watched by XiaoLan (private DM & study whitelist only);
         // 2..10 min -> fast cover capture -> server smart-judges & auto-dispatches 大蓝;
         // >10 min -> fast cover capture + forward original card to owner DM (if from study group) -> ask owner.
-        if !eligible || length > XiaoLanMediaFind.videoShortMost {
+        // 284: the owner's own, in his private chat, is watched whole
+        let owners = !job.group && WatchSettings.nameMatches(job.chat, in: [WatchSettings.ownerName])
+        guard let span = XiaoLanMediaFind.videoSpan(length, eligible: eligible, owner: owners) else {
             let saw = await paneMediaLook([player.crop], ask: "这是聊天里一个视频（时长 \(XiaoLanMediaFind.clock(length))）的画面截图，简明说明视频的标题、作者和主题内容。", app: job.app)
             await paneMediaCloseVideo(job, rect: player.rect)
             var parts = [XiaoLanMediaFind.durationTag(length)]
@@ -500,26 +502,33 @@ extension AppModel {
             }
             return (parts.joined(separator: "；"), nil)
         }
-        let span = max(1, min(length, XiaoLanMediaFind.videoShortMost))
         let rect = player.rect
         let box = FrameBox()
         box.frames.append(player.crop)
+        let looks = XiaoLanMediaFind.videoLooks(span), long = span > XiaoLanMediaFind.videoShortMost
         let grab = Task { @MainActor [weak self] in
-            for k in 1...2 {
-                try? await Task.sleep(nanoseconds: UInt64(Double(span) * Double(k) / 3.0 * 1_000_000_000))
+            for k in 1...looks {
+                // 284: a long one's pictures evenly apart; a short one's as they were
+                let wait = long ? Double(span) / Double(looks + 1) : Double(span) * Double(k) / 3.0
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                 guard !Task.isCancelled, let frame = self?.feed.frame, let crop = XiaoLanPanes.crop(frame, rect) else { return }
                 box.frames.append(crop)
             }
         }
         DebugLog.write("watch: \(job.app.rawValue): \(job.chat): a video of \(length) s; watched and listened to for \(span) s")
         // 198 (Echo 197 11-28 05:48: the subtitles read were WeChat's list beside WeCom's player): its window's words only
-        let heard = await ScreenListener.listen(seconds: Double(span), frame: { self.feed.frame.flatMap { XiaoLanPanes.crop($0, rect) } })
+        // 284: a message to send does not wait for the end of a long one (an order of the server's is told failed at 5 min)
+        let began = now()
+        var stoppedAt: Int?
+        let heard = await ScreenListener.listen(seconds: Double(span), frame: { self.feed.frame.flatMap { XiaoLanPanes.crop($0, rect) } },
+                                                stop: { long && now() - began > 20 && self.ordersWaiting })
+        if long, now() - began < Double(span) { stoppedAt = Int(now() - began) }
         grab.cancel()
         let saw = await paneMediaLook(box.frames, ask: "这是聊天里一个视频（\(length)秒）播放时按时间先后的几张截图，说明视频画面里是什么。", app: job.app)
         await paneMediaCloseVideo(job, rect: rect)
         let words = heard.trimmingCharacters(in: .whitespacesAndNewlines)
         guard saw != nil || !words.isEmpty else { return (nil, "视频打开了，但画面和声音都没读到") }
-        var parts = ["时长 \(XiaoLanMediaFind.clock(length))" + (length > span ? "（只看了前 \(span / 60) 分钟）" : "")]
+        var parts = [XiaoLanMediaFind.videoWatched(length, span: span, stoppedAt: stoppedAt)]
         if let saw { parts.append("画面：\(saw)") }
         if !words.isEmpty { parts.append("说了：\(words)") }
         return (parts.joined(separator: "；"), nil)
