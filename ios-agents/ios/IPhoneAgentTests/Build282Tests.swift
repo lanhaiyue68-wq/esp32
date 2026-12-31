@@ -28,24 +28,35 @@ final class Build282Tests: XCTestCase {
         XCTAssertEqual(PadPlan.middle, PadPlan.middle.sorted())
     }
 
-    func testSettingsAnUpdateEmptiedArePutBack() throws {
-        let name = "build282-tests", d = try XCTUnwrap(UserDefaults(suiteName: name))
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("build282.plist")
+    /// 283: whatever is gone is put back, alone or with the rest; what is there, or emptied by hand, is left as it is.
+    func testSettingsAnUpdateTookArePutBack() throws {
+        let name = "build283-tests", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("build283.plist")
+        try? FileManager.default.removeItem(at: url)
         defer { d.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: url) }
         d.removePersistentDomain(forName: name)
-        XCTAssertEqual(SettingsKeep.restoreIfEmptied(d, from: url), 0, "nothing kept yet")
         SettingsKeep.save(d, to: url)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "empty settings are never kept over good ones")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "nothing to keep")
+        XCTAssertEqual(SettingsKeep.restoreMissing(d, from: url), 0)
         d.set("https://server.example/duet", forKey: "cloud.server")
         d.set("a chat", forKey: WatchSettings.targetsKey)
+        d.set("a-vision-model", forKey: "model")
         d.set(PadPlan.middle, forKey: PadPlan.tableKey)
         SettingsKeep.save(d, to: url)
-        d.set("another", forKey: WatchSettings.targetsKey)
-        XCTAssertEqual(SettingsKeep.restoreIfEmptied(d, from: url), 0, "settings in use are left alone")
-        XCTAssertEqual(d.string(forKey: WatchSettings.targetsKey), "another")
+        d.set("", forKey: WatchSettings.targetsKey)
+        XCTAssertEqual(SettingsKeep.restoreMissing(d, from: url), 0, "set to nothing by hand")
+        d.removeObject(forKey: "model")
+        SettingsKeep.save(d, to: url)
+        XCTAssertEqual(SettingsKeep.restoreMissing(d, from: url), 1, "gone alone, and not dropped by the save after")
+        XCTAssertEqual(d.string(forKey: "model"), "a-vision-model")
         d.removePersistentDomain(forName: name)
-        XCTAssertEqual(SettingsKeep.restoreIfEmptied(d, from: url), 3)
+        XCTAssertEqual(SettingsKeep.restoreMissing(d, from: url), 4)
         XCTAssertEqual(d.string(forKey: "cloud.server"), "https://server.example/duet")
         XCTAssertEqual(d.array(forKey: PadPlan.tableKey) as? [Double], PadPlan.middle)
+    }
+
+    /// No secret is among what is kept in the open.
+    func testNoSecretIsKept() {
+        for k in SettingsKeep.keys { XCTAssertNil(k.range(of: "key$|token|secret|pass|codeword", options: [.regularExpression, .caseInsensitive]), k) }
     }
 }

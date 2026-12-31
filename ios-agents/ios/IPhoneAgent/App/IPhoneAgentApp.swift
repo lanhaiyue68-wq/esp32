@@ -5,7 +5,7 @@ struct IPhoneAgentApp: App {
     @StateObject private var app = AppModel.shared
 
     init() {
-        SettingsKeep.restoreIfEmptied()  // 282: before anything reads them
+        SettingsKeep.restoreMissing()  // 282: before anything reads them
         _ = AppModel.shared  // also on a background launch for an App Intent, which shows no scene
         CrashReports.shared.start()
     }

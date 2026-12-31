@@ -1842,7 +1842,7 @@ import Foundation
             return .unseen
         }
         let target = CGPoint(x: x, y: y)
-        guard let first = await stopped(since: began, on: screen, wait: 0.9) else {
+        guard let first = await stopped(since: began, on: screen, wait: 0.9, onto: target) else {
             log(String(format: "arrive (%.3f, %.3f): no frame after the move; clicking at the estimate", x, y))
             return .unseen
         }
@@ -1999,15 +1999,25 @@ import Foundation
 
     /// The newest frame once the pointer has stopped after a move that began at `began`: something captured since
     /// then, and then one publish period with nothing newer, so the last change is in. nil: nothing changed.
-    private func stopped(since began: Double, on screen: ScreenSource, wait: Double) async -> Data? {
+    /// `onto` (283): what the move was for.
+    private func stopped(since began: Double, on screen: ScreenSource, wait: Double, onto: CGPoint? = nil) async -> Data? {
         guard await screen.fresh(since: began, timeout: wait) != nil else { return nil }
         let answered = now(), cap = answered + 0.8
+        var looked = -1.0
         while now() < cap, now() - max(answered, screen.updated) < Self.publishQuiet {
             // 282 (owner 12-31: 「點擊速度能不能變快一點…在保證不出錯的情況下」; two days' log, 934 clicks that landed at once:
             // 0.69 s of each one's 1.30 went from the move's end to here): the system itself says when nothing on the
             // screen changes any more. Said for `stillFor` after the move's end and after the last picture, which was
             // taken since the move began: the pointer rests, and the picture is of it. Not said: waited as before.
-            if Self.restsNow(stillAt: screen.stillAt, captured: Self.capturedAt(screen), began: began, answered: answered) { break }
+            // 283: and only with the pointer seen in that picture on what the move was for (an iPad's is drawn late after
+            // a rest, 275): seen anywhere else, or not at all, it is waited for as before.
+            if let onto, Self.restsNow(stillAt: screen.stillAt, captured: Self.capturedAt(screen), began: began, answered: answered),
+               looked != Self.capturedAt(screen) {
+                looked = Self.capturedAt(screen)
+                let half = targetHalf ?? (x: Self.arrivalTolerance, y: Self.arrivalTolerance)
+                if let f = screen.frame, let p = Vision.seenPointer(f, near: onto, window: 0.12), !isStaticRed(p),
+                   abs(Double(p.x - onto.x)) <= half.x, abs(Double(p.y - onto.y)) <= half.y { break }
+            }
             if Task.isCancelled { break }
             try? await Task.sleep(nanoseconds: 30_000_000)
         }

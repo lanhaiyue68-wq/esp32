@@ -306,6 +306,7 @@ private final class DirectScreenOutput: NSObject, SCStreamOutput {
             deliver(.frame(generation, sequence, data as Data, cg.width, cg.height, timestamp, (now() - began) * 1000))
             if let confirmation = pendingConfirmation, confirmation >= timestamp {
                 sequence += 1; deliver(.idle(generation, sequence, confirmation))
+                lastStill = now(); deliver(.still(generation, confirmation))  // 283: said while the picture waited its turn
             }
             pendingConfirmation = nil
         }
