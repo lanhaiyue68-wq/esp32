@@ -1834,6 +1834,7 @@ extension AppModel {
                 }
             }
             var throttledQuietGroups: Set<String> = []
+            let quietFor = XiaoLanPanes.quietCooldown(desktopReads: WatchSettings.readElsewhere(at: now()))  // 286
             for m in rawMarks where !WatchSettings.isNeverReply(m.name) && !leftBareNames.contains(m.name) {
                 let key = "\(app.rawValue)|\(m.name)"
                 let preview = XiaoLanPanes.previewText(look.rows, of: m.name)
@@ -1842,13 +1843,14 @@ extension AppModel {
                     isChimeIn: WatchSettings.isChimeInGroup(m.name),
                     preview: preview,
                     lastReadAt: state.readAt[key],
-                    now: listAt
+                    now: listAt,
+                    cooldown: quietFor
                 ) {
                     throttledQuietGroups.insert(m.name)
                     skippedThrottled = true
                     if state.quietGroupWaitSaid.insert(key).inserted {
                         let elapsed = Int(listAt - (state.readAt[key] ?? listAt))
-                        DebugLog.write("watch: \(app.rawValue): \(m.name) (quiet group) read \(elapsed) s ago; waiting to batch-learn (\(Int(XiaoLanPanes.quietGroupLearnCooldown)) s cooldown)")
+                        DebugLog.write("watch: \(app.rawValue): \(m.name) (quiet group) read \(elapsed) s ago; waiting to batch-learn (\(Int(quietFor)) s cooldown)")
                     }
                 } else {
                     state.quietGroupWaitSaid.remove(key)
@@ -3089,8 +3091,15 @@ extension AppModel {
         if previewAllowsMedia, fromMark, !missed, own.isEmpty, byHand == 0, !newestMine, !weComGroup, let preview = markPreview, let kind = XiaoLanMediaFind.tag(preview), MediaSettings.on(kind),
            [.voice, .video, .image].contains(kind), !jobs.contains(where: { $0.kind == kind }),
            !(read.group && (markSender.map { XiaoLanSelf.isOwner($0, names: names + XiaoLanSelf.learned) } ?? false)) {
-            jobs.append(MediaJob(app: app, side: look.side, chat: name, group: read.group, sender: markSender ?? "", kind: kind,
-                                 text: preview, atMe: false))
+            if let i = XiaoLanMediaFind.previewsVideo(kind, newest: lines.last.flatMap { XiaoLanMediaFind.tag($0.text) }, jobs: jobs.map(\.kind),
+                                                      marked: markCount, read: jobs.count + messages.count) {
+                DebugLog.write("watch: \(app.rawValue): \(name): the picture read is the video its preview says")
+                jobs[i].kind = kind
+                jobs[i].text = "[视频]"
+            } else {
+                jobs.append(MediaJob(app: app, side: look.side, chat: name, group: read.group, sender: markSender ?? "", kind: kind,
+                                     text: preview, atMe: false))
+            }
         }
         if !jobs.isEmpty {
             let newest = XiaoLanMediaFind.newestWords(lines.map(\.text))  // 193 (N54)

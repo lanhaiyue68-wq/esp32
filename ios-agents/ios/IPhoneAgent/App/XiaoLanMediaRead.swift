@@ -521,7 +521,7 @@ extension AppModel {
         let began = now()
         var stoppedAt: Int?
         let heard = await ScreenListener.listen(seconds: Double(span), frame: { self.feed.frame.flatMap { XiaoLanPanes.crop($0, rect) } },
-                                                stop: { long && now() - began > 20 && self.ordersWaiting })
+                                                stop: { long && now() - began > 20 && (self.chatTool.hasDueOrder(besides: job.chat) || self.weworkTool.hasDueOrder(besides: job.chat)) })
         if long, now() - began < Double(span) { stoppedAt = Int(now() - began) }
         grab.cancel()
         let saw = await paneMediaLook(box.frames, ask: "这是聊天里一个视频（\(length)秒）播放时按时间先后的几张截图，说明视频画面里是什么。", app: job.app)

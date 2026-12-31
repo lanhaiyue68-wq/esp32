@@ -2088,6 +2088,12 @@ enum EchoPage {
     /// instead of jumping in and out every 10 seconds, while private chats, chime-in groups, and any 「@我」 mention
     /// still open immediately.
     nonisolated static let quietGroupLearnCooldown: Double = 180
+    /// 286 (owner 12-31, the desktop's WeChat away: 「我看他的消息，他怎么都沒有及時點掉呢」; three hours' log: 51 of 110 openings put
+    /// off by those three minutes, half a minute short of three on the middle one, and of the marks of eight and more, 48
+    /// lines, 19 read — the rest had left the window by then; and: 「桌機不在的時候，就像之前一樣正常工作」): with nobody else reading, no
+    /// wait at all, as before 251.
+    nonisolated static let quietGroupAloneCooldown: Double = 0
+    static func quietCooldown(desktopReads: Bool) -> Double { desktopReads ? quietGroupLearnCooldown : quietGroupAloneCooldown }
 
     static func previewMentionsMe(_ preview: String?) -> Bool {
         guard let p = preview, !p.isEmpty else { return false }

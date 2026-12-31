@@ -1917,6 +1917,14 @@ enum XiaoLanMediaFind {
         return max(1, min(length, owner ? videoAskOwnerMin : videoShortMost))
     }
 
+    /// 286 (285, the same video: its thumbnail read on the window as 「[图片]」, the list's preview saying 「［视频］」 — told as
+    /// a picture, answered, and then told as a video as well): the window's newest line, read as a picture under a mark
+    /// for no more than what was read, is the video its preview says. The place of that job, nil: another message.
+    static func previewsVideo(_ preview: Kind, newest: Kind?, jobs: [Kind], marked: Int?, read: Int) -> Int? {
+        guard preview == .video, newest == .image, jobs.last == .image, (marked ?? 1) <= read else { return nil }
+        return jobs.count - 1
+    }
+
     /// The pictures taken while `span` seconds of it play, after the first.
     static func videoLooks(_ span: Int) -> Int { span <= videoShortMost ? 2 : min(7, span / 60 + 1) }
 

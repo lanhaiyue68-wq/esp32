@@ -185,6 +185,15 @@ import Foundation
         let t = Date().timeIntervalSince1970
         return pending.contains { RiskPace.due($0, at: t) }
     }
+    /// 286 (285, 12-31 11:16Z: the owner's six-minute video left at 0:22 for the answer to its own thumbnail): an order
+    /// given to 小藍 for another chat than `chat`, not the answer to something read; only that breaks off a long video.
+    static func breaksOff(_ c: Command, watching chat: String) -> Bool {
+        !c.messageId.hasPrefix(qaPrefix) && WatchOCR.titled(c.chat).name != WatchOCR.titled(chat).name
+    }
+    func hasDueOrder(besides chat: String) -> Bool {
+        let t = Date().timeIntervalSince1970
+        return pending.contains { Self.breaksOff($0, watching: chat) && RiskPace.due($0, at: t) }
+    }
     var firstTurn: Int? {
         let t = Date().timeIntervalSince1970
         return pending.filter { RiskPace.due($0, at: t) }.compactMap { turns[$0.key] }.min()  // 199: a risky one waits its turn
