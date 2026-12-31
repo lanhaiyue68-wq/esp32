@@ -354,7 +354,7 @@ extension AppModel {
                 let t = try await asker.ask().trimmingCharacters(in: .whitespacesAndNewlines)
                 DebugLog.write(String(format: "watch: media: %@ looked at %ld picture(s) in %.1f s (%@ leads)", asker.name, images.count,
                                       now() - started, LeadModel.current.rawValue))
-                if !t.isEmpty, !XiaoLanMediaFind.unsure(t) { return t }
+                if !t.isEmpty, !XiaoLanMediaFind.unsure(t) { return XiaoLanMediaFind.withoutPointer(t) }
                 if !t.isEmpty { kept.append(t) }
                 DebugLog.write("watch: media: \(asker.name) answered nothing sure\(i + 1 < askers.count ? "; the next model asked" : "")")
             } catch {

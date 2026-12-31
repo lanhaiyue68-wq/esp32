@@ -116,16 +116,60 @@ final class ScreenAudio: @unchecked Sendable {
     }
 }
 
+/// 285 (小藍 284, a video of six minutes' talk: 392 characters kept, seven pieces, each the last thing said in its 55 s): recognition on the device begins its text anew after a pause, and only the latest text was kept. Every
+/// stretch of speech is kept now, the one being said still free to be put right.
+struct HeardWords: Equatable {
+    private(set) var done: [String] = []
+    private(set) var open = ""
+
+    var text: String { (done + [open]).filter { !$0.isEmpty }.joined(separator: " ") }
+
+    /// `ended`: the recognizer says this stretch is over.
+    mutating func take(_ said: String, ended: Bool = false) {
+        let t = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty {
+            if let first = done.first, Self.plain(t).count >= Self.plain(text).count, Self.begins(t, as: first) {
+                done.removeAll()  // all of it said again from the start (recognition that does not begin anew)
+            } else if !open.isEmpty, !Self.same(open, t) {
+                close()
+            }
+            open = t
+        }
+        if ended { close() }
+    }
+
+    private mutating func close() {
+        if !open.isEmpty { done.append(open) }
+        open = ""
+    }
+
+    private static func plain(_ s: String) -> [Character] { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+    private static func begins(_ t: String, as first: String) -> Bool {
+        let a = plain(first), b = plain(t)
+        return !a.isEmpty && a.prefix(6) == b.prefix(min(6, a.count))
+    }
+
+    /// `b` is `a` going on or put right, not the next thing said: a stretch being put right does not lose half of itself,
+    /// and keeps most of its beginning.
+    static func same(_ a: String, _ b: String) -> Bool {
+        let x = plain(a), y = plain(b)
+        if x.count >= 6, y.count * 2 < x.count { return false }
+        if x.count < 6 { return true }  // still forming
+        let head = Set(x.prefix(12)), kept = y.prefix(16).filter { head.contains($0) }.count
+        return kept * 2 >= min(head.count, y.count)
+    }
+}
+
 /// What the latest recognition said, set from the recognizer's queue.
 private final class Transcript: @unchecked Sendable {
     private let lock = NSLock()
-    private var value = "", failure = ""
-    func set(_ text: String) { lock.lock(); value = text; lock.unlock() }
+    private var value = HeardWords(), failure = ""
+    func set(_ text: String, ended: Bool) { lock.lock(); value.take(text, ended: ended); lock.unlock() }
     func fail(_ error: Error) {
         let e = error as NSError
         lock.lock(); failure = "\(e.domain) \(e.code): \(e.localizedDescription)"; lock.unlock()
     }
-    var text: String { lock.lock(); defer { lock.unlock() }; return value }
+    var text: String { lock.lock(); defer { lock.unlock() }; return value.text }
     var error: String { lock.lock(); defer { lock.unlock() }; return failure }
 }
 
@@ -191,7 +235,7 @@ private final class Transcript: @unchecked Sendable {
                 r.addsPunctuation = true
                 if onPhone, recognizer.supportsOnDeviceRecognition { r.requiresOnDeviceRecognition = true }
                 task = recognizer.recognitionTask(with: r) { @Sendable result, error in
-                    if let result { transcript.set(result.bestTranscription.formattedString) }
+                    if let result { transcript.set(result.bestTranscription.formattedString, ended: result.speechRecognitionMetadata != nil) }
                     if let error { transcript.fail(error) }
                 }
                 request = r

@@ -1920,6 +1920,24 @@ enum XiaoLanMediaFind {
     /// The pictures taken while `span` seconds of it play, after the first.
     static func videoLooks(_ span: Int) -> Int { span <= videoShortMost ? 2 : min(7, span / 60 + 1) }
 
+    /// 285 (284: the pointer over a video told as a mark in it, though told not to be spoken of): what is said of
+    /// a red ring is left out; nothing but that said, it is left as it was.
+    static func withoutPointer(_ said: String) -> String {
+        let ring = ["红色圆圈", "红色圆环", "红色的圆圈", "红圈", "鼠标指针"]
+        guard ring.contains(where: said.contains) else { return said }
+        var kept = "", part = ""
+        for c in said + "\u{0}" {
+            if c != "\u{0}" { part.append(c) }
+            guard "，。；\u{0}".contains(c) else { continue }
+            if !ring.contains(where: part.contains) { kept += part } else if c == "。", !kept.isEmpty {
+                if let last = kept.last, "，；".contains(last) { kept.removeLast() }
+                if kept.last != "。" { kept.append("。") }
+            }
+            part = ""
+        }
+        return kept.isEmpty ? said : kept
+    }
+
     /// Its length, and how much of it was watched when that was not all of it.
     static func videoWatched(_ length: Int, span: Int, stoppedAt: Int?) -> String {
         if let at = stoppedAt, at + 5 < span { return "时长 \(clock(length))（看到 \(clock(at)) 有别的消息要发，先停了）" }
