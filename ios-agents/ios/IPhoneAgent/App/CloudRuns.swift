@@ -226,7 +226,7 @@ extension AppModel {
     /// 229: 小藍's: busy with its own cloud task (not the agent's), and whether it watches its two WeChats.
     func xiaolanCapabilities() -> [String: String] {
         #if XIAOLAN
-        return XiaoLanCloudState.watchSaid(on: watching, itself: watchOffItself, covered: watchCovered)
+        return XiaoLanCloudState.watchSaid(on: watching, itself: watchOffItself, covered: watchCovered || !watchStuck.isEmpty)
             .merging(["agent": xiaolanCloud.busy ? "busy" : "idle"]) { own, _ in own }
         #else
         return [:]

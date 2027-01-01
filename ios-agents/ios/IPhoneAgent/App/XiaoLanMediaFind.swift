@@ -1762,6 +1762,9 @@ enum XiaoLanMediaFind {
         if jt.hasPrefix("[视频号]") || jt.hasPrefix("[視頻號]") || jt.contains(":[视频号]") || jt.contains("：[视频号]") {
             return true
         }
+        // 288 (01-01 08:09: a phone's screenshot of a 视频号 page sent to a group: its 「稍后看」, and its clock 「06:41」 taken
+        // for a length): a phone's clock at the top of what opened is a picture's; the iPad's own shows above a window's bar
+        if phoneClock(rows) { return false }
         let markers = ["稍后看", "稍後看", "作者提醒", "仅供参考", "僅供參考", "朋友赞过", "朋友贊過", "发弹幕", "發彈幕", "添加评论", "添加評論"]
         let all = rows.joined()
         var hits = 0
@@ -1773,6 +1776,15 @@ enum XiaoLanMediaFind {
         // Single strong marker + a MM:SS duration badge (e.g. "稍后看" + "14:19")
         if hits >= 1 && channelsDuration(rows) != nil { return true }
         return false
+    }
+
+    /// 288: a phone's status bar inside the window, its clock alone at the left: a screenshot is open, not a page.
+    static func phoneClock(_ rows: [[Piece]]) -> Bool {
+        rows.joined().contains { p in
+            let t = p.text.filter { !$0.isWhitespace }
+            return Double(p.box.midX) < 0.35 && (0.04...0.2).contains(Double(p.box.midY))
+                && t.range(of: #"^([01]?\d|2[0-3])[:：][0-5]\d\D{0,2}$"#, options: .regularExpression) != nil
+        }
     }
 
     /// 2026-12-12 (Build 257): Parse a 视频号 / player duration clock like "14:19", "65:00", "1:02:15", or progress bar "00:15 / 1:05:00" (always taking total duration after '/').

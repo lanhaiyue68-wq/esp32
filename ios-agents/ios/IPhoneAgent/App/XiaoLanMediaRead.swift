@@ -686,6 +686,18 @@ extension AppModel {
         return (parts.joined(separator: "；"), nil)
     }
 
+    /// 288: back from what was taken for a 视频号 page. Its arrow not leading back, it may be a picture of one (a long
+    /// screenshot has no black at its ends: XiaoLanPanes.pictureOpen does not tell it): one click on it, which closes a
+    /// picture and only pauses a 视频号.
+    private func paneLeaveChannels(_ job: MediaJob) async {
+        if await paneMediaBack(job) { return }
+        guard let l = await paneLookInPlace(job.side, after: now()), l.view != .list, !isJobChat(l, job),
+              !XiaoLanPanes.incomingCall(l.rows), XiaoLanMediaFind.leaveSheet(l.rows) == nil else { return }
+        _ = await paneTap(XiaoLanPanes.pictureShut(wework: job.app == .wework, width: Double(l.rect.width)), in: l.rect, wide: 0.1, tall: 0.04)
+        let back = await paneMediaChatSoon(job) != nil
+        DebugLog.write("watch: \(job.app.rawValue): \(job.chat): a click on it as on a picture: \(back ? "back on the chat" : "still open")")
+    }
+
     /// 255 (owner 12-12): Tiered 视频号 handling (private DM & study_groups whitelist only):
     /// - <= 120 s (2 min): XiaoLan watches & listens cleanly
     /// - 121..600 s (2..10 min): quick cover/title/author/duration capture -> server smart-judges & auto-dispatches 大蓝
@@ -703,7 +715,7 @@ extension AppModel {
             DebugLog.write("watch: \(job.app.rawValue): \(job.chat): 视频号 of \(author) (\(detected.map { "\($0)s" } ?? "unknown"), eligible=\(eligible)); quick cover capture")
             let saw = await paneMediaLook([player.crop],
                                           ask: "这是微信视频号播放界面截图，简明写出视频号作者、完整标题、时长和当前画面主题。", app: job.app)
-            await paneMediaBack(job)
+            await paneLeaveChannels(job)
             if let saw { parts.append("画面：\(saw)") }
             if !eligible {
                 parts.append("（非白名单群视频号，仅看封面防卡顿）")
@@ -726,7 +738,7 @@ extension AppModel {
         })
         let saw = await paneMediaLook([player.crop] + watched.frames,
                                       ask: "这是聊天里点开的一个短视频号截图，说明视频的标题、主讲内容和关键画面。", app: job.app)
-        await paneMediaBack(job)
+        await paneLeaveChannels(job)
         if let saw { parts.append("画面：\(saw)") }
         if !watched.heard.isEmpty { parts.append("说了：\(watched.heard)") }
         guard parts.count > 1 else { return (nil, "视频号视频打开了，但画面和声音都没读到（\(author)）") }

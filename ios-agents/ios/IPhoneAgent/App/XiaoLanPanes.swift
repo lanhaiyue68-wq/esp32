@@ -2532,6 +2532,46 @@ extension XiaoLanPanes {
     static func recallDue(tries: Int, sinceLast: Double) -> Bool { sinceLast >= (tries < 3 ? 20 : 120) }
     /// How long they must be out of view first: `usual` seconds, 3 when a back arrow of 小藍's own has just lost them.
     static func goneWait(_ usual: Double, since lost: Double) -> Double { (0..<90).contains(lost) ? 3 : usual }
+    /// 288 (01-01 08:09, WeChat: a picture opened from a group stayed over the window, six backs clicked where its arrow
+    /// would be, then left for good — four hours, the watch on and WeChat never looked at): six tries 10 s apart as
+    /// before, then one every ten minutes for as long as it takes.
+    nonisolated static func pageBackDue(tries: Int, sinceLast: Double) -> Bool { sinceLast >= (tries < 6 ? 10 : 600) }
+    /// From the sixth try on, the server is told that WeChat or WeCom is not in view (AppModel.watchStuck).
+    nonisolated static func pageStuck(tries: Int) -> Bool { tries >= 6 }
+
+    /// 288: a picture open over the whole window: black across its top, where a page has its bar, and across its foot. It
+    /// has no arrow; a click up there did nothing nine times of ten, one on the picture closed it at once. The window's
+    /// left third is not asked (the pointer rests there after a try for the arrow); a call is no picture.
+    static func pictureOpen(_ px: WatchOCR.Pixels, _ rows: [[Piece]]) -> Bool {
+        guard !incomingCall(rows) else { return false }
+        func black(_ ys: ClosedRange<Double>, _ xs: ClosedRange<Double>) -> Bool {
+            var all = 0, lit = 0
+            for y in stride(from: ys.lowerBound, through: ys.upperBound, by: 0.003) {
+                for x in stride(from: xs.lowerBound, through: xs.upperBound, by: 0.005) {
+                    let (r, g, b) = px.rgb(x, y)
+                    all += 1
+                    if max(r, g, b) > 14 { lit += 1 }
+                }
+            }
+            return lit * 500 < all
+        }
+        return black(0.036...0.06, 0.33...0.97) && black(0.95...0.98, 0.1...0.85)
+    }
+
+    /// Where a click closes it: WeChat's anywhere on the picture, WeCom's on the spot measured for it (XiaoLanSpots).
+    static func pictureShut(wework: Bool, width: Double) -> CGPoint {
+        let measured = wework ? XiaoLanSpots.point(.imageClose, app: .wework, width: width) : nil
+        return measured ?? (wework ? CGPoint(x: 0.495, y: 0.22) : CGPoint(x: 0.5, y: 0.45))
+    }
+
+    /// The picture is clicked first, then the arrow's place, and so on by turns: a player whose buttons are hidden looks
+    /// the same, and its first click only shows them.
+    nonisolated static func pictureTurn(last: (picture: Bool, at: Double)?, now: Double) -> Bool {
+        guard let last, now - last.at < 120 else { return true }
+        return !last.picture
+    }
+    static var pictureLast: [Int: (picture: Bool, at: Double)] = [:]  // by side
+
     /// The notice that brings Echo to the front is not sent again within a minute and a half.
     static let noticeAgain = 90.0
     /// Echo in front this soon after its own notice was opened by it, not by a hand.

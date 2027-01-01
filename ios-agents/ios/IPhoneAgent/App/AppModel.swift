@@ -113,6 +113,7 @@ import UIKit
     let cloud = CloudBridge()              // tasks from the customer's cloud (CloudBridge.swift), off until turned on
     let xiaolanCloud = XiaoLanCloudState() // 229: 小藍's own cloud task under way (CloudRuns.swift)
     var watchOffItself = false             // 287: the watch is off and no hand put it off (stopWatch)
+    var watchStuck: Set<Int> = []         // 288: the sides left on a page their backs do not leave (paneStuck)
     var watchCovered = false               // 287: it is on, but not both of WeChat and WeCom are in view (paneNoAppsCheck)
     var watchResuming = false              // 287: a watch that is off is waiting to come back (resumeWatchAfterRelaunch); one wait at a time
     var cloudSink: AnyCancellable?

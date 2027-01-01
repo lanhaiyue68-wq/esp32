@@ -1645,6 +1645,17 @@ extension AppModel {
             DebugLog.write("watch: \(who): a mini-program on the window; closed by its ⊙ at its top right (\(String(format: "%.3f, %.3f", close.x, close.y))): \(done ? "clicked" : "not clicked")")
             return done
         }
+        // 288 (XiaoLanPanes.pictureOpen): a picture over the window has no arrow; closed by a click on it
+        if look.view != .list, let px = WatchOCR.Pixels(look.crop), XiaoLanPanes.pictureOpen(px, look.rows) {
+            let onIt = XiaoLanPanes.pictureTurn(last: XiaoLanPanes.pictureLast[look.side], now: now())
+            XiaoLanPanes.pictureLast[look.side] = (onIt, now())
+            if onIt {
+                let at = XiaoLanPanes.pictureShut(wework: who == XiaoLanOrders.App.wework.rawValue, width: Double(look.rect.width))
+                let done = await paneTap(at, in: look.rect, wide: 0.1, tall: 0.04)
+                DebugLog.write("watch: \(who): a picture over the window, no arrow on it; clicked to close it: \(done ? "clicked" : "not clicked")")
+                return done
+            }
+        }
         let arrow = XiaoLanPanes.onScreen(XiaoLanPanes.fitted(XiaoLanPanes.back, to: look.rect), in: look.rect)  // 218: its distance from the window's corner, whatever the window's size
         // 209: a hop to the arrow from where the pointer is seen goes to where a click lands on it (Pointer.padClickOffset)
         // 215: the hop's click is aimed where the straight tap's is (XiaoLanPanes.backClick), inside the box it is
@@ -1815,9 +1826,19 @@ extension AppModel {
         }
     }
 
+    /// 288: a side whose page the backs do not leave; the server is told (watchSaid's "covered") until its list or a chat shows.
+    private func paneStuck(_ side: Int, _ stuck: Bool) {
+        guard watchStuck.contains(side) != stuck else { return }
+        if stuck { watchStuck.insert(side) } else { watchStuck.remove(side) }
+        DebugLog.write("watch: side \(side): \(stuck ? "not got off this page; tried again every ten minutes, and the server told" : "back on its list or a chat")")
+    }
+
     private func paneHandle(_ look: PaneLook, _ state: inout PaneWatchState) async {
         if let app = XiaoLanPanes.app(look.rows) { state.apps[look.side] = app }
-        if look.view == .list { (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil) }  // 204; 205: a list ends it
+        if look.view == .list {  // 204; 205: a list ends it
+            (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil)
+            paneStuck(look.side, false)  // 288
+        }
         if XiaoLanPanes.plusMenu(look.rows) { await paneCloseMenu(look); return }  // 183
         // 213: a window left on another tab of its bar (通讯录, 工作台, 发现, 我): its first tab clicked, 5 s apart at most;
         // its rows there are no chats and are not looked at
@@ -2146,15 +2167,17 @@ extension AppModel {
                     // 211 (Echo 210 11-30 01:41: a 朋友圈 picture left open — its three backs took it to the album, the profile,
                     // then 聊天详情, one short of the chat, and WeChat was left there unwatched): six at most, a page further
                     // back each time
-                    if t - since >= 30, backs.n < 6, t - backs.at >= 10 {
+                    if t - since >= 30, XiaoLanPanes.pageBackDue(tries: backs.n, sinceLast: t - backs.at) {  // 288: no last try
                         state.titlelessBacks[look.side] = (backs.n + 1, t)
-                        DebugLog.write("watch: side \(look.side) on a page that is no chat for \(Int(t - since)) s; back by its arrow (try \(backs.n + 1) of 6)")
+                        paneStuck(look.side, XiaoLanPanes.pageStuck(tries: backs.n + 1))
+                        DebugLog.write("watch: side \(look.side) on a page that is no chat for \(Int(t - since)) s; back by its arrow (try \(backs.n + 1))")
                         _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
                     }
                 }
                 return
             }
             (state.titleless[look.side], state.titlelessBacks[look.side]) = (nil, nil)  // 205: a chat of theirs ends it too
+            paneStuck(look.side, false)  // 288
             // 266: the desktop reads WeChat: a chat left open by an order is not read here; back to the list after 6 s
             if state.apps[look.side] == .wechat, WatchSettings.readElsewhere() {
                 let since = state.deskOpen[look.side] ?? now()
@@ -2295,9 +2318,11 @@ extension AppModel {
                 let since = state.titleless[look.side] ?? t
                 state.titleless[look.side] = since
                 let backs = state.titlelessBacks[look.side] ?? (n: 0, at: -Double.infinity)
-                guard t - since >= 20, backs.n < 6, t - backs.at >= 10 else { return }  // 209: 10 s after a back; 211: six
+                // 209: 10 s after a back; 211: six; 288: then every ten minutes
+                guard t - since >= 20, XiaoLanPanes.pageBackDue(tries: backs.n, sinceLast: t - backs.at) else { return }
                 state.titlelessBacks[look.side] = (backs.n + 1, t)
-                DebugLog.write("watch: side \(look.side) on a page with no title for \(Int(t - since)) s (a link's page left open?); back by its arrow (try \(backs.n + 1) of 6)")
+                paneStuck(look.side, XiaoLanPanes.pageStuck(tries: backs.n + 1))
+                DebugLog.write("watch: side \(look.side) on a page with no title for \(Int(t - since)) s (a link's page left open?); back by its arrow (try \(backs.n + 1))")
                 _ = await paneBack(look, state.apps[look.side]?.rawValue ?? "window")
                 return
             }

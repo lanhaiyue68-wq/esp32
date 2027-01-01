@@ -1732,6 +1732,7 @@ extension AppModel {
         watching = true
         watchOffItself = false
         watchCovered = false
+        watchStuck = []
         UserDefaults.standard.set(true, forKey: Self.resumeWatchKey)  // 180: back after a relaunch
         watchHandled = 0
         watchRead = 0
@@ -1791,6 +1792,7 @@ extension AppModel {
         watching = false
         watchOffItself = itself
         watchCovered = false
+        watchStuck = []
         watchJob?.cancel()
         watchJob = nil
         chatTool.disconnect()
