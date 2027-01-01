@@ -56,6 +56,7 @@ enum EchoPage {
     static func windows(_ px: WatchOCR.Pixels) -> [CGRect] {
         let w = px.w, h = px.h
         guard w > 40, h > 40 else { return [CGRect(x: 0, y: 0, width: 1, height: 1)] }
+        if !placesAsked { placesAsked = true; if lastGap == nil { recallPlaces(w: w, h: h) } }  // 288
         func luma(_ x: Int, _ y: Int) -> Int {
             let i = (y * w + x) * 4
             return (Int(px.bytes[i]) * 3 + Int(px.bytes[i + 1]) * 6 + Int(px.bytes[i + 2])) / 10
@@ -190,6 +191,25 @@ enum EchoPage {
     /// 219: for tests — what was measured on one frame is not carried to the next.
     static func forgetTops() { keptTops = [] }
     static func forgetGap() { lastGap = nil }
+    static func forgetBottoms() { keptBottoms = [] }
+
+    /// 288: the gap and the two bottoms last measured were lost with every restart of Echo, and the first thing it then
+    /// sees may be a picture left open: WeCom's made the two windows one, WeChat's window ended at the picture's foot
+    /// (0.752 for 0.892), and the picture was told for none. Where the two stood when their back arrows last worked
+    /// (BackSpot, kept over a restart) is where they are first taken to stand; what is seen goes before it, as ever.
+    private static var placesAsked = false
+    static func recallPlaces(w: Int, h: Int, in d: UserDefaults = .standard) {
+        guard let all = d.dictionary(forKey: BackSpot.key) as? [String: [Double]],
+              let l = all["0"], let r = all["1"], l.count == 4, r.count == 4 else { return }
+        func px(_ x: Double) -> Int { Int((x * Double(w)).rounded()) }
+        let a = px(l[0] + l[2]), b = px(r[0])
+        // not the two windows side by side as one pair stood: one app over the whole screen, or moved in between
+        guard a >= w / 5, b <= w - w / 5, b - a >= 6, b - a <= w / 10 else { return }
+        lastGap = (w, h, a, b)
+        for (from, to, bottom) in [(px(l[0]), a, l[1] + l[3]), (b, px(r[0] + r[2]), r[1] + r[3])] where bottom > 0.8 && bottom < 1 {
+            keptBottoms.append(KeptBottom(w: w, h: h, from: from, to: to, bottom: bottom))
+        }
+    }
 
     /// 219: every window's control on the frame — its three dots (see controlDots; a grey dot is no darker than 110:
     /// a chat's own 「•••」 at its top right is black) — wherever the window begins: each one's middle dot, in pixels.

@@ -49,16 +49,72 @@ import XCTest
         XCTAssertFalse(XiaoLanPanes.pictureOpen(try window(), [[p("邀请你视频通话", x: 0.5, y: 0.35)]]), "a call is never clicked")
     }
 
+    private func side(_ frame: Data, _ i: Int, _ name: String) throws -> WatchOCR.Pixels {
+        let wins = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(frame)))
+        XCTAssertEqual(wins.count, 2, name)
+        return try XCTUnwrap(WatchOCR.Pixels(try XCTUnwrap(XiaoLanPanes.crop(frame, try XCTUnwrap(wins.dropFirst(i).first)))))
+    }
+
+    private func forgetPlaces() {
+        XiaoLanPanes.forgetGap()
+        XiaoLanPanes.forgetTops()
+        XiaoLanPanes.forgetBottoms()
+    }
+
     func testOnTheIPadsOwnFrames() throws {
-        func side(_ name: String, _ i: Int) throws -> WatchOCR.Pixels {
-            let frame = try fixture(name), wins = XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(frame)))
-            XCTAssertEqual(wins.count, 2, name)
-            return try XCTUnwrap(WatchOCR.Pixels(try XCTUnwrap(XiaoLanPanes.crop(frame, wins[i]))))
-        }
+        func side(_ name: String, _ i: Int) throws -> WatchOCR.Pixels { try self.side(try fixture(name), i, name) }
+        forgetPlaces()
+        defer { forgetPlaces() }
+        _ = try side("echo218-wecom-viewer-closed", 0)  // the windows as seen before the picture was opened
         XCTAssertTrue(XiaoLanPanes.pictureOpen(try side("echo218-wecom-viewer-open", 1), []), "WeCom's picture")
         XCTAssertFalse(XiaoLanPanes.pictureOpen(try side("echo218-wecom-viewer-open", 0), []), "the list beside it")
         for name in ["echo218-wecom-viewer-closed", "echo218-wecom-viewer-dark"] {
             for i in 0...1 { XCTAssertFalse(XiaoLanPanes.pictureOpen(try side(name, i), []), "\(name) \(i)") }
+        }
+    }
+
+    /// Echo started again with a picture open: nothing measured yet, the two windows stand where their arrows last worked.
+    func testAPictureIsToldRightAfterARestart() throws {
+        let name = "build288-places", d = try XCTUnwrap(UserDefaults(suiteName: name))
+        d.removePersistentDomain(forName: name)
+        defer { d.removePersistentDomain(forName: name); forgetPlaces() }
+        let open = try fixture("echo218-wecom-viewer-open")
+        forgetPlaces()
+        XCTAssertEqual(XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(open))).count, 1, "as it was: the picture hides the gap")
+        XiaoLanPanes.recallPlaces(w: 960, h: 1280, in: d)
+        XCTAssertEqual(XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(open))).count, 1, "no arrow has worked yet")
+        XiaoLanPanes.BackSpot.worked(CGRect(x: 0, y: 0, width: 458.0 / 960, height: 0.892), side: 0, in: d)
+        XiaoLanPanes.BackSpot.worked(CGRect(x: 471.0 / 960, y: 0, width: 489.0 / 960, height: 0.903), side: 1, in: d)
+        XiaoLanPanes.recallPlaces(w: 960, h: 1280, in: d)
+        XCTAssertTrue(XiaoLanPanes.pictureOpen(try side(open, 1, "WeCom's"), []), "WeCom's picture")
+        XCTAssertFalse(XiaoLanPanes.pictureOpen(try side(open, 0, "the list"), []), "the list beside it")
+
+        // WeChat's, the morning of 01-01: the screenshot's foot, black under it, taken for the window's own
+        let wechat = restarted()
+        forgetPlaces()
+        XCTAssertFalse(XiaoLanPanes.pictureOpen(try side(wechat, 0, "WeChat's"), []), "as it was: its window cut at the picture's foot")
+        forgetPlaces()
+        XiaoLanPanes.recallPlaces(w: 960, h: 1280, in: d)
+        XCTAssertTrue(XiaoLanPanes.pictureOpen(try side(wechat, 0, "WeChat's"), []), "WeChat's picture")
+
+        // one app over the whole screen last time: no pair of windows, nothing recalled
+        forgetPlaces()
+        XiaoLanPanes.BackSpot.worked(CGRect(x: 0, y: 0, width: 1, height: 1), side: 0, in: d)
+        XiaoLanPanes.recallPlaces(w: 960, h: 1280, in: d)
+        XCTAssertEqual(XiaoLanPanes.windows(try XCTUnwrap(WatchOCR.Pixels(open))).count, 1)
+    }
+
+    /// The two windows on a dark wallpaper: a picture over WeChat's, WeCom's list beside it.
+    private func restarted() -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 960, height: 1280), format: format).jpegData(withCompressionQuality: 0.9) { ctx in
+            func fill(_ c: UIColor, _ x: Int, _ y: Int, _ w: Int, _ h: Int) { c.setFill(); ctx.fill(CGRect(x: x, y: y, width: w, height: h)) }
+            fill(UIColor(white: 0.25, alpha: 1), 0, 0, 960, 1280)
+            fill(UIColor(white: 0.08, alpha: 1), 0, 980, 960, 300)  // so dark there that WeChat's own foot and side do not show
+            fill(.black, 0, 0, 458, 1142)
+            fill(UIColor(white: 0.6, alpha: 1), 0, 86, 458, 880)
+            fill(UIColor(white: 0.97, alpha: 1), 471, 0, 489, 1156)
         }
     }
 
