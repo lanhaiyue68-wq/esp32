@@ -161,8 +161,7 @@ import XCTest
         XCTAssertEqual(l.table[6], t[6], accuracy: 0.0001, "274: a slow step takes none along")
         _ = l.learn(step: 32, predicted: (300, 0), observed: (150, 0))
         _ = l.learn(step: 32, predicted: (310, 0), observed: (158, 0))  // half as fast: the speed itself has changed
-        XCTAssertEqual(l.table[4], t[4], accuracy: 0.0001, "the knot by 40 had its own word")
-        XCTAssertEqual(l.table[6], t[6] * 0.505, accuracy: 0.02, "one with none goes along")
+        XCTAssertEqual(l.table, PadPlan.middle, "290: and another speed is another curve, every knot of it")
     }
 
     func testSmallDriftIsFollowed() {

@@ -122,8 +122,9 @@ import Foundation
                    let f = PadPlan.homeSpeed(predicted: plan.predicted,
                                              observed: (mx * PadPlan.width, my * PadPlan.width / CommandChannel.padAspect),
                                              stopped: (stoppedX, stoppedY)) {
-                    PadPlan.startFrom(f)
-                    log(String(format: "ipad home: the pointer went %.2f of what was reckoned; the speed table ×%.2f", f, f))
+                    PadPlan.startFrom(f, step: plan.step)
+                    log(String(format: "ipad home: the pointer went %.2f of what was reckoned at step %ld; the speed table now %.2f at 27 counts, %.2f at 59",
+                               f, plan.step, PadPlan.gain(27, PadPlan.learner.table), PadPlan.gain(59, PadPlan.learner.table)))
                 }
             } else {
                 w = Self.padSpanSeen(w, units: ux, moved: mx, stopped: stoppedX)

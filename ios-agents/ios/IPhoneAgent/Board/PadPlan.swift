@@ -88,6 +88,24 @@ enum PadPlan {
         return t[t.count - 1]
     }
 
+    /// 290 (小藍 288, 01-02 03:55Z, three calibrations, each lost at the check by the top: the table was the middle speed's,
+    /// the iPad's had gone to the fastest. The first move went 1.80 of what was reckoned, and the whole table was made
+    /// 1.80 as large; but the fastest goes as far as the middle with reports of 8 counts, 1.9 times at 27, 2.4 at 59: the
+    /// long move to the check went 1.35 of its way, into the status bar, where no app is told of a click). The table of the
+    /// speed at which a report of `c` counts goes `want` px a count: the two measured, or what lies between them (and a
+    /// little beyond, the nearer one's shape); and how far it is from the middle (0) to the fastest (1). nil where the two
+    /// go alike (short reports) or the speed is like neither.
+    static func at(speed want: Double, step c: Double) -> (table: [Double], speed: Double)? {
+        let slow = gain(c, middle), fast = gain(c, fastest)
+        guard want > 0, slow > 0, fast / slow >= 1.25 else { return nil }
+        let s = log(want / slow) / log(fast / slow)
+        guard s >= -0.6, s <= 1.4 else { return nil }
+        let k: Double = abs(s) <= 0.15 ? 0 : abs(s - 1) <= 0.15 ? 1 : min(1, max(0, s))
+        let t = zip(middle, fastest).map { pow($0, 1 - k) * pow($1, k) }
+        let rest = abs(k - s) <= 0.15 ? 1 : want / gain(c, t)
+        return (t.map { $0 * rest }, s)
+    }
+
     /// Where the pointer is after each report of a chopped stroke (px from where it began), by the gain.
     static func path(_ c: Chop, _ t: [Double]) -> [(x: Double, y: Double)] {
         var x = 0.0, y = 0.0
@@ -298,6 +316,7 @@ enum PadPlan {
         var lastRatio = 1.0
         var recent: [Double] = []
         var hops: [[Double]]  // 274: what the last short hops at each knot said
+        var lastSpeed: Double?  // 290: the pointer speed the last move far off spoke for (PadPlan.at)
 
         init(table: [Double]) {
             self.table = table
@@ -373,6 +392,16 @@ enum PadPlan {
             }
             let k = Self.knot(c)
             if abs(r - 1) > Self.farFrom {
+                // 290: another speed is another curve: two moves in a row that speak for the same one, whatever their steps
+                // (their ratios differ, 1.4 at 16 counts and 2.4 at 56, so the two below never agreed: ten moves went astray)
+                if Self.speedChanged(r), let now = PadPlan.at(speed: PadPlan.gain(Double(c), table) * r, step: Double(c)) {
+                    if let was = lastSpeed, abs(was - now.speed) <= 0.25 {
+                        self = Learner(table: now.table)
+                        calm = 0
+                        return String(format: "two moves in a row say the iPad's pointer speed is %.2f of the way from the middle to the fastest: the table of that speed", now.speed)
+                    }
+                    lastSpeed = now.speed
+                }
                 // 274: a slow step's odd reading says nothing of the long moves; and one that fell short is no reason to aim
                 // the next four shorter still (each then needs the short hop, the one that misses)
                 if k >= Self.slowKnots, r > 1 || Self.speedChanged(r) { calm = 0 }
@@ -400,6 +429,7 @@ enum PadPlan {
             }
             far[k] = []
             lastKnot = nil
+            lastSpeed = nil
             calm += 1
             own[k] = true
             if calm >= 12 { own = Array(repeating: false, count: table.count) }
@@ -440,8 +470,11 @@ enum PadPlan {
     /// 0.55 of the fastest's and made the whole of that table 0.55 as large — a third too much for the long moves, too
     /// little for the short. 27 of the next hour's 49 long moves fell short, 2 of the 690 in the twenty hours before):
     /// what calibration's first move says of a table nothing was ever learned on. About half the fastest: the middle's own.
-    @MainActor static func startFrom(_ f: Double) {
-        if learner.table == fastest, (0.38...0.66).contains(f) { put(Learner(table: middle)) } else { rescale(f) }
+    /// 290: with the step the move was made at, the table of the speed it speaks for (at).
+    @MainActor static func startFrom(_ f: Double, step c: Int? = nil) {
+        if let c, let known = at(speed: gain(Double(c), learner.table) * f, step: Double(c)) {
+            put(Learner(table: known.table))
+        } else if learner.table == fastest, (0.38...0.66).contains(f) { put(Learner(table: middle)) } else { rescale(f) }
     }
     /// What a planned move, seen where it stopped, teaches; the table kept when it changed. A line for the log, or nil.
     @MainActor static func learn(step: Int, predicted: (x: Double, y: Double), observed: (x: Double, y: Double)) -> String? {

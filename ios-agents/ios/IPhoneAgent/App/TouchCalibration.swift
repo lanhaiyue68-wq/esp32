@@ -223,9 +223,16 @@ extension AutoCalibrator {
                 sent = now()
                 try await device.send("click")
             }
-            guard var p = await caught(since: sent, ux: ux, uy: uy) else {
-                return .failed("验证点击未到达，未保存参数。")
+            var hit = await caught(since: sent, ux: ux, uy: uy)
+            if hit == nil, CommandChannel.onPad() {
+                // 290: it went past the top, where no app is told of a click: the pointer is looked for and aimed once more
+                app.say("calibration: that click did not come; the pointer is looked for and aimed again")
+                try await pointer.reset()
+                sent = now()
+                try await pointer.tap(x, y)
+                hit = await caught(since: sent, ux: ux, uy: uy)
             }
+            guard var p = hit else { return .failed("验证点击未到达，未保存参数。") }
             var error = max(abs(p.x - x), abs(p.y - y))
             app.say(String(format: "probe feedback check (%.2f, %.2f): landed (%.3f, %.3f), error %.1f%%", x, y, p.x, p.y, error * 100))
             // Curved moves scatter one command by up to 5% (logs44: move 140 75 landed at x 0.480 and 0.530) and the
