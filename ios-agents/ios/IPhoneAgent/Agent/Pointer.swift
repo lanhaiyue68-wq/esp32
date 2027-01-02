@@ -1295,6 +1295,22 @@ import Foundation
         guard Self.hopCounts(predicted: p.predicted, went: went, at: at) else { return }
         if let said = PadPlan.learnHop(step: p.step, predicted: p.predicted, observed: went) { log("ipad plan: " + said) }
     }
+    /// 290: a planned move that ended by the screen's edge: what it teaches of the pointer's speed, and what the corrections
+    /// after it are multiplied by; nil when it says nothing.
+    private func edgeTaught(_ step: Int, _ predicted: (x: Double, y: Double), from start: CGPoint, to at: CGPoint) -> Double? {
+        let went = (x: Double(at.x - start.x) * PadPlan.width, y: Double(at.y - start.y) * PadPlan.width / CommandChannel.padAspect)
+        guard let word = PadPlan.edgeWord(predicted: predicted, observed: went,
+                                          stopped: (at.x <= 0.03 || at.x >= 0.97, at.y <= 0.04 || at.y >= 0.96)) else { return nil }
+        if let said = PadPlan.learnAtEdge(step: step, word: word) {
+            log("ipad plan: " + said)
+            return 1
+        }
+        let scale = PadPlan.correctionScale(word.ratio)
+        if scale != 1 {
+            log(String(format: "ipad plan: stopped by the edge, this move went %@%.2f of what was reckoned; its corrections ×%.2f", word.least ? "at least " : "", word.ratio, scale))
+        }
+        return scale
+    }
     static func hopCounts(predicted p: (x: Double, y: Double), went o: (x: Double, y: Double), at: CGPoint) -> Bool {
         guard at.x < 0.01 || at.x > 0.99 || at.y < 0.01 || at.y > 0.99 else { return true }
         return o.x * p.x + o.y * p.y > p.x * p.x + p.y * p.y
@@ -1871,11 +1887,15 @@ import Foundation
             } else if seen.x > 0.03, seen.x < 0.97, seen.y > 0.04, seen.y < 0.96 {
                 let h = PadPlan.width / CommandChannel.padAspect
                 let went = (x: (Double(seen.x) - Double(hop.from.x)) * PadPlan.width, y: (Double(seen.y) - Double(hop.from.y)) * h)
+                let table = PadPlan.learner.table
                 if let said = PadPlan.learn(step: planned.step, predicted: planned.predicted, observed: went) { log("ipad plan: " + said) }
-                correctionScale = PadPlan.correctionScale(PadPlan.along(predicted: planned.predicted, observed: went))
+                // 290: the table just put right needs no scale of its own
+                correctionScale = PadPlan.learner.table != table ? 1 : PadPlan.correctionScale(PadPlan.along(predicted: planned.predicted, observed: went))
                 if correctionScale != 1 {
                     log(String(format: "ipad plan: this move went %.2f of what was reckoned; its corrections ×%.2f", 1 / correctionScale, correctionScale))
                 }
+            } else {
+                correctionScale = edgeTaught(planned.step, planned.predicted, from: hop.from, to: seen) ?? 1  // 290
             }
         } else if let hop, CommandChannel.onPad(), !CommandChannel.padPlanOn {  // 187
             let s = CommandChannel.padSpan, g = padGain(for: s)
@@ -1993,9 +2013,15 @@ import Foundation
             }
             // 223: a correction that went planned teaches the table too (PadPlan takes only moves of 20 px or more)
             if CommandChannel.onPad(), let p = CommandChannel.padPlanned, p.sends == CommandChannel.padSends,
-               afterAt >= p.ended + Self.restAfterEnd, next.x > 0.03, next.x < 0.97, next.y > 0.04, next.y < 0.96 {
-                let went = (x: Double(next.x - seen.x) * PadPlan.width, y: Double(next.y - seen.y) * PadPlan.width / CommandChannel.padAspect)
-                if let said = PadPlan.learn(step: p.step, predicted: p.predicted, observed: went) { log("ipad plan: " + said) }
+               afterAt >= p.ended + Self.restAfterEnd {
+                let table = PadPlan.learner.table
+                if next.x > 0.03, next.x < 0.97, next.y > 0.04, next.y < 0.96 {
+                    let went = (x: Double(next.x - seen.x) * PadPlan.width, y: Double(next.y - seen.y) * PadPlan.width / CommandChannel.padAspect)
+                    if let said = PadPlan.learn(step: p.step, predicted: p.predicted, observed: went) { log("ipad plan: " + said) }
+                } else if let scale = edgeTaught(p.step, p.predicted, from: seen, to: next) {
+                    correctionScale = scale
+                }
+                if PadPlan.learner.table != table { correctionScale = 1 }  // 290: put right, no scale on top of it
             }
             if ux != 0 { fineX = Self.learned(fineX ?? 1 / Double(span.w), moved: Double(next.x - seen.x), units: ux) }
             if uy != 0 { fineY = Self.learned(fineY ?? 1 / Double(span.h), moved: Double(next.y - seen.y), units: uy) }

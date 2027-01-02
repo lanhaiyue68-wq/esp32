@@ -95,15 +95,32 @@ enum PadPlan {
     /// speed at which a report of `c` counts goes `want` px a count: the two measured, or what lies between them (and a
     /// little beyond, the nearer one's shape); and how far it is from the middle (0) to the fastest (1). nil where the two
     /// go alike (short reports) or the speed is like neither.
-    static func at(speed want: Double, step c: Double) -> (table: [Double], speed: Double)? {
+    static func at(speed want: Double, step c: Double, apart: Double = 1.25) -> Speed? {
         let slow = gain(c, middle), fast = gain(c, fastest)
-        guard want > 0, slow > 0, fast / slow >= 1.25 else { return nil }
+        guard want > 0, slow > 0, fast / slow >= apart else { return nil }
         let s = log(want / slow) / log(fast / slow)
-        guard s >= -0.6, s <= 1.4 else { return nil }
         let k: Double = abs(s) <= 0.15 ? 0 : abs(s - 1) <= 0.15 ? 1 : min(1, max(0, s))
         let t = zip(middle, fastest).map { pow($0, 1 - k) * pow($1, k) }
         let rest = abs(k - s) <= 0.15 ? 1 : want / gain(c, t)
-        return (t.map { $0 * rest }, s)
+        guard rest >= 0.35, rest <= 2.5 else { return nil }
+        return Speed(table: t.map { $0 * rest }, along: k, times: rest)
+    }
+    /// A pointer speed: its table, how far it lies from the middle (0) to the fastest (1), and how many times the nearer
+    /// one's when it is beyond them. `least`: the screen's edge stopped the move, it is at least so fast.
+    struct Speed {
+        var table: [Double], along: Double, times: Double
+        var least = false
+        var pace: Double { PadPlan.gain(40, table) }
+        /// What two moves in a row say together; nil when they speak for different speeds.
+        static func agreed(_ a: Speed, _ b: Speed) -> Speed? {
+            switch (a.least, b.least) {
+            case (false, false):
+                return abs(a.along - b.along) <= 0.25 && max(a.times, b.times) / min(a.times, b.times) <= 1.25 ? b : nil
+            case (true, true): return a.pace > b.pace ? a : b
+            case (true, false): return a.pace <= 1.25 * b.pace ? b : nil
+            case (false, true): return b.pace <= 1.25 * a.pace ? a : nil
+            }
+        }
     }
 
     /// Where the pointer is after each report of a chopped stroke (px from where it began), by the gain.
@@ -316,7 +333,7 @@ enum PadPlan {
         var lastRatio = 1.0
         var recent: [Double] = []
         var hops: [[Double]]  // 274: what the last short hops at each knot said
-        var lastSpeed: Double?  // 290: the pointer speed the last move far off spoke for (PadPlan.at)
+        var lastSpeed: Speed?  // 290: the pointer speed the last move far off spoke for
 
         init(table: [Double]) {
             self.table = table
@@ -381,6 +398,27 @@ enum PadPlan {
             return String(format: "two short hops at steps by %.0f went %.2f of what was reckoned: that knot ×%.2f", PadPlan.knots[k], f, f)
         }
 
+        /// 290 (owner 01-02: 「不管這個速度變快變慢，他都能夠自適應」): another speed is another curve. Two moves in a row that
+        /// speak for the same one, whatever their steps, and the table is that speed's (their ratios differ — 1.4 at 16
+        /// counts a report, 2.4 at 56 — so the two-in-a-row of `learn` seldom agreed: rehearsed by numbers, eleven taps till
+        /// it was right again, now two). Reports under ~20 counts go too much alike at every speed to say. In the iPad's
+        /// logs of 12-20 to 01-01, 1,400 aims, two such moves came once, on a day the speed had been changed.
+        /// `atLeast`: the edge stopped the move, where it taught nothing before and was corrected as far again too far.
+        mutating func says(step c: Int, ratio r: Double, atLeast: Bool = false) -> String? {
+            guard table.count == PadPlan.knots.count, r < 0.78 || r > 1.28 else { return nil }
+            var word = PadPlan.at(speed: PadPlan.gain(Double(c), table) * r, step: Double(c), apart: 1.6)
+            if word == nil, atLeast, r > 1.28, c >= 20 { word = Speed(table: PadPlan.fastest, along: 1, times: 1) }
+            word?.least = atLeast
+            guard let now = word else { return nil }
+            guard let was = lastSpeed, let both = Speed.agreed(was, now) else {
+                lastSpeed = now
+                return nil
+            }
+            self = Learner(table: both.table)
+            calm = 0
+            return String(format: "two moves in a row say the iPad's pointer speed is %.2f of the way from the middle to the fastest, ×%.2f: the table of that speed", both.along, both.times)
+        }
+
         /// What a move teaches; a line for the log when something was said.
         mutating func learn(step c: Int, predicted p: (x: Double, y: Double), observed o: (x: Double, y: Double)) -> String? {
             let pl = (p.x * p.x + p.y * p.y).squareRoot()
@@ -392,16 +430,7 @@ enum PadPlan {
             }
             let k = Self.knot(c)
             if abs(r - 1) > Self.farFrom {
-                // 290: another speed is another curve: two moves in a row that speak for the same one, whatever their steps
-                // (their ratios differ, 1.4 at 16 counts and 2.4 at 56, so the two below never agreed: ten moves went astray)
-                if Self.speedChanged(r), let now = PadPlan.at(speed: PadPlan.gain(Double(c), table) * r, step: Double(c)) {
-                    if let was = lastSpeed, abs(was - now.speed) <= 0.25 {
-                        self = Learner(table: now.table)
-                        calm = 0
-                        return String(format: "two moves in a row say the iPad's pointer speed is %.2f of the way from the middle to the fastest: the table of that speed", now.speed)
-                    }
-                    lastSpeed = now.speed
-                }
+                if let said = says(step: c, ratio: r) { return said }  // 290
                 // 274: a slow step's odd reading says nothing of the long moves; and one that fell short is no reason to aim
                 // the next four shorter still (each then needs the short hop, the one that misses)
                 if k >= Self.slowKnots, r > 1 || Self.speedChanged(r) { calm = 0 }
@@ -481,6 +510,20 @@ enum PadPlan {
         let before = learner.table
         let said = learner.learn(step: step, predicted: predicted, observed: observed)
         if learner.table != before { UserDefaults.standard.set(learner.table, forKey: tableKey) }
+        return said
+    }
+    /// 290: a planned move stopped by the screen's edge: how far it went of what was reckoned, by the way it was free to
+    /// go; `least` when neither was. nil when it says nothing.
+    static func edgeWord(predicted p: (x: Double, y: Double), observed o: (x: Double, y: Double),
+                         stopped: (x: Bool, y: Bool)) -> (ratio: Double, least: Bool)? {
+        guard let f = homeSpeed(predicted: p, observed: o, stopped: stopped) else { return nil }
+        func says(_ p: Double, _ o: Double) -> Bool { abs(p) >= 40 && o / p >= 0.1 }
+        return (f, !(says(p.x, o.x) && !stopped.x || says(p.y, o.y) && !stopped.y))
+    }
+    /// 290: what such a move teaches (Learner.says).
+    @MainActor static func learnAtEdge(step: Int, word: (ratio: Double, least: Bool)) -> String? {
+        let said = learner.says(step: step, ratio: word.ratio, atLeast: word.least)
+        if said != nil { UserDefaults.standard.set(learner.table, forKey: tableKey) }
         return said
     }
     /// 274: the same for a short hop (Learner.learnHop).

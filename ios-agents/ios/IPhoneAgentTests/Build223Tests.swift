@@ -127,7 +127,7 @@ import XCTest
         XCTAssertEqual(l.table[3], t[3] * 1.5, accuracy: 0.0001, "one far reading changes nothing")
         XCTAssertFalse(l.unsure, "274: it fell short, no edge is in danger")
         XCTAssertNotNil(l.learn(step: 25, predicted: (0, -247), observed: (1, -158)))
-        for i in t.indices { XCTAssertEqual(l.table[i], t[i] * 1.5 * 0.65, accuracy: t[i] * 0.02, "knot \(i): the whole table with them") }
+        for i in t.indices { XCTAssertEqual(l.table[i], t[i], accuracy: t[i] * 0.02, "knot \(i): 290: the table of the speed it was") }
         // four moves landing as reckoned: sure again
         for _ in 0..<4 { _ = l.learn(step: 30, predicted: (300, 0), observed: (301, 1)) }
         XCTAssertFalse(l.unsure)

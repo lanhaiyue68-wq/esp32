@@ -32,12 +32,15 @@ import XCTest
     func testBetweenTheTwoAndALittleBeyond() throws {
         let half = zip(PadPlan.middle, PadPlan.fastest).map { ($0 * $1).squareRoot() }
         let got = try XCTUnwrap(PadPlan.at(speed: PadPlan.gain(40, half), step: 40))
-        XCTAssertEqual(got.speed, 0.5, accuracy: 0.02)
+        XCTAssertEqual(got.along, 0.5, accuracy: 0.02)
+        XCTAssertEqual(got.times, 1, accuracy: 0.001)
         for i in half.indices { XCTAssertEqual(got.table[i], half[i], accuracy: half[i] * 0.03) }
         let slower = try XCTUnwrap(PadPlan.at(speed: PadPlan.gain(40, PadPlan.middle) * 0.75, step: 40))
         XCTAssertEqual(slower.table[7], PadPlan.middle[7] * 0.75, accuracy: 0.001)
         XCTAssertNil(PadPlan.at(speed: 40, step: 40), "no speed of an iPad's")
         XCTAssertNil(PadPlan.at(speed: 0.5, step: 6))
+        XCTAssertNotNil(PadPlan.at(speed: 0.6, step: 16))
+        XCTAssertNil(PadPlan.at(speed: 0.6, step: 16, apart: 1.6), "everyday short moves do not say")
     }
 
     func testEverydayMovesFindItInTwo() {
@@ -52,5 +55,44 @@ import XCTest
         _ = k.learn(step: 40, predicted: (300, 0), observed: (302, 0))  // it lands as reckoned: that one was nothing
         _ = k.learn(step: 27, predicted: (200, 0), observed: (378, 0))
         XCTAssertEqual(k.table, PadPlan.middle)
+    }
+
+    /// Faster, slower, a little or a lot: two moves of any two steps, from either table.
+    func testAnySpeedIsFoundInTwo() {
+        let speeds: [[Double]] = [PadPlan.fastest, PadPlan.middle, PadPlan.middle.map { $0 * 0.75 }, PadPlan.fastest.map { $0 * 1.15 },
+                                  zip(PadPlan.middle, PadPlan.fastest).map { ($0 * $1).squareRoot() }]
+        for believed in [PadPlan.middle, PadPlan.fastest] {
+            for real in speeds where real != believed {
+                for (a, b) in [(59, 27), (30, 48), (41, 41)] {
+                    let ra = PadPlan.gain(Double(a), real) / PadPlan.gain(Double(a), believed), rb = PadPlan.gain(Double(b), real) / PadPlan.gain(Double(b), believed)
+                    guard abs(ra - 1) > 0.28, abs(rb - 1) > 0.28 else { continue }
+                    var l = PadPlan.Learner(table: believed)
+                    _ = l.learn(step: a, predicted: (300, 0), observed: (300 * ra, 0))
+                    _ = l.learn(step: b, predicted: (0, 250), observed: (0, 250 * rb))
+                    for c in [27.0, 41, 59] { XCTAssertEqual(PadPlan.gain(c, l.table) / PadPlan.gain(c, real), 1, accuracy: 0.17, "\(a) \(b) at \(c)") }
+                }
+            }
+        }
+    }
+
+    func testAMoveStoppedByTheEdgeTeachesToo() throws {
+        // up and to the right, held by the top: across it was free, and says how far it would have gone
+        let free = try XCTUnwrap(PadPlan.edgeWord(predicted: (200, -400), observed: (480, -600), stopped: (false, true)))
+        XCTAssertEqual(free.ratio, 2.4, accuracy: 0.01)
+        XCTAssertFalse(free.least)
+        // into the corner: at least so far
+        let held = try XCTUnwrap(PadPlan.edgeWord(predicted: (200, -400), observed: (300, -600), stopped: (true, true)))
+        XCTAssertEqual(held.ratio, 1.5, accuracy: 0.01)
+        XCTAssertTrue(held.least)
+        XCTAssertNil(PadPlan.edgeWord(predicted: (0, -400), observed: (0, -380), stopped: (false, true)), "as far as it was sent, near enough")
+        var l = PadPlan.Learner(table: PadPlan.middle)
+        XCTAssertNil(l.says(step: 59, ratio: 1.5, atLeast: true))
+        XCTAssertNotNil(l.says(step: 41, ratio: 2.03))
+        XCTAssertEqual(l.table, PadPlan.fastest, "at least half the way there, then all of it: the one that was free")
+        var k = PadPlan.Learner(table: PadPlan.fastest)
+        XCTAssertNil(k.says(step: 59, ratio: 0.42))
+        XCTAssertNil(k.says(step: 59, ratio: 2, atLeast: true), "slower, then faster still: not one speed")
+        XCTAssertEqual(k.table, PadPlan.fastest)
+        XCTAssertNil(k.says(step: 12, ratio: 1.9), "a short move says nothing")
     }
 }
