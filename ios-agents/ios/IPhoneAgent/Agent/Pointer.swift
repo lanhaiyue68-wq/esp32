@@ -561,6 +561,11 @@ import Foundation
     /// 494 x 1110, real ~445 x 620). Every tap aims until the next calibration clears it.
     @Published private(set) var stale = false
     private var baseStale = false
+    /// 289 (owner 01-02: 「為什麼老是校不準」; the iPad's log: three days, each calibration done ten seconds after Echo was
+    /// opened, each good to 0.7 % — the app compares the screen's shape before there is a window to ask, gets an
+    /// iPhone's, and the button asked for a calibration at every launch): the calibration itself was found wrong, by a tap
+    /// that landed far off or a calibration whose clicks did. What the button asks; `stale` still rules unseen clicks.
+    var worn: Bool { baseStale }
     var log: (String) -> Void = { print($0) }
     /// The device screen's width / height (iPhone or iPad), stored with a calibration.
     var screenAspect: () -> Double = { 9 / 19.5 } {
@@ -747,8 +752,10 @@ import Foundation
     var probeScatter: Double { maps?.values.map(\.scatter).max() ?? 1 }
 
     /// Failed/missing checks restore the previous parameters and mark them due for remeasurement.
-    func discardProbe() {
+    /// 289: not `worn`, one broken off or whose clicks never came says nothing of the calibration kept: as it was before.
+    func discardProbe(worn: Bool = true) {
         lastClick = nil
+        let was = provisional ? backup?.stale ?? false : baseStale
         if provisional {
             span = backup.map { Span(w: $0.w, h: $0.h) }
             maps = backup?.maps
@@ -757,14 +764,14 @@ import Foundation
             aspect = backup?.aspect
             seen = (backup?.seen ?? [:]).mapValues { $0.map { ($0[0], $0[1]) } }
         }
-        (provisional, backup, pos, stale) = (false, nil, nil, true); baseStale = true
+        (provisional, backup, pos, stale) = (false, nil, nil, true); baseStale = worn || was
         save()
     }
 
     private func snapshot() -> Saved? {
         guard let span else { return nil }
         return Saved(w: span.w, h: span.h, seen: seen.mapValues { $0.map { [$0.0, $0.1] } }, quality: quality,
-                     aspect: aspect, stale: stale ? true : nil, maps: maps, motionVersion: ProbeMotion.version,
+                     aspect: aspect, stale: baseStale ? true : nil, maps: maps, motionVersion: ProbeMotion.version,
                      requiresFeedback: requiresFeedback ? true : nil, borderLift: borderLiftY)
     }
 
@@ -1035,7 +1042,7 @@ import Foundation
         let border = pinned(found, x, y) ? " against the border" : ""
         log(String(format: "aim (%.3f, %.3f): pointer at (%.3f, %.3f)", x, y, Double(found.x), Double(found.y))
             + border + ", calibration marked stale")
-        if !stale { stale = true; baseStale = true; quality = miss; save() }
+        if !baseStale { stale = true; baseStale = true; quality = miss; save() }
     }
 
     /// 267 (owner 12-28, watching 小藍: 「他這每次點擊為什么這個郵標要跳好幾次才點上」; Echo 264 and 265 on the iPad: after every

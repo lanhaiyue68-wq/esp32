@@ -93,9 +93,10 @@ extension AutoCalibrator {
         // guessed, 5854 x 2082, the pointer's own still 5854 x 7626: every tap went 3.7 times too far up or down until Echo
         // was opened again): one that fails leaves the span and the speed table as they were.
         let spanBefore = CommandChannel.padSpan, speedBefore = PadPlan.learner
+        var samples: [(ux: Double, uy: Double, fx: Double, fy: Double)] = []
         defer {
             if !accepted {
-                pointer.discardProbe()
+                pointer.discardProbe(worn: samples.count >= 2 && !Task.isCancelled)  // 289
                 if CommandChannel.onPad() {
                     CommandChannel.padSpan = spanBefore
                     CommandChannel.padPos = nil
@@ -110,7 +111,6 @@ extension AutoCalibrator {
         // Show the planned pass, not the maximum number including a possible retry.
         let total = Self.roughStops.count + Self.targets.count + Self.checks.count
         progress = Progress(done: 0, total: total)
-        var samples: [(ux: Double, uy: Double, fx: Double, fy: Double)] = []
         phase = .homing
         // 174 (user 11-25: "不要让它走上边、左边和下面"): on an iPad no locating pushes; the home is the middle of the
         // screen, found by looking (Pointer.padHome, through reset), and the probes start from there.

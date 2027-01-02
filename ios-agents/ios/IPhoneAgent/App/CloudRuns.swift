@@ -176,7 +176,7 @@ extension AppModel {
     func xiaolanCloudWatch() async {
         if watching { xiaolanCloudDone(true, "小蓝本来就在守候"); return }
         var why = startWatch()
-        if why != nil, board.commands.connected, !feed.watchable {
+        if why != nil, board.commands.connected, !feed.watchable || calibrator.holdsWatch {  // 289: after the calibration
             UserDefaults.standard.set(true, forKey: Self.resumeWatchKey)
             resumeWatchAfterRelaunch(relaunched: false)
         }

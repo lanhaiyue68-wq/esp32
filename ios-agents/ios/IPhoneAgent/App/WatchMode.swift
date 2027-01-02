@@ -1657,6 +1657,7 @@ extension AppModel {
                     #endif
                     self.notifier.post(.mirroring, title: title, body: body, run: "xiaolan-watch")
                 }
+                if self.calibrator.holdsWatch { continue }  // 289: nothing clicked under it either
                 #if XIAOLAN
                 let at = Date().timeIntervalSince1970
                 if Self.relaunchShareDue(tick: k, watchable: self.feed.watchable, board: self.board.connected,
@@ -1692,6 +1693,7 @@ extension AppModel {
 
     func startWatch() -> String? {
         guard !watching else { return nil }
+        if calibrator.holdsWatch { return "正在校準滑鼠，校準完會自己開始守候。" }  // 289
         if !MockMode.on {
             #if !XIAOLAN  // 164: 小藍 runs no model; replies come from its server
             guard settings.isConfigured else { return String(localized: "Set up the model in Settings first.") }

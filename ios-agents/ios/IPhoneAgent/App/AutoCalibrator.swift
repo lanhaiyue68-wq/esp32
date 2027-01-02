@@ -39,6 +39,7 @@ import UIKit
     @Published var toast = false
     unowned let app: AppModel
     var link = -1  // board link the pointer was last calibrated on
+    private var boardAt = 0.0  // 289: when the board came up, or last said what went wrong
     private var hide: Task<Void, Never>?
     private var current: Task<Void, Never>?
 
@@ -54,7 +55,7 @@ import UIKit
     /// correction drifted.
     var needed: Bool {
         let p = app.pointer
-        guard p.calibrated, !p.stale else { return true }
+        guard p.calibrated, !p.worn else { return true }
         if let aspect = p.aspect, abs(aspect - DeviceScreen.aspect) > 0.02 { return true }
         return p.drift > Self.tolerance
     }
@@ -62,17 +63,30 @@ import UIKit
     /// Show the Calibrate button: due, and everything it needs is up.
     var offer: Bool { (needed || MockMode.on && !app.pointer.calibrated) && (MockMode.on || boardReady && mirroring) && !busy && !boardOpen }
 
+    /// 289 (Echo 284, 12-31 06:18:39Z: the watch came back by itself, 06:18:40Z the owner pressed Calibrate: both moved the
+    /// pointer, the chats came over the board, the calibration failed; 288, 01-02 03:55Z: the server started the watch):
+    /// the watch waits while one runs, and two minutes at most over a board left up with what went wrong.
+    var holdsWatch: Bool { Self.holds(busy: busy, boardOpen: boardOpen, since: now() - boardAt) }
+    static func holds(busy: Bool, boardOpen: Bool, since: Double) -> Bool { busy || boardOpen && since < 120 }
+
     /// Open the board and calibrate automatically (Calibrate button, Settings, debug entry).
     func calibrate(why: String = String(localized: "requested")) {
         guard !busy else { return }
-        Task { await run(why: why) }
+        Task {
+            if app.watching {  // 289: a hand's calibration comes first; the watch goes on by itself after it
+                app.stopWatch(String(localized: "Calibrating…"), itself: true)
+                try? await Task.sleep(nanoseconds: 600_000_000)  // a move in flight ends first
+                app.resumeWatchAfterRelaunch(relaunched: false)
+            }
+            await run(why: why)
+        }
     }
 
     /// Before a run: calibrate if needed and wait for it. True when the pointer is calibrated.
     func ensureCalibrated() async -> Bool {
         while busy { try? await Task.sleep(nanoseconds: 200_000_000) }
         if needed && boardReady { await run(why: String(localized: "before a run")) }
-        return app.pointer.calibrated && !app.pointer.stale
+        return app.pointer.calibrated && !app.pointer.worn
     }
 
     /// One automatic calibration, on the board when the app is in front.
@@ -90,6 +104,7 @@ import UIKit
 
     private func openBoard() {
         boardOpen = true
+        boardAt = now()
         app.probe.begin()
     }
 
@@ -220,7 +235,8 @@ import UIKit
 
     /// The board stays up with the problem, Try Again and "Tap the pointer yourself".
     private func failed(_ why: String) {
-        app.pointer.discardProbe()
+        app.pointer.discardProbe(worn: false)  // 289: what the clicks said of it, touchCalibrate has kept
+        boardAt = now()
         progress = nil
         problem = why
         phase = .failed
